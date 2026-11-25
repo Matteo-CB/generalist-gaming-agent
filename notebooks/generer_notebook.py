@@ -90,6 +90,7 @@ def _corps_module(chemin: Path) -> str:
                 "agent.candidat_phase8_minimale",
                 "agent.capacites_visuelles_phase8", "agent.grille_marquage_phase8", "agent.etat_partage_phase9",
                 "agent.roles_causaux",
+                "agent.vlm_phase10",
             }
         ):
             del lignes[instruction.lineno - 1 : instruction.end_lineno]

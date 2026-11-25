@@ -20,7 +20,7 @@ GRAINES = (401, 409, 419, 431, 433, 439, 443, 449, 457, 461, 463, 467, 479, 487,
 TOURS = 24
 
 
-def mesurer_relais(*, candidat: bool, phase8_minimale: bool = False) -> dict:
+def mesurer_relais(*, candidat: bool, phase8_minimale: bool = False, code_agent: str | None = None) -> dict:
     """Fait passer 32 épisodes anonymes dans le serveur réel, sur 127.0.0.1."""
     if phase8_minimale and not candidat:
         raise ValueError("La Phase 8 minimale requiert le mode candidat.")
@@ -36,8 +36,9 @@ def mesurer_relais(*, candidat: bool, phase8_minimale: bool = False) -> dict:
         ThreadPoolExecutor(max_workers=1) as travailleurs,
     ):
         dossier = Path(temporaire)
-        code = assembler_code_agent(candidat=candidat,phase8_minimale=phase8_minimale,
-                                    vision_reactive=phase8_minimale,navigation_visuelle=phase8_minimale)
+        code = code_agent if code_agent is not None else assembler_code_agent(
+            candidat=candidat,phase8_minimale=phase8_minimale,
+            vision_reactive=phase8_minimale,navigation_visuelle=phase8_minimale)
         (dossier / "agent.py").write_text(code, encoding="utf-8")
 
         def definir_serveur_local(*fonctions):
@@ -79,13 +80,13 @@ def mesurer_relais(*, candidat: bool, phase8_minimale: bool = False) -> dict:
                 client.channel.close()
             serveur.server.stop(0).wait(5)
             inference._agent = precedent
-            if candidat and agent.executant is not None:
+            if candidat and getattr(agent,"executant",None) is not None:
                 agent.executant.shutdown(cancel_futures=True)
 
     return {
         "mode": "relais_grpc_local_synthetique",
         "version": "phase8-minimale" if phase8_minimale else ("candidat-visuel" if candidat else "v0"),
-        "coach_actif": candidat and agent.coach is not None,
+        "coach_actif": candidat and getattr(agent,"coach",getattr(agent,"vlm",None)) is not None,
         "graines": GRAINES,
         "tours_par_episode": TOURS,
         "demarrage_s": round(demarrage_s, 4),
@@ -94,6 +95,7 @@ def mesurer_relais(*, candidat: bool, phase8_minimale: bool = False) -> dict:
         "ok": bilan["actions_refusees"] == 0 and parties == len(bilan["episodes"])
         and bilan["latence_max_ms"] < 90_000 and demarrage_s < 900,
         **bilan,
+        **({"compteurs_acteur": dict(agent.statistiques)} if hasattr(agent,"statistiques") else {}),
     }
 
 
