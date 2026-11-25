@@ -1,0 +1,11 @@
+{
+  "graine_train": 19301,
+  "graine_test": 19421,
+  "train": 192,
+  "test": 144,
+  "tours": 44,
+  "lots": 10,
+  "etiquettes_par_lot": 512,
+  "intensites": [0.65,1,1.45],
+  "critere": "Comparer l'extrapolation fixe et le prédicteur résiduel en boucle fermée. La référence mathématique doit être battue sur le score et l'erreur d'application. Les familles dégradées et les échecs sont publiés. Pas de déploiement sur preuve synthétique seule."
+}

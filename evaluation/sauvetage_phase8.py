@@ -21,10 +21,11 @@ def main():
     p.add_argument("--lot", choices=("selection", "confirmation"), required=True)
     p.add_argument("--challenger", choices=("trajectoire", "masque", "combine"))
     p.add_argument("--port", type=int, default=8590)
+    p.add_argument("--protocole", type=Path)
     a = p.parse_args()
     if (a.lot == "confirmation") != bool(a.challenger):
         p.error("Indiquer un challenger uniquement pour la confirmation.")
-    cfg = json.loads(Path(__file__).with_name("protocole_sauvetage_phase8.json").read_bytes())
+    cfg = json.loads((a.protocole or Path(__file__).with_name("protocole_sauvetage_phase8.json")).read_bytes())
     src, sortie = a.gameworld.resolve(strict=True), a.sortie.resolve()
     leaderboard_local.RACINE = Path(os.getenv("GGA_REPO_SOURCE", leaderboard_local.RACINE))
     champion, sha = revision_phase8("champion")

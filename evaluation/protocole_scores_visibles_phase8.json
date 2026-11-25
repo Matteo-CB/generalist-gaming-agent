@@ -10,6 +10,15 @@
   },
   "preuve": "Annotations en double aveugle sur des épisodes distincts, admettre une paire seulement si son maximum est couvert et vérifier l'équivalence sur des épisodes auxquels les organisateurs fournissent légalement les deux lectures. Rapporter séparément le score proxy, sa couverture et sa borne.",
   "si_acces_officiel_absent": "Déclarer l'évaluateur indépendant comme une nouvelle mesure prospective. Ni reclassification des proxies en scores officiels, ni modification des clés, agrégats ou critères C08.",
-  "pilote_local": {"secondes": 36, "graine": 18997, "intervalle": 1.0, "captures_max": 40,
-                    "variantes": ["champion", "combine"]}
+  "pilote_local": {
+    "secondes": 36,
+    "graine": 18997,
+    "intervalle": 1.0,
+    "captures_max": 40,
+    "variantes": [
+      "champion",
+      "combine"
+    ]
+  },
+  "controle_mural_prospectif": "Avant de voir un nouveau candidat, intercaler des paires A/A du champion, journaliser l'âge des captures, les appuis réellement appliqués et estimer la variance par graine. Figer le nombre de répétitions et les marges avant le lot indépendant. Ne pas appliquer une nouvelle marge aux lots C08 passés."
 }

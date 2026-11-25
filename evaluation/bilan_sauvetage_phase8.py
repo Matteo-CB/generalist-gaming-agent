@@ -112,10 +112,26 @@ def main():
     for n in ("selection","confirmation"):
         if d:=lire(n):
             r[n]=muraux(d)
+    if d:=lire("hextris"):
+        r["hextris_reserve"]=muraux(d)
     if d:=lire("delais-rgb"):
         r["delais_rgb"]=delais(d)
     if d:=lire("relais"):
         r["relais"]={k:d[k] for k in ("ok","parties_reconnues","actions_refusees","latence_max_ms","version")}
+    for n in ("kaggle-qualification","relecture","provenance-score"):
+        if d:=lire(n):
+            r[n]=d
+    if d:=lire("residu"):
+        aggregate=defaultdict(list)
+        for bloc in d["resultats"]:
+            for mode,t in bloc.items():
+                stats=[v for v in t.values() if isinstance(v,dict)]
+                aggregate[mode].append((fmean(x["score"] for x in stats),sum(x["echecs_complets"] for x in stats),
+                                        sum(x["reussites"] for x in stats),t["mae_application"]))
+        r["predicteur_residuel"]={n:{"score":fmean(v[0] for v in m),"echecs":sum(v[1] for v in m),
+                                    "reussites":sum(v[2] for v in m),"mae_application":fmean(v[3] for v in m)}
+                                for n,m in aggregate.items()}
+        r["predicteur_residuel"]["etiquettes"]=d["etiquettes"]
     for variante in ("champion","combine"):
         if d:=lire(f"public-{variante}"):
             r.setdefault("public",{})[variante]=[{

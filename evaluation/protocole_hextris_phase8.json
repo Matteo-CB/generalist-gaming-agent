@@ -1,0 +1,11 @@
+{
+  "champion": "ee17efc264aadb73717a93617308af862b54ef58",
+  "modes": ["champion", "trajectoire", "masque", "combine"],
+  "execution": "murale séquentielle après le lot principal",
+  "budget": 100,
+  "confirmation": [
+    ["16_hextris","16_02",[42],"puzzle",3],
+    ["16_hextris","16_04",[42],"puzzle",3]
+  ],
+  "hypothese": "Le masque a augmenté le score sur un seul épisode Hextris niveau 1. Vérifier sur deux nouveaux niveaux en observant aussi les refus, six paires au total, graine native fixe. Cet essai ne remplace aucune paire C08."
+}
