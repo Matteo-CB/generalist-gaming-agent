@@ -1,0 +1,6 @@
+{
+  "jeux": [["09_cubefield","09_01",[18233,18251,18253]]],
+  "modes": ["champion","champion_commandes","voie_libre"],
+  "budget": 150,
+  "critere": "Distinguer le gain de l'attente intentionnelle d'un gain dû à la seule élimination des refus, sur trois graines nouvelles."
+}

@@ -1,0 +1,36 @@
+{
+  "campagne": "phase8-reprise-1",
+  "champion": "ee17efc264aadb73717a93617308af862b54ef58",
+  "protocole_c08_inchange": "7deeb6bdccd0bf2d62c0dd54467f768cb68b385a3a64fa0dadd046b767b706cc",
+  "diagnostic_horloge": {
+    "jeux": [
+      ["05_breakout","05_03",[17657,17659]],
+      ["09_cubefield","09_01",[17669,17681]]
+    ],
+    "repetitions_par_graine": 4,
+    "budget": 90,
+    "modes": ["historique","discipline"],
+    "politique": "bande clavier figée indexée par créneau, sans lecture des pixels ou du score",
+    "ordre": "alterner le premier mode selon répétition et graine",
+    "critere": "mesurer étendue des scores et P95 des écarts de cadence; ne pas présumer que leur baisse augmente le score"
+  },
+  "player1": {
+    "jeux": [
+      ["05_breakout","05_03",[17713,17729]],
+      ["07_chrome-dino","07_01",[17737,17747]],
+      ["09_cubefield","09_01",[17749,17761]]
+    ],
+    "modes": ["champion","player1_seul","hybride_historique","hybride_placebo","hybride_qualifie"],
+    "budget": 225,
+    "cadence_ms": 200,
+    "fraicheur_max_ms": 1100,
+    "ordre": "rotation déterministe intra-graine",
+    "ambiguite": "substitution effective et effet de l'abstention explicitement distingués. Une moyenne plus haute avec zéro substitution ne valide pas le modèle.",
+    "confirmation": "Sélection exploratoire sans promotion. IC apparié, répétitions indépendantes exigées avant promotion."
+  },
+  "score_public": {
+    "jeux": ["asteroid_capitalist","blarglike","cavebots","off_line"],
+    "methode": "captures publiques produites par le harnais utilisateur, sans introspection de l'état client",
+    "condition_c08": "n'admettre un score que si la grandeur, son sens et la normalisation officielle sont documentés et vérifiables; sinon proxy explicite ou null"
+  }
+}

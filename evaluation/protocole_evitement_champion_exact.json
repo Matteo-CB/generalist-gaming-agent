@@ -1,0 +1,30 @@
+{
+  "candidat": "règle de trajectoire libre isolée sur la classe exacte du champion, sans autre changement",
+  "modes": [
+    "champion",
+    "voie_libre"
+  ],
+  "jeux": [
+    [
+      "09_cubefield",
+      "09_01",
+      [
+        18131,
+        18133,
+        18143
+      ]
+    ],
+    [
+      "11_edge-surf",
+      "11_01",
+      [
+        42
+      ]
+    ]
+  ],
+  "repetitions": 2,
+  "budget": 150,
+  "ordre": "alterné par graine et répétition",
+  "interprétation": "Vérifier la réplication sur de nouvelles graines et l'absence de modification de politique hors condition, sans modifier C08.",
+  "avenant_technique": "Premier lancement interrompu : le branchement utilisait encore AgentPhase8. Les mesures sont exclues, et les graines Cubefield sont remplacées avant lancement avec la classe exacte."
+}

@@ -1,0 +1,6 @@
+{
+  "jeux": [["07_chrome-dino","07_01",[18211,18217]],["13_flappy-bird","13_01",[42]]],
+  "modes": ["champion", "champion_commandes"],
+  "budget": 150,
+  "critere": "Diagnostiquer et réduire les propositions hors catalogue. Pas de revendication de gain sans amélioration appariée de progression."
+}

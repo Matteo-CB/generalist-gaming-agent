@@ -1,0 +1,24 @@
+{
+  "budget": 75,
+  "graines": [17807, 17827],
+  "jeux": [
+    ["05_breakout", "05_03", "dosage"],
+    ["09_cubefield", "09_01", "voie_libre"]
+  ],
+  "combat": {
+    "budget": 60,
+    "cas": ["2d/lumen_moth", "terraria/eater_of_worlds"],
+    "graines": [17837, 17839],
+    "modes": ["champion", "tir_constant", "impulsion"]
+  },
+  "dagger_rgb": {
+    "jeux": [["05_breakout", "05_03"], ["10_doodle-jump", "10_02"]],
+    "imitation": [17903, 17909],
+    "recollecte": [17911, 17921],
+    "evaluation": [17923, 17929],
+    "budget": 90,
+    "beta": 0.35,
+    "critere": "Score natif et échecs sur deux familles. Comparer l'expert, l'imitation réentraînée à budget égal et DAgger, sans promotion sur ce pilote."
+  },
+  "statut": "Pilotes isolés. Aucun de ces résultats ne remplace les confirmations C08."
+}

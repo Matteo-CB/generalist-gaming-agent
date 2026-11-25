@@ -1,0 +1,9 @@
+{
+  "candidat": "trajectoire libre existante, dosage désactivé",
+  "modes": ["champion", "voie_libre"],
+  "jeux": [["09_cubefield","09_01",[18041,18043,18047,18049]],["11_edge-surf","11_01",[42]]],
+  "repetitions": 2,
+  "budget": 150,
+  "ordre": "alterné par graine et répétition",
+  "interprétation": "Banc de transfert isolé réservé. Analyser la progression native, les échecs et l'activation. Edge Surf est un témoin de transfert à graine fixe, pas une preuve de généralisation si la compétence ne s'active pas."
+}

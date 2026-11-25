@@ -21,6 +21,7 @@ from agent.candidat_phase7 import AgentPhase7
 from agent.protocole import Action, Observation
 from evaluation.leaderboard_local import charger_acteur_077
 from evaluation.navigateur import quantiles_ms
+from evaluation.horloge_phase8 import SCRIPT_HORLOGE, ancrage, decrire_horloge
 
 
 CADENCE_S = .12
@@ -50,7 +51,7 @@ def jouer_hasard(graine, commandes):
 
 
 async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_reel=False, durees=False,
-                  politiques_externes=None, lecture=None):
+                  politiques_externes=None, lecture=None, *, horloge=False, discipline=False, bande=None):
     from catalog.games import load_game
     from catalog.tasks import load_task
     from env import build_task_evaluator
@@ -100,6 +101,7 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
                     capture_action, ages_conseils, points_sautes = [], [], 0
                     issue = "plafond"
                     derniere = {}
+                    traces = []
                     async with BrowserGameManager(config) as navigateur:
                         if not await navigateur.wait_until_actionable(stage="phase4", timeout_s=28):
                             raise RuntimeError("Jeu natif indisponible.")
@@ -116,49 +118,80 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
                         initial = await tracker.snapshot(navigateur.page)
                         if initial.state.get("seed") != graine:
                             raise RuntimeError("Graine de l'épisode non confirmée.")
+                        if horloge:
+                            await navigateur.page.evaluate(SCRIPT_HORLOGE)
+                            synchronisation = await ancrage(navigateur.page)
                         if temps_reel:
                             await navigateur.resume_game()
                         origine = perf_counter()
                         for tour in range(budget):
-                            if temps_reel and perf_counter() >= origine + (tour + 1) * cadence:
+                            debut_creneau = origine + tour * cadence
+                            limite_creneau = debut_creneau + cadence
+                            arrivee = perf_counter()
+                            trace = {"tour": tour, "retard_creneau_ms": 1000 * (arrivee - debut_creneau)}
+                            if horloge:
+                                traces.append(trace)
+                            if temps_reel and arrivee >= limite_creneau:
                                 points_sautes += 1
+                                trace["saute"] = True
                                 continue
                             capture_t0 = perf_counter()
                             capture = await navigateur.page.screenshot(type="jpeg", quality=85, timeout=6000)
+                            capture_t1 = perf_counter()
                             temps_obs = capture_t0 - origine if temps_reel else tour * cadence
                             obs = Observation(image=capture, elapsed_s=temps_obs, last_action=derniere, info={
                                 "width": jeu.width, "height": jeu.height,
                                 "description": description, "controls": controles,
                             })
                             debut = perf_counter()
-                            action = choisir(obs, [])
+                            action = bande(nom, tour, politique) if bande else choisir(obs, [])
+                            fin_calcul = perf_counter()
                             if lecture is not None:
                                 lecture(nom, identifiant, graine, politique, tour, obs, action)
                             if "age_conseil_ms" in action.meta:
                                 ages_conseils.append(action.meta["age_conseil_ms"])
-                            latences.append((perf_counter() - debut) * 1000)
+                            latences.append(((fin_calcul if horloge else perf_counter()) - debut) * 1000)
                             touche = action.params.get("key") if action.tool == "press_key" else None
+                            touche_proposee = touche
                             valide = action.tool in {"wait", "skip"} or (
                                 action.tool == "press_key" and touche is not None and touche in commandes
                             )
                             if not valide:
                                 refus += 1
                                 touche = None
-                            derniere = {"ok": valide, "tool": action.tool}
+                            retardee = bool(discipline and temps_reel and touche and perf_counter() + .025 >= limite_creneau)
+                            if retardee:
+                                touche = None
+                            derniere = {"ok": valide and not retardee, "tool": action.tool}
+                            if horloge:
+                                trace.update(capture_debut_ms=1000*capture_t0, capture_fin_ms=1000*capture_t1,
+                                             calcul_fin_ms=1000*fin_calcul, touche=touche, touche_proposee=touche_proposee,
+                                             maintien_demande_ms=action.params.get("hold_ms", 160),
+                                             action=action.tool, phase=action.meta.get("phase",action.tool),
+                                             ignore_retard=retardee, entree_ok=valide and not retardee,
+                                             conseil=action.meta.get("statut_conseil"), age_conseil_ms=action.meta.get("age_conseil_ms"))
+                                derniere.update(appliquee=touche, retard=retardee)
                             phases[action.meta.get("phase", action.tool)] += 1
                             if not temps_reel:
                                 await navigateur.resume_game()
                             if touche:
+                                trace["down_debut_ms"] = 1000*perf_counter()
                                 await navigateur.page.keyboard.down(touche)
+                                trace["down_acquit_ms"] = 1000*perf_counter()
                             capture_action.append((perf_counter() - capture_t0) * 1000)
                             try:
-                                attente = max(0., origine + (tour + 1) * cadence - perf_counter()) if temps_reel else cadence
+                                attente = max(0., limite_creneau - perf_counter()) if temps_reel else cadence
                                 if touche and durees:
                                     tenue = min(attente, action.params.get("hold_ms", 160) / 1000)
+                                    if discipline:
+                                        limite_appui = trace["down_debut_ms"]/1000 + action.params.get("hold_ms", 160)/1000
+                                        tenue = max(0., min(limite_creneau, limite_appui)-perf_counter())
                                     await asyncio.sleep(tenue)
+                                    trace["up_debut_ms"] = 1000*perf_counter()
                                     await navigateur.page.keyboard.up(touche)
+                                    trace["up_acquit_ms"] = 1000*perf_counter()
                                     touche = None
-                                    await asyncio.sleep(max(0., attente - tenue))
+                                    await asyncio.sleep(max(0., limite_creneau-perf_counter()) if discipline else max(0., attente-tenue))
                                 else:
                                     await asyncio.sleep(attente)
                             finally:
@@ -168,15 +201,25 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
                                     await navigateur.pause_game()
                             etat = await tracker.snapshot(navigateur.page)
                             verdict = await evaluer(state=etat.state, step_index=tour + 1, metrics=metriques)
+                            if horloge:
+                                trace["juge_fin_ms"] = 1000*perf_counter()
                             metriques = dict(verdict.metrics or {})
                             if verdict.should_stop or verdict.should_reset:
                                 issue = str(verdict.status)
                                 break
+                        if horloge:
+                            synchronisation_fin = await ancrage(navigateur.page)
+                            temps_page = await navigateur.page.evaluate("window.__ggaHorlogePhase8?.vider() ?? null")
                     episode = {"tache": identifiant, "graine": graine, "politique": politique, "score": metriques.get("score"),
                                "progression": metriques.get("progress"), "decisions": len(latences), "issue": issue,
                                "latence_ms": quantiles_ms(latences), "phases": dict(phases), "refus": refus,
                                "capture_vers_entree_ms": quantiles_ms(capture_action), "points_sautes": points_sautes,
                                "age_conseils_ms": quantiles_ms(ages_conseils)}
+                    if horloge:
+                        episode["horloge"] = (decrire_horloge(traces, temps_page, [synchronisation,synchronisation_fin])
+                                              if temps_page else {"erreur":"contexte navigateur remplacé"})
+                        episode["trace"] = traces
+                        episode["discipline"] = discipline
                     episodes.append(episode)
                     print(identifiant, graine, politique, episode["score"], dict(phases), flush=True)
     finally:

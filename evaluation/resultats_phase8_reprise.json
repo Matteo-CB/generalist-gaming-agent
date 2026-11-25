@@ -1,0 +1,1199 @@
+{
+  "statut": "PHASE 8 OUVERTE — NON VALIDÉE",
+  "champion": "ee17efc264aadb73717a93617308af862b54ef58",
+  "horloge": {
+    "breakout": {
+      "modes": {
+        "historique": {
+          "episodes": 8,
+          "score_min": 0.04166666666666663,
+          "score_max": 0.17500000000000004,
+          "score_moyen": 0.07916666666666668,
+          "mediane_p95_retard_creneau_ms": 26.89085,
+          "mediane_p95_ecart_duree_appui_ms": 17.5,
+          "mediane_p95_capture_vers_dom_ms": 36.364999999999995,
+          "mediane_p95_age_raf_capture_fin_ms": 16.38425,
+          "mediane_p95_raf_ms": 18.0,
+          "trames_raf_manquantes_estimees": 17,
+          "appuis_non_observes": 0,
+          "creneaux_sautes": 0,
+          "appuis_retenus": 0,
+          "etendues_par_graine": {
+            "17657": [
+              0.04166666666666663,
+              0.17500000000000004
+            ],
+            "17659": [
+              0.04166666666666663,
+              0.05833333333333335
+            ]
+          }
+        },
+        "discipline": {
+          "episodes": 8,
+          "score_min": 0.025000000000000022,
+          "score_max": 0.06666666666666665,
+          "score_moyen": 0.04479166666666666,
+          "mediane_p95_retard_creneau_ms": 18.926000000000002,
+          "mediane_p95_ecart_duree_appui_ms": 15.05,
+          "mediane_p95_capture_vers_dom_ms": 36.069,
+          "mediane_p95_age_raf_capture_fin_ms": 16.17105,
+          "mediane_p95_raf_ms": 18.0,
+          "trames_raf_manquantes_estimees": 14,
+          "appuis_non_observes": 0,
+          "creneaux_sautes": 0,
+          "appuis_retenus": 0,
+          "etendues_par_graine": {
+            "17657": [
+              0.04166666666666663,
+              0.06666666666666665
+            ],
+            "17659": [
+              0.025000000000000022,
+              0.04166666666666663
+            ]
+          }
+        }
+      },
+      "discipline_vs_historique": {
+        "paires": 8,
+        "delta_moyen": -0.03437500000000002,
+        "ic95_exploratoire": [
+          -0.04791666666666669,
+          -0.020833333333333343
+        ],
+        "blocs_par_jeu": {
+          "05_breakout": 2
+        }
+      }
+    },
+    "cubefield": {
+      "modes": {
+        "historique": {
+          "episodes": 8,
+          "score_min": 10099.0,
+          "score_max": 10187.0,
+          "score_moyen": 10140.125,
+          "mediane_p95_retard_creneau_ms": 57.16645,
+          "mediane_p95_ecart_duree_appui_ms": 25.85,
+          "mediane_p95_capture_vers_dom_ms": 79.97999999999999,
+          "mediane_p95_age_raf_capture_fin_ms": 15.60505,
+          "mediane_p95_raf_ms": 34.45,
+          "trames_raf_manquantes_estimees": 499,
+          "appuis_non_observes": 0,
+          "creneaux_sautes": 0,
+          "appuis_retenus": 0,
+          "etendues_par_graine": {
+            "17681": [
+              10102.0,
+              10187.0
+            ],
+            "17669": [
+              10099.0,
+              10182.0
+            ]
+          }
+        },
+        "discipline": {
+          "episodes": 8,
+          "score_min": 10095.0,
+          "score_max": 10183.0,
+          "score_moyen": 10132.25,
+          "mediane_p95_retard_creneau_ms": 34.9422,
+          "mediane_p95_ecart_duree_appui_ms": 20.6,
+          "mediane_p95_capture_vers_dom_ms": 80.3945,
+          "mediane_p95_age_raf_capture_fin_ms": 17.041,
+          "mediane_p95_raf_ms": 34.45,
+          "trames_raf_manquantes_estimees": 492,
+          "appuis_non_observes": 0,
+          "creneaux_sautes": 0,
+          "appuis_retenus": 0,
+          "etendues_par_graine": {
+            "17681": [
+              10122.0,
+              10183.0
+            ],
+            "17669": [
+              10095.0,
+              10139.0
+            ]
+          }
+        }
+      },
+      "discipline_vs_historique": {
+        "paires": 8,
+        "delta_moyen": -7.875,
+        "ic95_exploratoire": [
+          -23.0,
+          7.25
+        ],
+        "blocs_par_jeu": {
+          "09_cubefield": 2
+        }
+      }
+    }
+  },
+  "player1": {
+    "05_breakout": {
+      "champion": {
+        "n": 2,
+        "scores": [
+          0.08333333333333337,
+          0.1166666666666667
+        ],
+        "progressions": [
+          0.08333333333333337,
+          0.1166666666666667
+        ],
+        "moyenne_progression": 0.10000000000000003,
+        "refus": 0,
+        "actes_neuraux": 0,
+        "conseils": {},
+        "substitutions_dom": 0
+      },
+      "player1_seul": {
+        "n": 2,
+        "scores": [
+          0.05833333333333335,
+          0.050000000000000044
+        ],
+        "progressions": [
+          0.05833333333333335,
+          0.050000000000000044
+        ],
+        "moyenne_progression": 0.054166666666666696,
+        "refus": 0,
+        "actes_neuraux": 0,
+        "conseils": {},
+        "substitutions_dom": 0
+      },
+      "hybride_historique": {
+        "n": 2,
+        "scores": [
+          0.14166666666666672,
+          0.08333333333333337
+        ],
+        "progressions": [
+          0.14166666666666672,
+          0.08333333333333337
+        ],
+        "moyenne_progression": 0.11250000000000004,
+        "refus": 0,
+        "actes_neuraux": 0,
+        "conseils": {},
+        "substitutions_dom": 0
+      },
+      "hybride_placebo": {
+        "n": 2,
+        "scores": [
+          0.16666666666666663,
+          0.04166666666666663
+        ],
+        "progressions": [
+          0.16666666666666663,
+          0.04166666666666663
+        ],
+        "moyenne_progression": 0.10416666666666663,
+        "refus": 0,
+        "actes_neuraux": 0,
+        "conseils": {
+          "competence_protegee": 2,
+          "perime": 23
+        },
+        "substitutions_dom": 0
+      },
+      "hybride_qualifie": {
+        "n": 2,
+        "scores": [
+          0.07499999999999996,
+          0.05833333333333335
+        ],
+        "progressions": [
+          0.07499999999999996,
+          0.05833333333333335
+        ],
+        "moyenne_progression": 0.06666666666666665,
+        "refus": 0,
+        "actes_neuraux": 0,
+        "conseils": {
+          "perime": 15,
+          "competence_protegee": 1
+        },
+        "substitutions_dom": 0
+      }
+    },
+    "07_chrome-dino": {
+      "hybride_historique": {
+        "n": 2,
+        "scores": [
+          47.0,
+          47.0
+        ],
+        "progressions": [
+          0.47,
+          0.47
+        ],
+        "moyenne_progression": 0.47,
+        "refus": 28,
+        "actes_neuraux": 0,
+        "conseils": {},
+        "substitutions_dom": 0
+      },
+      "hybride_placebo": {
+        "n": 2,
+        "scores": [
+          47.0,
+          48.0
+        ],
+        "progressions": [
+          0.47,
+          0.48
+        ],
+        "moyenne_progression": 0.475,
+        "refus": 29,
+        "actes_neuraux": 0,
+        "conseils": {
+          "perime": 8
+        },
+        "substitutions_dom": 0
+      },
+      "hybride_qualifie": {
+        "n": 2,
+        "scores": [
+          47.0,
+          47.0
+        ],
+        "progressions": [
+          0.47,
+          0.47
+        ],
+        "moyenne_progression": 0.47,
+        "refus": 28,
+        "actes_neuraux": 0,
+        "conseils": {
+          "applique": 1,
+          "perime": 7
+        },
+        "substitutions_dom": 1
+      },
+      "champion": {
+        "n": 2,
+        "scores": [
+          47.0,
+          47.0
+        ],
+        "progressions": [
+          0.47,
+          0.47
+        ],
+        "moyenne_progression": 0.47,
+        "refus": 28,
+        "actes_neuraux": 0,
+        "conseils": {},
+        "substitutions_dom": 0
+      },
+      "player1_seul": {
+        "n": 2,
+        "scores": [
+          49.0,
+          51.0
+        ],
+        "progressions": [
+          0.49,
+          0.51
+        ],
+        "moyenne_progression": 0.5,
+        "refus": 0,
+        "actes_neuraux": 4,
+        "conseils": {},
+        "substitutions_dom": 0
+      }
+    },
+    "09_cubefield": {
+      "hybride_qualifie": {
+        "n": 2,
+        "scores": [
+          5143.0,
+          4126.0
+        ],
+        "progressions": [
+          0.5143,
+          0.4126
+        ],
+        "moyenne_progression": 0.46345000000000003,
+        "refus": 8,
+        "actes_neuraux": 0,
+        "conseils": {
+          "perime": 2
+        },
+        "substitutions_dom": 0
+      },
+      "champion": {
+        "n": 2,
+        "scores": [
+          10120.0,
+          5624.0
+        ],
+        "progressions": [
+          1.0,
+          0.5624
+        ],
+        "moyenne_progression": 0.7812,
+        "refus": 14,
+        "actes_neuraux": 0,
+        "conseils": {},
+        "substitutions_dom": 0
+      },
+      "player1_seul": {
+        "n": 2,
+        "scores": [
+          10140.0,
+          10106.0
+        ],
+        "progressions": [
+          1.0,
+          1.0
+        ],
+        "moyenne_progression": 1.0,
+        "refus": 0,
+        "actes_neuraux": 1,
+        "conseils": {},
+        "substitutions_dom": 0
+      },
+      "hybride_historique": {
+        "n": 2,
+        "scores": [
+          10106.0,
+          3761.0
+        ],
+        "progressions": [
+          1.0,
+          0.3761
+        ],
+        "moyenne_progression": 0.68805,
+        "refus": 12,
+        "actes_neuraux": 0,
+        "conseils": {},
+        "substitutions_dom": 0
+      },
+      "hybride_placebo": {
+        "n": 2,
+        "scores": [
+          10111.0,
+          10101.0
+        ],
+        "progressions": [
+          1.0,
+          1.0
+        ],
+        "moyenne_progression": 1.0,
+        "refus": 18,
+        "actes_neuraux": 0,
+        "conseils": {
+          "perime": 3,
+          "placebo": 2
+        },
+        "substitutions_dom": 0
+      }
+    }
+  },
+  "player1_apparie": {
+    "paires": 6,
+    "delta_moyen": -0.19301666666666664,
+    "placebo_iqm": 0.5111111111111111,
+    "hybride_iqm": 0.38503333333333334,
+    "ic95_exploratoire": [
+      -0.5196,
+      0.0022222222222222365
+    ]
+  },
+  "indisponibilite_player1": [],
+  "competences": {
+    "05_breakout": {
+      "champion": {
+        "n": 2,
+        "scores": [
+          0.08333333333333337,
+          0.09166666666666667
+        ],
+        "progressions": [
+          0.08333333333333337,
+          0.09166666666666667
+        ],
+        "moyenne_progression": 0.08750000000000002,
+        "refus": 0,
+        "actes_neuraux": 0,
+        "conseils": {},
+        "substitutions_dom": 0
+      },
+      "dosage": {
+        "n": 2,
+        "scores": [
+          0.09999999999999998,
+          0.050000000000000044
+        ],
+        "progressions": [
+          0.09999999999999998,
+          0.050000000000000044
+        ],
+        "moyenne_progression": 0.07500000000000001,
+        "refus": 0,
+        "actes_neuraux": 0,
+        "conseils": {},
+        "substitutions_dom": 0
+      }
+    },
+    "09_cubefield": {
+      "voie_libre": {
+        "n": 2,
+        "scores": [
+          4023.0,
+          10079.0
+        ],
+        "progressions": [
+          0.4023,
+          1.0
+        ],
+        "moyenne_progression": 0.7011499999999999,
+        "refus": 0,
+        "actes_neuraux": 0,
+        "conseils": {},
+        "substitutions_dom": 0
+      },
+      "champion": {
+        "n": 2,
+        "scores": [
+          3737.0,
+          4187.0
+        ],
+        "progressions": [
+          0.3737,
+          0.4187
+        ],
+        "moyenne_progression": 0.3962,
+        "refus": 7,
+        "actes_neuraux": 0,
+        "conseils": {},
+        "substitutions_dom": 0
+      }
+    }
+  },
+  "combat": {
+    "2d/lumen_moth": {
+      "champion": {
+        "deux_graines_degats": [
+          0.0,
+          0.0
+        ],
+        "degats_moyens": 0.0,
+        "victoires": 0,
+        "refus": 0
+      },
+      "tir_constant": {
+        "deux_graines_degats": [
+          0.0,
+          0.0
+        ],
+        "degats_moyens": 0.0,
+        "victoires": 0,
+        "refus": 0
+      },
+      "impulsion": {
+        "deux_graines_degats": [
+          0.0,
+          0.0
+        ],
+        "degats_moyens": 0.0,
+        "victoires": 0,
+        "refus": 0
+      }
+    },
+    "terraria/eater_of_worlds": {
+      "impulsion": {
+        "deux_graines_degats": [
+          0.0164,
+          0.0159
+        ],
+        "degats_moyens": 0.01615,
+        "victoires": 0,
+        "refus": 0
+      },
+      "tir_constant": {
+        "deux_graines_degats": [
+          0.0189,
+          0.0189
+        ],
+        "degats_moyens": 0.0189,
+        "victoires": 0,
+        "refus": 0
+      },
+      "champion": {
+        "deux_graines_degats": [
+          0.0,
+          0.0
+        ],
+        "degats_moyens": 0.0,
+        "victoires": 0,
+        "refus": 0
+      }
+    }
+  },
+  "dagger_rgb": {
+    "resultats": {
+      "05_breakout": {
+        "expert": {
+          "n": 2,
+          "scores": [
+            0.050000000000000044,
+            0.1166666666666667
+          ],
+          "progressions": [
+            0.050000000000000044,
+            0.1166666666666667
+          ],
+          "moyenne_progression": 0.08333333333333337,
+          "refus": 0,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        },
+        "imitation": {
+          "n": 2,
+          "scores": [
+            0.04166666666666663,
+            0.04166666666666663
+          ],
+          "progressions": [
+            0.04166666666666663,
+            0.04166666666666663
+          ],
+          "moyenne_progression": 0.04166666666666663,
+          "refus": 0,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        },
+        "dagger": {
+          "n": 2,
+          "scores": [
+            0.04166666666666663,
+            0.06666666666666665
+          ],
+          "progressions": [
+            0.04166666666666663,
+            0.06666666666666665
+          ],
+          "moyenne_progression": 0.05416666666666664,
+          "refus": 0,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        }
+      },
+      "10_doodle-jump": {
+        "imitation": {
+          "n": 2,
+          "scores": [
+            281.0,
+            143.0
+          ],
+          "progressions": [
+            0.0281,
+            0.0143
+          ],
+          "moyenne_progression": 0.0212,
+          "refus": 0,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        },
+        "dagger": {
+          "n": 2,
+          "scores": [
+            179.0,
+            169.0
+          ],
+          "progressions": [
+            0.0179,
+            0.0169
+          ],
+          "moyenne_progression": 0.0174,
+          "refus": 0,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        },
+        "expert": {
+          "n": 2,
+          "scores": [
+            165.0,
+            439.0
+          ],
+          "progressions": [
+            0.0165,
+            0.0439
+          ],
+          "moyenne_progression": 0.0302,
+          "refus": 0,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        }
+      }
+    },
+    "parametres": 7658,
+    "etiquettes_par_methode": 416,
+    "nombre_de_bancs": {
+      "imitation": 4,
+      "recollecte": 4,
+      "evaluation": 4
+    }
+  },
+  "scores_publics": {
+    "capturés": 93,
+    "paires_c08_restantes": 8,
+    "audit-ocr": {
+      "asteroid_capitalist": {
+        "valides": 4,
+        "captures": 6
+      },
+      "blarglike": {
+        "valides": 4,
+        "captures": 6
+      },
+      "cavebots": {
+        "valides": 0,
+        "captures": 14
+      },
+      "off_line": {
+        "valides": 4,
+        "captures": 6
+      }
+    },
+    "audit-ocr-confirmation": {
+      "asteroid_capitalist": {
+        "valides": 11,
+        "captures": 15
+      },
+      "blarglike": {
+        "valides": 12,
+        "captures": 15
+      },
+      "off_line": {
+        "valides": 6,
+        "captures": 15
+      }
+    },
+    "audit-ocr-cave": {
+      "cavebots": {
+        "valides": 6,
+        "captures": 16
+      }
+    },
+    "controle_manuel": {
+      "cas": 9,
+      "accords": 8,
+      "valeurs_erronees": 0,
+      "abstentions_sur_valeur": 1
+    },
+    "cavebots_ecran_final": {
+      "durees_lisibles": [
+        90
+      ],
+      "parties_independantes": 1,
+      "population_testee": "défaite"
+    }
+  },
+  "preuves_sha256": {
+    "phase8c-player1.json": "ac7ebfe747959d12b0659b258c0048dd3de40fb5e88ddd35e0135c6b234b4af1",
+    "phase8c-pilotes.json": "46793496fb4bd0efbfbe2db99563932d280661583472d0445e512212c85ede94",
+    "phase8c-dagger-rgb.json": "3587830e6953f72e9ad31dc6640aace78ae88b47a5721a06b231162a2150ac25",
+    "phase8c-horloge-breakout.json": "0bf38476d076727eaa345e53bf999740072d76beed06ece36ee72c57e52da585",
+    "phase8c-horloge-cubefield.json": "a9a4e5bd09cc6b6d73775b259ba816fb03546234eefb1fc9b65a5aa023a45026",
+    "phase8-modele-1.json": "1211e40c5191a6c76e067be402986f2c70791dfc66cda61aa9468cec720dde04",
+    "phase8c-confirmation-evitement.json": "f79a38570813dff9022e11dd28b81311d9868829bd7c2b9a3b5be2f51ecb87f1",
+    "phase8c-evitement-champion-exact.json": "aa40e4910e99434e8b3fc655e6ffc32a963f5d111bdb3984264515f095010a23",
+    "phase8c-commandes.json": "37c31f0ff88797910f00c57501112abee212fa430e657da45a0432c92329f4f7",
+    "phase8c-evitement-commandes.json": "c541870e589200c3154a577f772644d9d3ecc399ebd07363715b0cd1e3a0db35",
+    "phase8c-audit-ocr.json": "efda6b01932c67f18a4458e150f116f4a91821b5a6b9a4ab0fb4f4d6a01818e7",
+    "phase8c-audit-ocr-confirmation.json": "146a0ae11d02dbbca2e2803e7f0188c8520b6c914178dc36a564286e5e349e77",
+    "phase8c-audit-ocr-cave.json": "4acc971d18adf2b99ea66175ddb61ed38b5907fa8881e382e50c7bf798d37a9c",
+    "phase8c-controle-hud-manuel.json": "53ade3f1b17d931b0f579d7a8fe3ee3a95c0ed94b79780fee707949ae708eb68"
+  },
+  "player1_audit_historique": {
+    "episodes": 4,
+    "conseils_appliques": 0,
+    "sources": [
+      {
+        "tache": "01_01",
+        "graine": 17257,
+        "score": 32.0,
+        "phases": {
+          "navigation": 1,
+          "navigation_visuelle": 48
+        }
+      },
+      {
+        "tache": "01_01",
+        "graine": 17291,
+        "score": 32.0,
+        "phases": {
+          "navigation": 1,
+          "navigation_visuelle": 19
+        }
+      },
+      {
+        "tache": "09_01",
+        "graine": 17293,
+        "score": 10120.0,
+        "phases": {
+          "navigation": 18
+        }
+      },
+      {
+        "tache": "09_01",
+        "graine": 17299,
+        "score": 8169.0,
+        "phases": {
+          "navigation": 15
+        }
+      }
+    ]
+  },
+  "confirmation-evitement": {
+    "par_jeu": {
+      "09_cubefield": {
+        "champion": {
+          "n": 8,
+          "scores": [
+            5248.0,
+            5154.0,
+            5139.0,
+            5379.0,
+            10130.0,
+            10133.0,
+            5364.0,
+            10128.0
+          ],
+          "progressions": [
+            0.5248,
+            0.5154,
+            0.5139,
+            0.5379,
+            1.0,
+            1.0,
+            0.5364,
+            1.0
+          ],
+          "moyenne_progression": 0.70355,
+          "refus": 51,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        },
+        "voie_libre": {
+          "n": 8,
+          "scores": [
+            10087.0,
+            10124.0,
+            9919.0,
+            9869.0,
+            9867.0,
+            10067.0,
+            10099.0,
+            10172.0
+          ],
+          "progressions": [
+            1.0,
+            1.0,
+            0.9919,
+            0.9869,
+            0.9867,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "moyenne_progression": 0.9956875000000001,
+          "refus": 0,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        }
+      },
+      "11_edge-surf": {
+        "champion": {
+          "n": 2,
+          "scores": [
+            207.0,
+            201.0
+          ],
+          "progressions": [
+            1.0,
+            1.0
+          ],
+          "moyenne_progression": 1.0,
+          "refus": 0,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        },
+        "voie_libre": {
+          "n": 2,
+          "scores": [
+            201.0,
+            155.0
+          ],
+          "progressions": [
+            1.0,
+            0.775
+          ],
+          "moyenne_progression": 0.8875,
+          "refus": 0,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        }
+      }
+    },
+    "activations": {
+      "09_cubefield": 144,
+      "11_edge-surf": 0
+    },
+    "apparie": {
+      "09_cubefield": {
+        "paires": 8,
+        "delta_moyen": 0.2921375,
+        "ic95_exploratoire": [
+          0.1108875,
+          0.4717
+        ],
+        "blocs_par_jeu": {
+          "09_cubefield": 4
+        }
+      },
+      "11_edge-surf": {
+        "paires": 2,
+        "delta_moyen": -0.11249999999999999,
+        "ic95_exploratoire": [
+          -0.11249999999999999,
+          -0.11249999999999999
+        ],
+        "blocs_par_jeu": {
+          "11_edge-surf": 1
+        }
+      }
+    },
+    "incidents": []
+  },
+  "evitement-champion-exact": {
+    "par_jeu": {
+      "09_cubefield": {
+        "champion": {
+          "n": 6,
+          "scores": [
+            10156.0,
+            7583.0,
+            4014.0,
+            7860.0,
+            7914.0,
+            5537.0
+          ],
+          "progressions": [
+            1.0,
+            0.7583,
+            0.4014,
+            0.786,
+            0.7914,
+            0.5537
+          ],
+          "moyenne_progression": 0.7151333333333333,
+          "refus": 38,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        },
+        "voie_libre": {
+          "n": 6,
+          "scores": [
+            10136.0,
+            10135.0,
+            10121.0,
+            10174.0,
+            10087.0,
+            10101.0
+          ],
+          "progressions": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "moyenne_progression": 1.0,
+          "refus": 0,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        }
+      },
+      "11_edge-surf": {
+        "champion": {
+          "n": 2,
+          "scores": [
+            166.0,
+            200.0
+          ],
+          "progressions": [
+            0.83,
+            1.0
+          ],
+          "moyenne_progression": 0.915,
+          "refus": 0,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        },
+        "voie_libre": {
+          "n": 2,
+          "scores": [
+            191.0,
+            203.0
+          ],
+          "progressions": [
+            0.955,
+            1.0
+          ],
+          "moyenne_progression": 0.9775,
+          "refus": 0,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        }
+      }
+    },
+    "activations": {
+      "09_cubefield": 108,
+      "11_edge-surf": 0
+    },
+    "apparie": {
+      "09_cubefield": {
+        "paires": 6,
+        "delta_moyen": 0.28486666666666666,
+        "ic95_exploratoire": [
+          0.12085000000000001,
+          0.40630000000000005
+        ],
+        "blocs_par_jeu": {
+          "09_cubefield": 3
+        }
+      },
+      "11_edge-surf": {
+        "paires": 2,
+        "delta_moyen": 0.0625,
+        "ic95_exploratoire": [
+          0.0625,
+          0.0625
+        ],
+        "blocs_par_jeu": {
+          "11_edge-surf": 1
+        }
+      }
+    },
+    "incidents": []
+  },
+  "commandes": {
+    "par_jeu": {
+      "07_chrome-dino": {
+        "champion": {
+          "n": 2,
+          "scores": [
+            48.0,
+            48.0
+          ],
+          "progressions": [
+            0.48,
+            0.48
+          ],
+          "moyenne_progression": 0.48,
+          "refus": 28,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        },
+        "champion_commandes": {
+          "n": 2,
+          "scores": [
+            46.0,
+            47.0
+          ],
+          "progressions": [
+            0.46,
+            0.47
+          ],
+          "moyenne_progression": 0.46499999999999997,
+          "refus": 0,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        }
+      },
+      "13_flappy-bird": {
+        "champion_commandes": {
+          "n": 1,
+          "scores": [
+            0.0
+          ],
+          "progressions": [
+            0.0
+          ],
+          "moyenne_progression": 0.0,
+          "refus": 0,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        },
+        "champion": {
+          "n": 1,
+          "scores": [
+            0.0
+          ],
+          "progressions": [
+            0.0
+          ],
+          "moyenne_progression": 0.0,
+          "refus": 0,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        }
+      }
+    },
+    "touches_refusees": {
+      "ArrowRight": 14,
+      "ArrowLeft": 14
+    }
+  },
+  "evitement-commandes": {
+    "par_jeu": {
+      "09_cubefield": {
+        "champion": {
+          "n": 3,
+          "scores": [
+            5527.0,
+            10168.0,
+            5429.0
+          ],
+          "progressions": [
+            0.5527,
+            1.0,
+            0.5429
+          ],
+          "moyenne_progression": 0.6985333333333333,
+          "refus": 19,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        },
+        "champion_commandes": {
+          "n": 3,
+          "scores": [
+            5292.0,
+            10169.0,
+            10200.0
+          ],
+          "progressions": [
+            0.5292,
+            1.0,
+            1.0
+          ],
+          "moyenne_progression": 0.8430666666666666,
+          "refus": 0,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        },
+        "voie_libre": {
+          "n": 3,
+          "scores": [
+            10146.0,
+            10147.0,
+            10186.0
+          ],
+          "progressions": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "moyenne_progression": 1.0,
+          "refus": 0,
+          "actes_neuraux": 0,
+          "conseils": {},
+          "substitutions_dom": 0
+        }
+      }
+    },
+    "touches_refusees": {
+      "ArrowUp": 11,
+      "ArrowDown": 8
+    }
+  },
+  "c08": {
+    "corpus_historique_complet": 35,
+    "corpus_exige": 43,
+    "seuil_gain_relatif": 0.1,
+    "protocole_sha256_archive": "7deeb6bdccd0bf2d62c0dd54467f768cb68b385a3a64fa0dadd046b767b706cc",
+    "protocole_sha256_blob_git": "a6d57b46ded5a9ed77709b1ad3d224eccc86600b46c9a487d44a9b8dedaec576",
+    "promotion": false,
+    "qualification_notebook": false,
+    "observations": [
+      "Les nouvelles mesures ont été recueillies dans des pilotes distincts.",
+      "Les captures HUD attestent des valeurs visibles, sans équivalence établie avec l’agrégation complète du serveur.",
+      "Les 35 paires historiques ne sont pas complétées, ni remplacées par les pilotes.",
+      "Aucune comparaison avec Gemma et Player-1 simultanés sur le GPU local de 8 151 Mio."
+    ]
+  },
+  "c07": {
+    "derniere_officielle": {
+      "reference": 58876273,
+      "statut": "COMPLETE",
+      "score_public": 0.082,
+      "revision": "07f3feb"
+    },
+    "precedente": {
+      "reference": 58860322,
+      "statut": "COMPLETE",
+      "score_public": 0.077,
+      "revision": "12de028"
+    },
+    "soumissions_actives_visibles": 0,
+    "nouvel_envoi": false,
+    "raison": "C08 non satisfait"
+  },
+  "revisions_preservees": [
+    "ee17efc264aadb73717a93617308af862b54ef58",
+    "188e7007f3727b811f03982bc3457ef38046a14b",
+    "f239db1551e78daafea49a3aecd8b82af992101d"
+  ],
+  "tests_unitaires": 55,
+  "materiel_local": {
+    "gpu": "NVIDIA GeForce RTX 5060 Ti",
+    "memoire_mio": 8151,
+    "pilote": "610.88"
+  },
+  "notes_experimentales": [
+    "Certaines campagnes CPU distinctes se sont chevauchées. Les journaux indiquent heure et retards; l'horloge est une mesure locale.",
+    "L'âge rAF est un repère navigateur: l'instant exact du rendu contenu dans le JPEG n'est pas observable via Playwright.",
+    "Les variantes asynchrones historique et nouveau sont réévaluées avec le même champion; les quatre mesures de l'ancien hybride effectif sont auditées séparément.",
+    "Le premier essai DAgger a rejeté les graines Doodle Jump hors 42. Les répétitions Doodle Jump ne sont pas indépendantes par graine.",
+    "Le premier lancement de l'évitement exact a utilisé la mauvaise classe et est exclu; les graines Cubefield ont été renouvelées.",
+    "Une seule partie CaveBots terminée a été lue à 90 secondes sur plusieurs captures du même écran. Elle ne valide pas le lecteur d'épisodes."
+  ],
+  "sources": [
+    "https://github.com/google-research/rliable",
+    "https://github.com/TencentARC/Player-1",
+    "https://arxiv.org/abs/2503.23478",
+    "https://arxiv.org/abs/2506.07339",
+    "https://proceedings.iclr.cc/paper_files/paper/2025/hash/61715c5379f9061abc9d8efe3f1723e4-Abstract-Conference.html"
+  ]
+}

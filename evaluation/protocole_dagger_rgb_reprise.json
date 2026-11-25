@@ -1,0 +1,8 @@
+{
+  "motif": "GameWorld Doodle Jump confirme la graine native 42 et refuse l'appariement sur une autre valeur. Correctif preregistre avant toute trajectoire Doodle Jump.",
+  "jeu": "10_doodle-jump",
+  "graine_native": 42,
+  "taches": {"imitation":"10_02","recollecte":"10_02","evaluation":"10_05"},
+  "independance": "Les répétitions Doodle Jump utilisent une même graine, même lorsque l'objectif du juge change. Elles ne sont pas des graines indépendantes.",
+  "budget_et_criteres": "Inchangés. Aucune inférence de généralisation pour Doodle Jump seul."
+}
