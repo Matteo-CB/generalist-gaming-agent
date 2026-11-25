@@ -1,0 +1,41 @@
+{
+  "revision": "9e832571b7e91113172a14a3225632a453f03ece",
+  "agent_sha256": "e1d191bf399a1293568ebe49a94e77408c425964683644046266261e36d50889",
+  "options": [
+    "phase8_minimale",
+    "capacites_visuelles",
+    "marquage_sur_objectif_public"
+  ],
+  "modele": [
+    "google/gemma-4/Other/gemma-4-31b-it-qat-w4a16-ct/2"
+  ],
+  "gga-phase-8-capacites-9e83257.ipynb": "b62f45d84d4b9d0688878ee1e815553ca88e27822a8d01faa11b1c7dfc0ab151",
+  "kernel-metadata.json": "85e48b85f9f6505f049f61f28fea12cc4e2fdec40ac1adcce6eceb91e8cb39b2",
+  "relais_parties": 32,
+  "relais_refus": 0,
+  "kaggle_save_run": "COMPLETE",
+  "notebook_version": 1,
+  "notebook": "matteobiyikli/gga-phase-8-capacites-9e83257",
+  "demarrage_s": 56.826,
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "vram_reservee_gio": 70.99,
+  "parquet_sha256": "5f52384572ba82285a8c3baf0557ca4c992fcc1ee74f0e3f02ad957cdf44a068",
+  "log_sha256": "5af61e0609dae4f55d3b1e740e2ff92888e95db5bd65d1e03b887aac2aa39ac9",
+  "author": "Matteo Biyikli & Ajwad Daiki",
+  "competition": "generalist-gaming-agent",
+  "reference_officielle": 58901724,
+  "statut_initial": "PENDING",
+  "score_public": null,
+  "horodatage_utc": "2026-11-25T17:33:05.583000Z",
+  "exception_C08": "Autorisation explicite pour cet envoi d'étalonnage.",
+  "equipe_kaggle": "Jobless Students",
+  "membres_kaggle": 1,
+  "quota_restant": 2,
+  "C07": {
+    "reservation": "GGA-9e83257-v1-20261125173226",
+    "reservation_utc": "2026-11-25 17:32:26 UTC",
+    "precedente_reference": 58876273,
+    "precedent_score": 0.082,
+    "conserve_verrou": true
+  }
+}
