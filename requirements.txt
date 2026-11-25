@@ -1,4 +1,4 @@
-pillow>=10.0.0
+pillow>=10.1.0
 playwright>=1.45.0
 polars>=1.0.0
 numpy>=1.26.0

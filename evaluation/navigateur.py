@@ -83,6 +83,7 @@ def jouer_episode(agent: Any, jeu: Any, minutes: float) -> tuple[dict[str, Any],
     debut_episode = time.perf_counter()
     latences: list[float] = []
     erreurs: Counter[str] = Counter()
+    phases_acceptees: Counter[str] = Counter()
     refus = 0
     try:
         outils = jeu.tools()
@@ -107,7 +108,7 @@ def jouer_episode(agent: Any, jeu: Any, minutes: float) -> tuple[dict[str, Any],
                 erreurs["limite step de 90 s atteinte"] += 1
                 break
 
-            nom, params = "skip", {}
+            nom, params, phase = "skip", {}, "repli_harnais"
             if action is not None:
                 try:
                     if not isinstance(action.tool, str) or not isinstance(action.params, dict) or not isinstance(action.meta, dict):
@@ -116,11 +117,16 @@ def jouer_episode(agent: Any, jeu: Any, minutes: float) -> tuple[dict[str, Any],
                     verifier_cles_chaine(action.meta, "meta")
                     json.dumps({"tool": action.tool, "params": action.params, "meta": action.meta}, allow_nan=False)
                     nom, params = action.tool, action.params
+                    phase = action.meta.get("phase", nom)
+                    if not isinstance(phase, str):
+                        phase = nom
                 except (AttributeError, TypeError, ValueError) as exc:
                     erreurs[f"action: {exc}"] += 1
                     refus += 1
             verdict = jeu.handle_tool(nom, params)
-            if not verdict["ok"] and verdict.get("error") != "episode is stopped":
+            if verdict["ok"]:
+                phases_acceptees[phase] += 1
+            elif verdict.get("error") != "episode is stopped":
                 refus += 1
     except Exception as exc:
         erreurs[f"harnais: {type(exc).__name__}: {exc}"] += 1
@@ -154,6 +160,7 @@ def jouer_episode(agent: Any, jeu: Any, minutes: float) -> tuple[dict[str, Any],
         "score_brut": jeu.best_value,
         "score_normalise": score,
         "actions_refusees": refus,
+        "phases_acceptees": dict(phases_acceptees),
         "latence_mediane_ms": round(statistics.median(latences), 4) if latences else None,
         "latence_max_ms": round(max(latences), 4) if latences else None,
         "erreurs": dict(erreurs),
