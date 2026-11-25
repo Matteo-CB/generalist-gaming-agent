@@ -1,0 +1,20 @@
+{
+  "campagne": "phase8-v2",
+  "champion": "ee17efc264aadb73717a93617308af862b54ef58",
+  "challenger_v1": "188e7007f3727b811f03982bc3457ef38046a14b",
+  "intervention": ["interception predictive et durée proportionnelle", "trajectoire libre si autorisée dans le brief"],
+  "adapter_acteur": "combat seul inchangé depuis v1. Cas sans précondition applicable délégués au champion.",
+  "regles": {"gain_relatif_min":0.10, "aucune_baisse_moyenne_protegee":true, "marge_ic_bruitee":0.10,
+     "nouvelles_graines":true, "qualification_competitive_complete":false},
+  "gameworld_budget":240,
+  "gameworld_repetitions_plateformes":3,
+  "protection_gameworld":[
+    ["05_breakout","05_03",[17449,17467,17471,17477],"interception"],
+    ["10_doodle-jump","10_02",[42],"plateformes"],
+    ["10_doodle-jump","10_05",[42],"plateformes"],
+    ["09_cubefield","09_01",[17483,17489,17491,17497],"evitement"],
+    ["01_2048","01_01",[17509,17519],"puzzle"]
+  ],
+  "confirmation_gameworld":[],
+  "interpretation": "Vague de confirmation des correctifs uniquement. Le lot ne remplace pas la promotion C08 complète et conserve les scores manquants."
+}

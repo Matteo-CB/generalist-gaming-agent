@@ -20,11 +20,17 @@ def main():
     p.add_argument("--strategy",default="adaptatif")
     p.add_argument("--repeat",type=int)
     p.add_argument("--budget",type=int)
+    p.add_argument("--protocole",type=Path)
+    p.add_argument("--familles",nargs="+")
     args=p.parse_args()
     source=args.gameworld.resolve(strict=True)
     sortie=args.sortie.resolve()
-    protocole=json.loads(Path(__file__).with_name("protocole_phase8.json").read_bytes())
+    protocole=json.loads((args.protocole or Path(__file__).with_name("protocole_phase8.json")).read_bytes())
     lot=protocole[args.lot+"_gameworld"]
+    if args.familles:
+        lot=[spec for spec in lot if spec[3] in args.familles]
+        if not lot:
+            p.error("Aucun cas dans les familles choisies.")
     externes={}
     empreintes={}
     leaderboard_local.RACINE=Path(os.environ.get("GGA_REPO_SOURCE",leaderboard_local.RACINE))

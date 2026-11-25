@@ -8,16 +8,21 @@ from agent.candidat_phase6 import AgentPhase6
 from agent.combat_visuel import CombatVisuel
 from agent.commandes_phase7 import capacites_publiques
 from agent.portefeuille_phase8 import OffreCompetence, PortefeuilleCombat
+from agent.protocole import Action
 from agent.vision_locale import _miniature_rgb
 
 
 class AgentPhase8(AgentPhase6):
-    def __init__(self, coach=None, *, strategie="adaptatif", vision_reactive=True, navigation_visuelle=True):
+    def __init__(self, coach=None, *, strategie="adaptatif", dosage=True, trajectoire=True,
+                 vision_reactive=True, navigation_visuelle=True):
         self.strategie_phase8 = strategie
+        self.dosage_phase8, self.trajectoire_phase8 = dosage, trajectoire
         super().__init__(coach, vision_reactive=vision_reactive, navigation_visuelle=navigation_visuelle)
+        self.interrompre = dosage
 
     def reinitialiser_vision(self):
         super().reinitialiser_vision()
+        self.interception.anticiper = self.dosage_phase8
         self.combat_phase8 = CombatVisuel("impulsion")
         self.portefeuille_combat = PortefeuilleCombat(self.strategie_phase8)
         self.couverture_phase8 = Counter()
@@ -36,11 +41,38 @@ class AgentPhase8(AgentPhase6):
             self._profil_combat_phase8 = profil if profil and profil.tir and profil.permet(profil.tir) else None
         return self._profil_combat_phase8
 
+    def _repli_phase8(self, obs, outils, doit_demarrer):
+        if self.trajectoire_phase8 and "wait" in outils and not doit_demarrer and obs.program_left_s == 0:
+            controles = str(obs.info.get("controls", ""))
+            if re.search(r"\bwait\s*:\s*continue straight\b", controles, re.I):
+                profil = capacites_publiques(controles)
+                if profil.fermees and profil.directions == ("ArrowLeft", "ArrowRight") and not profil.tir:
+                    return Action("wait", {"duration_ms": 160}, {"phase": "inertie_explicite"})
+        action = super()._choisir_action(obs, outils, doit_demarrer)
+        phase = action.meta.get("phase")
+        if (not self.dosage_phase8 or action.tool != "press_key"
+                or phase not in {"interception_reflexe", "interception_predictive", "interception_macro"}):
+            return action
+        ballon, raquette = self.interception.balle, self.interception.raquette
+        if ballon is None or raquette is None:
+            return action
+        x = ballon.x
+        vx, vy = self.interception.vitesse
+        if vy > .07:
+            impact = (raquette.y - ballon.y) / vy
+            if 0 < impact <= 1.35:
+                rebond = (x + vx * impact) % 2
+                x = min(rebond, 2 - rebond)
+        distance = max(0., abs(x - raquette.x) - .12 * raquette.largeur)
+        duree = max(42, min(160, round(160 * distance / max(.03, self.interception.impulsion))))
+        return Action(action.tool, {**action.params, "hold_ms": duree}, {**action.meta, "phase": "interception_dosee"})
+
     def _choisir_action(self, obs, outils_disponibles, doit_demarrer):
         profil = self._profil_opposition(obs)
-        if (self.strategie_phase8 == "champion" or profil is None or doit_demarrer or self.tour <= 1
-                or obs.program_left_s > 0):
+        if self.strategie_phase8 == "champion":
             return super()._choisir_action(obs, outils_disponibles, doit_demarrer)
+        if profil is None or doit_demarrer or self.tour <= 1 or obs.program_left_s > 0:
+            return self._repli_phase8(obs, outils_disponibles, doit_demarrer)
         acteur, portefeuille = self.combat_phase8, self.portefeuille_combat
         strategie = self.strategie_phase8
         contexte = "stable"
@@ -72,4 +104,4 @@ class AgentPhase8(AgentPhase6):
             portefeuille.enregistrer_acte(contexte, expert)
             action.meta["expert_combat"] = expert
             return action
-        return super()._choisir_action(obs, outils_disponibles, doit_demarrer)
+        return self._repli_phase8(obs, outils_disponibles, doit_demarrer)

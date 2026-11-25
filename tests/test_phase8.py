@@ -12,7 +12,7 @@ from notebooks.generer_notebook import assembler_code_agent
 
 class Phase8Test(unittest.TestCase):
     def test_replis_proteges_meme_action(self):
-        champion, candidat = AgentPhase6(), AgentPhase8()
+        champion, candidat = AgentPhase6(), AgentPhase8(dosage=False, trajectoire=False)
         briefs=(
             ("Keep jumping upward across platforms.", "Use the left and right arrow keys to move horizontally."),
             ("Use the paddle to bounce the ball.", "Press Space to start. Use arrow keys."),
@@ -31,6 +31,10 @@ class Phase8Test(unittest.TestCase):
         a.step(Observation(b"",0.,info=info),outils)
         x=a.step(Observation(b"",.2,info=info),outils)
         self.assertEqual((x.tool,x.params),("press_key",{"key":"j","hold_ms":130}))
+    def test_trajectoire_declares_le_repli_droit(self):
+        info={"description":"Avoid obstacles.", "controls":"ACTION SPACE (ONLY LEGAL ACTIONS):\n"
+              "- Wait: Continue straight.\n- Arrow Left: Move left\n- Arrow Right: Move right."}
+        self.assertEqual(AgentPhase8().step(Observation(b"",0.,info=info),[]).tool,"wait")
     def test_credit_different_et_refus(self):
         a=PortefeuilleCombat("ucb")
         a.enregistrer_acte("stable","impulsion")
