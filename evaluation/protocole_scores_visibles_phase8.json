@@ -1,0 +1,15 @@
+{
+  "nature": "protocole prospectif pour une future campagne autorisée, distinct de C08 historique",
+  "c08_historique": "Les huit paires exigent la métrique officielle sur dix minutes. Sans sortie du lecteur officiel autorisé, laisser null.",
+  "acquisition": "Deux répétitions par graine et acteur, ordre contrebalancé, aucune autre expérience hôte, fenêtre de dix minutes, toutes les observations publiques et horodatage de leur livraison; conserver le dernier frame d'un épisode et les variations du HUD.",
+  "lecture": {
+    "asteroid_capitalist": "Dollars avant retour au menu; détection du mode de jeu, abstention sur glyphes inconnus.",
+    "blarglike": "Nutriments fois étage avec vérification de l'accord avec Score; distinguer écran de départ, relance et fenêtre de jeu.",
+    "cavebots": "Durée de la bataille en secondes si écran final présent; victoire terminale annotée séparément si visible. Durée de partie active manquante sans affichage exact.",
+    "off_line": "Valeur du HUD en jeu, Score / Highscore à la fin; écarter les valeurs persistantes héritées d'un autre épisode."
+  },
+  "preuve": "Annotations en double aveugle sur des épisodes distincts, admettre une paire seulement si son maximum est couvert et vérifier l'équivalence sur des épisodes auxquels les organisateurs fournissent légalement les deux lectures. Rapporter séparément le score proxy, sa couverture et sa borne.",
+  "si_acces_officiel_absent": "Déclarer l'évaluateur indépendant comme une nouvelle mesure prospective. Ni reclassification des proxies en scores officiels, ni modification des clés, agrégats ou critères C08.",
+  "pilote_local": {"secondes": 36, "graine": 18997, "intervalle": 1.0, "captures_max": 40,
+                    "variantes": ["champion", "combine"]}
+}

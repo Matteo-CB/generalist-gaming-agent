@@ -20,8 +20,10 @@ GRAINES = (401, 409, 419, 431, 433, 439, 443, 449, 457, 461, 463, 467, 479, 487,
 TOURS = 24
 
 
-def mesurer_relais(*, candidat: bool) -> dict:
+def mesurer_relais(*, candidat: bool, phase8_minimale: bool = False) -> dict:
     """Fait passer 32 épisodes anonymes dans le serveur réel, sur 127.0.0.1."""
+    if phase8_minimale and not candidat:
+        raise ValueError("La Phase 8 minimale requiert le mode candidat.")
     resoudre_donnees()
     import grpc
     from gga.protocol import Action
@@ -34,7 +36,9 @@ def mesurer_relais(*, candidat: bool) -> dict:
         ThreadPoolExecutor(max_workers=1) as travailleurs,
     ):
         dossier = Path(temporaire)
-        (dossier / "agent.py").write_text(assembler_code_agent(candidat=candidat), encoding="utf-8")
+        code = assembler_code_agent(candidat=candidat,phase8_minimale=phase8_minimale,
+                                    vision_reactive=phase8_minimale,navigation_visuelle=phase8_minimale)
+        (dossier / "agent.py").write_text(code, encoding="utf-8")
 
         def definir_serveur_local(*fonctions):
             serveur = grpc.server(travailleurs, options=relay._grpc_channel_options(None))
@@ -80,7 +84,7 @@ def mesurer_relais(*, candidat: bool) -> dict:
 
     return {
         "mode": "relais_grpc_local_synthetique",
-        "version": "candidat-visuel" if candidat else "v0",
+        "version": "phase8-minimale" if phase8_minimale else ("candidat-visuel" if candidat else "v0"),
         "coach_actif": candidat and agent.coach is not None,
         "graines": GRAINES,
         "tours_par_episode": TOURS,
@@ -100,9 +104,10 @@ def principal() -> None:
                 "grpcio-tools, opentelemetry-api, pandas, polars, pyarrow, pydantic."),
     )
     parser.add_argument("--candidat", action="store_true", help="Teste le candidat au lieu de v0.")
+    parser.add_argument("--phase8-minimale", action="store_true", help="Teste la Phase 8 minimale.")
     parser.add_argument("--sortie", type=Path, default=RACINE / "build" / "validation-relais.json")
     args = parser.parse_args()
-    bilan = mesurer_relais(candidat=args.candidat)
+    bilan = mesurer_relais(candidat=args.candidat or args.phase8_minimale, phase8_minimale=args.phase8_minimale)
     args.sortie.parent.mkdir(parents=True, exist_ok=True)
     args.sortie.write_text(json.dumps(bilan, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     print(f"Relais {bilan['version']} : {bilan['parties_reconnues']} parties, {bilan['tours']} appels, "

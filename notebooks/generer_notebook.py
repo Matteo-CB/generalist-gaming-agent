@@ -87,6 +87,7 @@ def _corps_module(chemin: Path) -> str:
                 "agent.dynamique_temporelle", "agent.perception_dynamique", "agent.planification_multihorizon",
                 "agent.candidat_phase6", "agent.commandes_phase7", "agent.combat_visuel", "agent.roles_scene",
                 "agent.portefeuille_phase8",
+                "agent.candidat_phase8_minimale",
             }
         ):
             del lignes[instruction.lineno - 1 : instruction.end_lineno]
@@ -97,10 +98,13 @@ def assembler_code_agent(
     racine: Path = RACINE, *, candidat: bool = False, vision_reactive: bool = False,
     navigation_visuelle: bool = False, phase3: bool = False, phase4: bool = False, phase5: bool = False,
     phase6: bool = False, phase7: bool = False, phase8: bool = False,
+    phase8_minimale: bool = False,
 ) -> str:
     """Assemble le protocole et les modules de l'agent en un fichier autonome."""
     phase7 = phase7 or phase8
-    phase6 = phase6 or phase7
+    if phase8_minimale and (phase7 or phase8):
+        raise ValueError("La variante Phase 8 minimale dérive exclusivement de la Phase 6.")
+    phase6 = phase6 or phase7 or phase8_minimale
     phase5 = phase5 or phase6
     phase4 = phase4 or phase5
     phase3 = phase3 or phase4
@@ -138,6 +142,11 @@ def assembler_code_agent(
         if phase8:
             modules.extend(_corps_module(dossier / f"{nom}.py") for nom in ("portefeuille_phase8", "candidat_phase8"))
             classe = "AgentPhase8"
+        if phase8_minimale:
+            modules.extend(_corps_module(dossier / f"{nom}.py")
+                           for nom in ("commandes_phase7", "candidat_phase8_minimale"))
+            modules.append("AgentPhase8Minimal = phase8_minimale(AgentPhase6)")
+            classe = "AgentPhase8Minimal"
         options = []
         if vision_reactive:
             options.append("vision_reactive=True")
@@ -162,6 +171,7 @@ def construire_notebook(
     racine: Path = RACINE, *, candidat: bool = False, modele_kaggle: str | None = None,
     vision_reactive: bool = False, navigation_visuelle: bool = False, phase3: bool = False, phase4: bool = False,
     phase5: bool = False, phase6: bool = False, phase7: bool = False, phase8: bool = False,
+    phase8_minimale: bool = False,
 ) -> dict[str, Any]:
     """Construit un document nbformat 4.5 valide pour Kaggle."""
     if modele_kaggle and not candidat:
@@ -169,6 +179,7 @@ def construire_notebook(
     code_agent = assembler_code_agent(
         racine, candidat=candidat, vision_reactive=vision_reactive, navigation_visuelle=navigation_visuelle,
         phase3=phase3, phase4=phase4, phase5=phase5, phase6=phase6, phase7=phase7, phase8=phase8,
+        phase8_minimale=phase8_minimale,
     )
     cellule_agent = f"AGENT_CODE = {code_agent!r}\n"
 
@@ -186,7 +197,7 @@ def construire_notebook(
     if modele_kaggle:
         cellules.append(_cellule("gga-modele", CELLULE_MODELE.format(modele=repr(modele_kaggle))))
     demarrage = CELLULE_SOUMISSION
-    if (phase3 or phase4 or phase5 or phase6 or phase7 or phase8) and modele_kaggle:
+    if (phase3 or phase4 or phase5 or phase6 or phase7 or phase8 or phase8_minimale) and modele_kaggle:
         demarrage = demarrage.replace("serveur.run()", DIAGNOSTIC_GPU + "serveur.run()")
     cellules.extend((_cellule("gga-agent", cellule_agent), _cellule("gga-serve", demarrage)))
     return {
@@ -222,6 +233,7 @@ def principal() -> None:
     parser.add_argument("--phase6", action="store_true", help="Active ACG-X 2.0 et les surfaces d'appui")
     parser.add_argument("--phase7", action="store_true", help="Active ACG-X 3.0 et le masquage des commandes")
     parser.add_argument("--phase8", action="store_true", help="Active ACG-X 4.0 et le portefeuille de compétences")
+    parser.add_argument("--phase8-minimale", action="store_true", help="Trajectoire libre et masque sur la Phase 6")
     parser.add_argument("--modele-kaggle", metavar="CHEMIN", help="Chemin du modele visuel monte hors ligne")
     args = parser.parse_args()
     if args.modele_kaggle and not args.candidat:
@@ -240,19 +252,23 @@ def principal() -> None:
         parser.error("--phase6 requiert --candidat")
     if args.phase7 and not args.candidat:
         parser.error("--phase7 requiert --candidat")
+    if args.phase8_minimale and (not args.candidat or args.phase7 or args.phase8):
+        parser.error("--phase8-minimale requiert --candidat et la base Phase 6")
     if args.phase8 and not args.candidat:
         parser.error("--phase8 requiert --candidat")
     nb = construire_notebook(
         candidat=args.candidat, modele_kaggle=args.modele_kaggle, vision_reactive=args.vision_reactive,
         navigation_visuelle=args.navigation_visuelle, phase3=args.phase3, phase4=args.phase4, phase5=args.phase5,
-        phase6=args.phase6, phase7=args.phase7, phase8=args.phase8,
+        phase6=args.phase6, phase7=args.phase7, phase8=args.phase8, phase8_minimale=args.phase8_minimale,
     )
     version = "candidat-visuel" if args.candidat else VERSION_AGENT
     if args.vision_reactive:
         version += "-reactif"
     if args.navigation_visuelle:
         version += "-navigation"
-    if args.phase8:
+    if args.phase8_minimale:
+        version += "-phase8-minimale"
+    elif args.phase8:
         version += "-phase8"
     elif args.phase7:
         version += "-phase7"

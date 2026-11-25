@@ -1,0 +1,16 @@
+{
+  "graine": 19001,
+  "niveaux_train": 192,
+  "niveaux_test": 144,
+  "lots": 64,
+  "tours": 44,
+  "tours_identiques": 4,
+  "etiquettes_par_lot": 512,
+  "budgets_lots": [8,24],
+  "intensites_test": [0.65,1.0,1.45],
+  "variantes": ["reflexe", "extrapolation", "enseignant", "imitation_rgb", "dagger_temporel_uniforme", "dagger_temporel_plr", "dagger_prediction_plr"],
+  "entrainement": "Trois objectifs, objets rendus en RGB, couleurs et tailles randomisées. Âge des images, images perdues, latence de commande, durée d'appui et perturbations de cadence sont tirés à chaque décision.",
+  "confirmation": "Niveaux réservés, trois familles connues et une mécanique impulsionnelle réservée. Scores en boucle fermée. Ces mesures accélérées ne comptent pas pour C08.",
+  "plr": "Adaptation à DAgger: erreur de prédiction de l'action enseignante + échec, et priorité d'ancienneté. Aucun score de test utilisé pour l'entraînement.",
+  "criteres": "Score moyen, succès, échecs, erreur de prédiction à l'application, nombre d'étiquettes. Aucun déploiement sans battre l'expert en boucle fermée et valider sur jeux externes."
+}

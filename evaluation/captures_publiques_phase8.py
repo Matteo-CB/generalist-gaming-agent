@@ -4,8 +4,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+from collections import Counter
 from pathlib import Path
 
+from agent.candidat_phase8_minimale import phase8_minimale
 from evaluation.revisions_phase8 import revision_phase8
 from harnais_local.chargeur import resoudre_donnees
 
@@ -19,6 +21,7 @@ def main():
     p.add_argument("--intervalle", type=float, default=2.1)
     p.add_argument("--limite-captures", type=int, default=6)
     p.add_argument("--jeux", nargs="+")
+    p.add_argument("--acteur", choices=("champion", "combine"), default="champion")
     a = p.parse_args()
     if a.secondes <= 0 or a.intervalle <= 0 or a.limite_captures <= 0:
         p.error("Durées et limite de captures positives requises")
@@ -28,13 +31,16 @@ def main():
 
     a.captures.mkdir(exist_ok=True,parents=True)
     champion, empreinte = revision_phase8("champion")
+    fabriquer = phase8_minimale(champion) if a.acteur == 'combine' else champion
     resultats = []
     for spec in load_games().values():
         if not spec.published or a.jeux and spec.id not in a.jeux:
             continue
-        agent = champion()
+        agent = fabriquer()
         game = Game(spec.id)
         captures = []
+        phases = Counter()
+        refus = 0
         try:
             outils = game.tools()
             game.initialize({"minutes": a.secondes/60})
@@ -50,11 +56,15 @@ def main():
                     captures.append({"s":obs.elapsed_s,"frame":obs.frame,"file":chemin.name,
                                      "sha256":hashlib.sha256(obs.image).hexdigest()})
                 action = agent.step(obs,outils)
-                game.handle_tool(action.tool,action.params)
-            resultats.append({"jeu":spec.id,"champion_sha256":empreinte,
-                              "captures":captures,"score_api":game.get_score()})
+                retour = game.handle_tool(action.tool,action.params)
+                phases[action.meta.get("phase",action.tool)] += 1
+                refus += not retour["ok"] and retour.get("error") != "episode is stopped"
         finally:
             game.stop()
+        resultats.append({"jeu":spec.id,"champion_sha256":empreinte,"acteur":a.acteur,
+                          "captures":captures,"score_api":game.get_score(),"lecteur_api":game.reader is not None,
+                          "secondes":a.secondes,"phases":dict(phases),"refus":refus})
+        print(spec.id,a.acteur,game.get_score(),refus,flush=True)
     a.sortie.write_text(json.dumps(resultats,indent=2,ensure_ascii=False)+"\n",encoding="utf8")
 
 

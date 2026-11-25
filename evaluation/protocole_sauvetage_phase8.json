@@ -1,0 +1,29 @@
+{
+  "champion": "ee17efc264aadb73717a93617308af862b54ef58",
+  "execution": "murale séquentielle, aucune autre campagne locale active",
+  "modes": ["champion", "trajectoire", "masque", "combine"],
+  "budget": 150,
+  "selection": [
+    ["09_cubefield","09_01",[18701,18713,18719],"evitement",1],
+    ["07_chrome-dino","07_01",[18731,18743],"course",1],
+    ["11_edge-surf","11_01",[42],"evitement",1],
+    ["05_breakout","05_03",[18749,18757],"interception",1],
+    ["10_doodle-jump","10_02",[42],"plateformes",2],
+    ["01_2048","01_01",[18773,18787],"puzzle",1]
+  ],
+  "confirmation": [
+    ["09_cubefield","09_01",[18803,18839,18859,18869],"evitement",2],
+    ["07_chrome-dino","07_01",[18899,18911,18913,18917],"course",1],
+    ["11_edge-surf","11_01",[42],"evitement",2],
+    ["05_breakout","05_03",[18919,18947],"interception",2],
+    ["10_doodle-jump","10_05",[42],"plateformes",3],
+    ["01_2048","01_01",[18959,18973],"puzzle",1],
+    ["13_flappy-bird","13_01",[42],"controle_dynamique",1],
+    ["15_google-snake","15_03",[42],"collecte",1],
+    ["16_hextris","16_01",[42],"puzzle",1],
+    ["19_minesweeper","19_01",[42],"raisonnement",1],
+    ["23_pacman","23_01",[42],"collecte",1]
+  ],
+  "ordre": "rotation déterministe selon jeu, graine et répétition",
+  "promotion": "C08 historique inchangé; aucune promotion sur sélection seule. Comparer les quatre modes d'abord; réserver le lot de confirmation."
+}
