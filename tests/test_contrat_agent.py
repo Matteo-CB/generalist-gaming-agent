@@ -7,7 +7,7 @@ import json
 import unittest
 from concurrent.futures import Future
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from agent import Agent
 from agent.candidat import AgentCandidat, lire_plan
@@ -20,6 +20,7 @@ from agent.protocole import (
     securiser_action,
     verifier_cles_chaine,
 )
+from agent.vision_locale import cible_saillante
 from evaluation.banc_local import executer_banc_hors_ligne
 from harnais_local.chargeur import (
     DOSSIER_DONNEES_DEFAUT,
@@ -157,6 +158,11 @@ class TestContratAgent(unittest.TestCase):
         candidat = construire_notebook(candidat=True, modele_kaggle="/kaggle/input/models/poids-test")
         exec(candidat["cells"][2]["source"], namespace)
         compile(namespace["AGENT_CODE"], "agent.py", "exec")
+        reactif = construire_notebook(candidat=True, vision_reactive=True)
+        exec(reactif["cells"][1]["source"], namespace)
+        self.assertIn("super().__init__(vision_reactive=True)", namespace["AGENT_CODE"])
+        with self.assertRaises(ValueError):
+            construire_notebook(vision_reactive=True)
 
         bilan = executer_validation()
         self.assertTrue(bilan["ok"])
@@ -177,6 +183,40 @@ class TestContratAgent(unittest.TestCase):
                          {"duration_ms": 0})
         self.assertEqual(lire_plan('[{"x":500,"duration_ms":100}]'), [])
         self.assertEqual(lire_plan('[{"keys":["Control"],"duration_ms":100}]'), [])
+
+    def test_pointage_reactif_sur_cible_unique(self) -> None:
+        image = Image.new("RGB", (480, 320), "#152132")
+        dessin = ImageDraw.Draw(image)
+        dessin.rectangle((30, 46, 38, 235), fill="#eeeecc")
+        dessin.ellipse((312, 166, 376, 230), fill="#c663f4")
+        tampon = io.BytesIO()
+        image.save(tampon, format="JPEG")
+        jpeg = tampon.getvalue()
+        info = {
+            "controls": "Click PLAY to start. Hold the left mouse button over a target.",
+            "width": 480,
+            "height": 320,
+        }
+        agents = (AgentCandidat(), AgentCandidat(vision_reactive=True))
+        for agent in agents:
+            agent.step(Observation(image=jpeg, elapsed_s=0.0, info=info), self.outils)
+        obs = Observation(image=jpeg, elapsed_s=0.2, info=info, last_action={"ok": True})
+        self.assertEqual(agents[0].step(obs, self.outils).meta["phase"], "tir_continu")
+        action = agents[1].step(obs, self.outils)
+        self.assertEqual(action.tool, "sequence")
+        self.assertEqual(action.meta["phase"], "pointage_visuel")
+        etape, = action.params["steps"]
+        self.assertEqual(etape["buttons"], ["left"])
+        self.assertEqual(etape["duration_ms"], 0)
+        self.assertAlmostEqual(etape["x"], 344, delta=5)
+        self.assertAlmostEqual(etape["y"], 198, delta=5)
+
+        dessin.ellipse((88, 166, 152, 230), fill="#c663f4")
+        tampon = io.BytesIO()
+        image.save(tampon, format="JPEG")
+        self.assertIsNone(cible_saillante(tampon.getvalue(), 480, 320))
+        ambigu = Observation(image=tampon.getvalue(), elapsed_s=0.4, info=info, last_action={"ok": True})
+        self.assertEqual(agents[1].step(ambigu, self.outils).meta["phase"], "tir_continu")
 
     def test_candidat_ignore_un_plan_de_la_partie_precedente(self) -> None:
         agent = AgentCandidat(coach=lambda *_: [])

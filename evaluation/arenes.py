@@ -173,7 +173,7 @@ class HoteArene:
         return tampon.getvalue()
 
 
-async def executer_arenes(graines, tours, construire_agent) -> dict:
+async def executer_arenes(graines, tours, construire_agent, *, arenes=(Relais, Balises)) -> dict:
     resoudre_donnees()
     from gga.inputs import Inputs
     from gga.lockstep import CADENCE, FPS
@@ -187,7 +187,7 @@ async def executer_arenes(graines, tours, construire_agent) -> dict:
     episodes = {}
     latences = []
     refus = 0
-    for arene in (Relais, Balises):
+    for arene in arenes:
         for graine in graines:
             scene = arene(graine)
             hote = HoteArene(scene, tours * CADENCE, FPS, Inputs, normalize_key)

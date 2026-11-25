@@ -67,18 +67,33 @@ def _corps_module(chemin: Path) -> str:
     for instruction in reversed(module.body):
         if instruction is docstring or (
             isinstance(instruction, ast.ImportFrom)
-            and instruction.module in {"__future__", "agent.protocole", "agent.agent"}
+            and instruction.module in {"__future__", "agent.protocole", "agent.agent", "agent.vision_locale"}
         ):
             del lignes[instruction.lineno - 1 : instruction.end_lineno]
     return "".join(lignes).strip()
 
 
-def assembler_code_agent(racine: Path = RACINE, *, candidat: bool = False) -> str:
+def assembler_code_agent(
+    racine: Path = RACINE, *, candidat: bool = False, vision_reactive: bool = False,
+) -> str:
     """Assemble le protocole et les modules de l'agent en un fichier autonome."""
+    if vision_reactive and not candidat:
+        raise ValueError("Le pointage réactif est réservé au candidat visuel.")
     dossier = racine / "agent"
     modules = [(dossier / "protocole.py").read_text(encoding="utf-8").rstrip(), _corps_module(dossier / "agent.py")]
     if candidat:
-        modules.extend(("Baseline = Agent", _corps_module(dossier / "candidat.py"), "Agent = AgentCandidat"))
+        modules.extend((
+            "Baseline = Agent", _corps_module(dossier / "vision_locale.py"),
+            _corps_module(dossier / "candidat.py"),
+        ))
+        if vision_reactive:
+            modules.append(
+                "class Agent(AgentCandidat):\n"
+                "    def __init__(self):\n"
+                "        super().__init__(vision_reactive=True)"
+            )
+        else:
+            modules.append("Agent = AgentCandidat")
     code = "\n\n\n".join(modules) + "\n"
     compile(code, "agent.py", "exec")
     return code
@@ -86,11 +101,12 @@ def assembler_code_agent(racine: Path = RACINE, *, candidat: bool = False) -> st
 
 def construire_notebook(
     racine: Path = RACINE, *, candidat: bool = False, modele_kaggle: str | None = None,
+    vision_reactive: bool = False,
 ) -> dict[str, Any]:
     """Construit un document nbformat 4.5 valide pour Kaggle."""
     if modele_kaggle and not candidat:
         raise ValueError("Le modèle est réservé au candidat visuel.")
-    code_agent = assembler_code_agent(racine, candidat=candidat)
+    code_agent = assembler_code_agent(racine, candidat=candidat, vision_reactive=vision_reactive)
     cellule_agent = f"AGENT_CODE = {code_agent!r}\n"
 
     def _cellule(cid: str, source: str) -> dict[str, Any]:
@@ -132,12 +148,19 @@ def principal() -> None:
         type=Path,
     )
     parser.add_argument("--candidat", action="store_true", help="Genere le notebook du candidat visuel")
+    parser.add_argument("--vision-reactive", action="store_true", help="Active le pointage expérimental")
     parser.add_argument("--modele-kaggle", metavar="CHEMIN", help="Chemin du modele visuel monte hors ligne")
     args = parser.parse_args()
     if args.modele_kaggle and not args.candidat:
         parser.error("--modele-kaggle requiert --candidat")
-    nb = construire_notebook(candidat=args.candidat, modele_kaggle=args.modele_kaggle)
+    if args.vision_reactive and not args.candidat:
+        parser.error("--vision-reactive requiert --candidat")
+    nb = construire_notebook(
+        candidat=args.candidat, modele_kaggle=args.modele_kaggle, vision_reactive=args.vision_reactive,
+    )
     version = "candidat-visuel" if args.candidat else VERSION_AGENT
+    if args.vision_reactive:
+        version += "-reactif"
     sortie = args.sortie or RACINE / "build" / f"soumission_gga_{version}.ipynb"
     sortie.parent.mkdir(parents=True, exist_ok=True)
     sortie.write_text(json.dumps(nb, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

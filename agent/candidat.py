@@ -14,16 +14,18 @@ from PIL import Image, ImageChops, ImageStat
 
 from agent.agent import Agent as Baseline
 from agent.protocole import Action, Observation, ToolSpec, grille_vers_pixels
+from agent.vision_locale import cible_saillante
 
 VERSION_CANDIDAT = "candidat-visuel"
 DIRECTIONS_CANDIDAT = ("ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp")
 
 
 class AgentCandidat(Baseline):
-    def __init__(self, coach=None) -> None:
+    def __init__(self, coach=None, *, vision_reactive: bool = False) -> None:
         super().__init__()
         chemin = os.environ.get("GGA_MODELE")
         self.coach = coach
+        self.vision_reactive = vision_reactive
         if self.coach is None and chemin:
             try:
                 self.coach = CoachVisuel(Path(chemin))
@@ -70,6 +72,16 @@ class AgentCandidat(Baseline):
                 return relance
 
         programme_en_cours = obs.program_left_s > 0 and "skip" in outils_disponibles
+        if (
+            self.vision_reactive and not programme_en_cours and "sequence" in outils_disponibles
+            and re.search(r"hold the left mouse button (?:over|on)\b", controles)
+        ):
+            cible = cible_saillante(obs.image, largeur, hauteur)
+            if cible is not None:
+                x, y = cible
+                return Action("sequence", {
+                    "steps": [{"buttons": ["left"], "x": x, "y": y, "duration_ms": 0}],
+                }, {"phase": "pointage_visuel"})
         conseil = self._conseil(
             obs, outils_disponibles, largeur, hauteur, appliquer=not programme_en_cours,
         )
