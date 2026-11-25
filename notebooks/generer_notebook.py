@@ -38,6 +38,16 @@ print(f'Demarrage notebook et agent: {time.perf_counter() - debut_demarrage:.3f}
 serveur.run()
 """
 
+DIAGNOSTIC_GPU = """import torch
+if torch.cuda.is_available():
+    gpu = torch.cuda.get_device_properties(0)
+    libre, total = torch.cuda.mem_get_info(0)
+    gio = 1024 ** 3
+    print(f'GPU GGA {gpu.name}; total={total / gio:.2f} Gio; '
+          f'occupee={(total - libre) / gio:.2f} Gio; '
+          f'pic_torch={torch.cuda.max_memory_reserved(0) / gio:.2f} Gio', flush=True)
+"""
+
 CELLULE_MODELE = """import importlib.util, subprocess
 
 racine_modele = Path(os.environ.setdefault('GGA_MODELE', {modele}))
@@ -67,7 +77,10 @@ def _corps_module(chemin: Path) -> str:
     for instruction in reversed(module.body):
         if instruction is docstring or (
             isinstance(instruction, ast.ImportFrom)
-            and instruction.module in {"__future__", "agent.protocole", "agent.agent", "agent.vision_locale"}
+            and instruction.module in {
+                "__future__", "agent.protocole", "agent.agent", "agent.vision_locale", "agent.candidat",
+                "agent.dynamique_temporelle", "agent.perception_dynamique", "agent.planification_multihorizon",
+            }
         ):
             del lignes[instruction.lineno - 1 : instruction.end_lineno]
     return "".join(lignes).strip()
@@ -75,10 +88,10 @@ def _corps_module(chemin: Path) -> str:
 
 def assembler_code_agent(
     racine: Path = RACINE, *, candidat: bool = False, vision_reactive: bool = False,
-    navigation_visuelle: bool = False,
+    navigation_visuelle: bool = False, phase3: bool = False,
 ) -> str:
     """Assemble le protocole et les modules de l'agent en un fichier autonome."""
-    if (vision_reactive or navigation_visuelle) and not candidat:
+    if (vision_reactive or navigation_visuelle or phase3) and not candidat:
         raise ValueError("Les options de vision sont réservées au candidat visuel.")
     dossier = racine / "agent"
     modules = [(dossier / "protocole.py").read_text(encoding="utf-8").rstrip(), _corps_module(dossier / "agent.py")]
@@ -87,19 +100,26 @@ def assembler_code_agent(
             "Baseline = Agent", _corps_module(dossier / "vision_locale.py"),
             _corps_module(dossier / "candidat.py"),
         ))
+        classe = "AgentCandidat"
+        if phase3:
+            for nom in ("dynamique_temporelle", "perception_dynamique", "planification_multihorizon", "candidat_phase3"):
+                modules.append(_corps_module(dossier / f"{nom}.py"))
+            classe = "AgentPhase3"
         options = []
         if vision_reactive:
             options.append("vision_reactive=True")
         if navigation_visuelle:
             options.append("navigation_visuelle=True")
+        if phase3:
+            options = [f"vision_reactive={vision_reactive}", f"navigation_visuelle={navigation_visuelle}"]
         if options:
             modules.append(
-                "class Agent(AgentCandidat):\n"
+                f"class Agent({classe}):\n"
                 "    def __init__(self):\n"
                 f"        super().__init__({', '.join(options)})"
             )
         else:
-            modules.append("Agent = AgentCandidat")
+            modules.append(f"Agent = {classe}")
     code = "\n\n\n".join(modules) + "\n"
     compile(code, "agent.py", "exec")
     return code
@@ -107,13 +127,14 @@ def assembler_code_agent(
 
 def construire_notebook(
     racine: Path = RACINE, *, candidat: bool = False, modele_kaggle: str | None = None,
-    vision_reactive: bool = False, navigation_visuelle: bool = False,
+    vision_reactive: bool = False, navigation_visuelle: bool = False, phase3: bool = False,
 ) -> dict[str, Any]:
     """Construit un document nbformat 4.5 valide pour Kaggle."""
     if modele_kaggle and not candidat:
         raise ValueError("Le modèle est réservé au candidat visuel.")
     code_agent = assembler_code_agent(
         racine, candidat=candidat, vision_reactive=vision_reactive, navigation_visuelle=navigation_visuelle,
+        phase3=phase3,
     )
     cellule_agent = f"AGENT_CODE = {code_agent!r}\n"
 
@@ -130,7 +151,10 @@ def construire_notebook(
     cellules = [_cellule("gga-setup", CELLULE_SETUP)]
     if modele_kaggle:
         cellules.append(_cellule("gga-modele", CELLULE_MODELE.format(modele=repr(modele_kaggle))))
-    cellules.extend((_cellule("gga-agent", cellule_agent), _cellule("gga-serve", CELLULE_SOUMISSION)))
+    demarrage = CELLULE_SOUMISSION
+    if phase3 and modele_kaggle:
+        demarrage = demarrage.replace("serveur.run()", DIAGNOSTIC_GPU + "serveur.run()")
+    cellules.extend((_cellule("gga-agent", cellule_agent), _cellule("gga-serve", demarrage)))
     return {
         "nbformat": 4,
         "nbformat_minor": 5,
@@ -158,6 +182,7 @@ def principal() -> None:
     parser.add_argument("--candidat", action="store_true", help="Genere le notebook du candidat visuel")
     parser.add_argument("--vision-reactive", action="store_true", help="Active le pointage expérimental")
     parser.add_argument("--navigation-visuelle", action="store_true", help="Active la navigation expérimentale")
+    parser.add_argument("--phase3", action="store_true", help="Active le contrôle temporel à déclenchement visuel")
     parser.add_argument("--modele-kaggle", metavar="CHEMIN", help="Chemin du modele visuel monte hors ligne")
     args = parser.parse_args()
     if args.modele_kaggle and not args.candidat:
@@ -166,15 +191,19 @@ def principal() -> None:
         parser.error("--vision-reactive requiert --candidat")
     if args.navigation_visuelle and not args.candidat:
         parser.error("--navigation-visuelle requiert --candidat")
+    if args.phase3 and not args.candidat:
+        parser.error("--phase3 requiert --candidat")
     nb = construire_notebook(
         candidat=args.candidat, modele_kaggle=args.modele_kaggle, vision_reactive=args.vision_reactive,
-        navigation_visuelle=args.navigation_visuelle,
+        navigation_visuelle=args.navigation_visuelle, phase3=args.phase3,
     )
     version = "candidat-visuel" if args.candidat else VERSION_AGENT
     if args.vision_reactive:
         version += "-reactif"
     if args.navigation_visuelle:
         version += "-navigation"
+    if args.phase3:
+        version += "-phase3"
     sortie = args.sortie or RACINE / "build" / f"soumission_gga_{version}.ipynb"
     sortie.parent.mkdir(parents=True, exist_ok=True)
     sortie.write_text(json.dumps(nb, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
