@@ -50,6 +50,26 @@ def grammaire(phase3=False):
     return "\n".join(lignes) + "\n"
 
 
+def grammaire_affordances():
+    from agent.affordances_spatiales import OPERATIONS, SIGNES
+
+    def symbole(texte):
+        return json.dumps(texte, ensure_ascii=True)
+
+    debut = '<NAME>\ncontroleur\n</NAME>\n<DESCRIPTION>\nSélection contextuelle.\n</DESCRIPTION>\n<CODE>\n```json\n'
+    fin = "\n```\n</CODE>"
+    lignes = [f"root ::= {symbole(debut)} n0 {symbole(fin)}"]
+    lignes.append("leaf ::= " + " | ".join(symbole(json.dumps(x)) for x in sorted(OPERATIONS)))
+    lignes.append("test ::= " + " | ".join(symbole(json.dumps(x)) for x in sorted(SIGNES)))
+    separateur = symbole(", ")
+    debut_cascade, debut_si, crochet = symbole('["cascade", '), symbole('["si", '), symbole("]")
+    for niveau, enfant in enumerate(("n1", "n2", "leaf")):
+        cascade = f"{debut_cascade} {enfant} {separateur} {enfant} ({separateur} {enfant}){{0,4}} {crochet}"
+        branche = f"{debut_si} test {separateur} {enfant} {separateur} {enfant} {crochet}"
+        lignes.append(f"n{niveau} ::= leaf | {cascade} | {branche}")
+    return "\n".join(lignes) + "\n"
+
+
 MISSION = (
     "Replace the JSON policy tree between the evolution markers. Use first-applicable priority, if/else, or a visit-count threshold. "
     "but targets a goal; objet routes to the target item; cle acquires a key; porte opens a reachable door. "
@@ -94,6 +114,19 @@ def lancer(args):
             "Use engager to execute one branch for a limited number of steps before the fallback. "
             "Keep goal, inventory, and exploration behavior. Preserve effective actions while reordering the algorithm."
         )
+    if args.phase4:
+        from agent.affordances_spatiales import SELECTION
+
+        module, amorce = "entrainement.shinka_phase4", SELECTION
+        mission = (
+            "Write the JSON controller that chooses between observed effects and graph planning. "
+            "cascade executes the first applicable branch. si selects a branch with one contextual test. "
+            "objectif_direct attempts retrieval and records when the episode continues, invalidating the object. "
+            "deposer_objet_invalide predicts positions to deposit a disproven object without blocking reachability. "
+            "dependances plans along the observed affordance graph. explorer seeks unseen poses. "
+            "memoire runs the original broad planner. Tests are objet_infirme, mains_occupees, passage_observe "
+            "for a closed passage, and stagnation. Maximize native score under the fixed decision budget."
+        )
     evaluation.write_text(
         "import sys\n"
         f"sys.path.insert(0, {str(RACINE)!r})\n"
@@ -105,7 +138,7 @@ def lancer(args):
     initial = tache / "initial.json"
     initial.write_text(f"EVOLVE-BLOCK-START\n{json.dumps(amorce)}\nEVOLVE-BLOCK-END\n", encoding="utf-8")
     limites = tache / "politique.gbnf"
-    limites.write_text(grammaire(args.phase3), encoding="utf-8")
+    limites.write_text(grammaire_affordances() if args.phase4 else grammaire(args.phase3), encoding="utf-8")
 
     with socket.socket() as local:
         local.bind(("127.0.0.1", 0))
@@ -152,7 +185,9 @@ def principal():
         p.add_argument("--" + n, type=Path, required=True)
     p.add_argument("--candidats", type=int, default=8)
     p.add_argument("--couches-gpu", type=int, default=99)
-    p.add_argument("--phase3", action="store_true", help="Utilise les programmes spatiaux à mémoire persistante.")
+    phases = p.add_mutually_exclusive_group()
+    phases.add_argument("--phase3", action="store_true", help="Utilise les programmes spatiaux à mémoire persistante.")
+    phases.add_argument("--phase4", action="store_true", help="Évolue la sélection contextuelle des affordances.")
     args = p.parse_args()
     if not 2 <= args.candidats <= 32 or not 0 <= args.couches_gpu <= 999:
         p.error("Prévoir 2 à 32 candidats et entre 0 et 999 couches GPU.")

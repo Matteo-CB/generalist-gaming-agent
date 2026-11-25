@@ -82,6 +82,9 @@ def executer_banc_navigateur(
 def jouer_episode(agent: Any, jeu: Any, minutes: float) -> tuple[dict[str, Any], list[float]]:
     debut_episode = time.perf_counter()
     latences: list[float] = []
+    latences_transport: list[float] = []
+    ages_image: list[float] = []
+    frame_precedente = None
     erreurs: Counter[str] = Counter()
     phases_acceptees: Counter[str] = Counter()
     refus = 0
@@ -92,6 +95,15 @@ def jouer_episode(agent: Any, jeu: Any, minutes: float) -> tuple[dict[str, Any],
             obs = jeu.get_observation()
             if obs.info["remaining_s"] == 0:
                 break
+            retour = obs.last_action
+            temps_reponse = retour.get("wall_latency_s")
+            frame_action = retour.get("frame")
+            if retour.get("ok"):
+                if isinstance(temps_reponse, (int, float)) and temps_reponse >= 0:
+                    latences_transport.append(1000 * temps_reponse)
+                if isinstance(frame_action, int) and frame_precedente is not None and frame_action >= frame_precedente:
+                    ages_image.append(1000 * (frame_action - frame_precedente) / obs.info["fps"])
+            frame_precedente = obs.frame
             debut = time.perf_counter()
             try:
                 action = agent.step(obs, outils)
@@ -163,7 +175,20 @@ def jouer_episode(agent: Any, jeu: Any, minutes: float) -> tuple[dict[str, Any],
         "phases_acceptees": dict(phases_acceptees),
         "latence_mediane_ms": round(statistics.median(latences), 4) if latences else None,
         "latence_max_ms": round(max(latences), 4) if latences else None,
+        "latence_step_ms": quantiles_ms(latences),
+        "latence_remise_reponse_ms": quantiles_ms(latences_transport),
+        "age_image_a_application_ms": quantiles_ms(ages_image),
         "erreurs": dict(erreurs),
         "cadence": jeu.cadence_stats,
         "rendu": rendu,
     }, latences
+
+
+def quantiles_ms(valeurs: list[float]) -> dict[str, float | int | None]:
+    valeurs = sorted(valeurs)
+    return {
+        "n": len(valeurs), **{
+            f"p{p}": round(valeurs[(p * len(valeurs) + 99) // 100 - 1], 4) if valeurs else None
+            for p in (50, 95, 99)
+        },
+    }

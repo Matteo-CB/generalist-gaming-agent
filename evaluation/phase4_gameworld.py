@@ -1,0 +1,156 @@
+"""Comparaison d'acteurs par captures sur des épisodes natifs GameWorld."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import random
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+from time import perf_counter
+
+from agent.candidat_phase4 import AgentPhase4
+from agent.protocole import Action, Observation
+from evaluation.leaderboard_local import charger_acteur_077
+from evaluation.navigateur import quantiles_ms
+
+
+CADENCE_S = .12
+JEUX = {
+    "05_breakout": (
+        ("ArrowLeft", "ArrowRight", "Space", None), "Use the paddle to bounce the ball and break the bricks.",
+        "Press Space to start or relaunch. Use the left and right arrow keys.",
+    ),
+    "01_2048": (
+        ("ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", None), "Merge matching tiles to maximize the score.",
+        "Use the arrow keys for one grid step per press. The game is turn-based.",
+    ),
+    "10_doodle-jump": (
+        ("ArrowLeft", "ArrowRight", None), "Keep jumping upward across platforms as high as possible.",
+        "Use the left and right arrow keys to move horizontally.",
+    ),
+}
+
+
+def jouer_hasard(graine, commandes):
+    rng = random.Random(graine)
+    return lambda obs, outils: Action(
+        "press_key", {"key": touche, "hold_ms": 120},
+    ) if (touche := rng.choice(commandes)) else Action("wait")
+
+
+async def mesurer(source, nom, graines, budget, taches, variantes, port):
+    from catalog.games import load_game
+    from catalog.tasks import load_task
+    from env import build_task_evaluator
+    from env.browser_manager import BrowserConfig, BrowserGameManager
+    from env.game_launcher import GameLauncher, append_url_suffix
+    from env.game_state_tracker import build_game_state_tracker
+
+    agent077, empreinte = charger_acteur_077()
+    commandes, description, controles = JEUX[nom]
+    politiques = {
+        "hasard": lambda graine: jouer_hasard(graine, commandes),
+        "12de028": lambda _: agent077().step,
+        "reflexe": lambda _: AgentPhase4(anticiper=False).step,
+        "sans_apprentissage": lambda _: AgentPhase4(anticiper=True, apprendre=False, interrompre=True).step,
+        "phase4": lambda _: AgentPhase4(anticiper=True, interrompre=True).step,
+        "candidat": lambda _: AgentPhase4().step,
+    }
+    jeu = load_game(nom)
+    lanceur = GameLauncher(game_name=nom, port=port)
+    adresse = lanceur.start()
+    episodes = []
+    try:
+        for identifiant in taches:
+            tache = load_task(nom, identifiant)
+            url = append_url_suffix(adresse, tache.game_url_suffix)
+            for graine in graines:
+                for politique in variantes:
+                    config = BrowserConfig(game_url=url, width=jeu.width, height=jeu.height,
+                                           random_seed=graine, headless=True, speed_multiplier=jeu.speed_multiplier)
+                    choisir = politiques[politique](graine)
+                    tracker = build_game_state_tracker()
+                    evaluer = build_task_evaluator(evaluator_config=tache.evaluator_config)
+                    metriques, latences, phases, refus = {}, [], Counter(), 0
+                    issue = "plafond"
+                    derniere = {}
+                    async with BrowserGameManager(config) as navigateur:
+                        if not await navigateur.wait_until_actionable(stage="phase4", timeout_s=28):
+                            raise RuntimeError("Jeu natif indisponible.")
+                        reset = await navigateur.page.evaluate("(seed) => window.gameAPI.reset({seed})", graine)
+                        if not isinstance(reset, dict) or not reset.get("ok"):
+                            raise RuntimeError("Réinitialisation native non confirmée.")
+                        await navigateur.pause_game()
+                        initial = await tracker.snapshot(navigateur.page)
+                        if initial.state.get("seed") != graine:
+                            raise RuntimeError("Graine de l'épisode non confirmée.")
+                        for tour in range(budget):
+                            capture = await navigateur.page.screenshot(type="jpeg", quality=85, timeout=6000)
+                            obs = Observation(image=capture, elapsed_s=tour * CADENCE_S, last_action=derniere, info={
+                                "width": jeu.width, "height": jeu.height,
+                                "description": description, "controls": controles,
+                            })
+                            debut = perf_counter()
+                            action = choisir(obs, [])
+                            latences.append((perf_counter() - debut) * 1000)
+                            touche = action.params.get("key") if action.tool == "press_key" else None
+                            if touche not in commandes or action.tool not in {"press_key", "wait", "skip"}:
+                                refus += 1
+                                touche = None
+                            derniere = {"ok": touche is not None or action.tool in {"wait", "skip"}, "tool": action.tool}
+                            phases[action.meta.get("phase", action.tool)] += 1
+                            await navigateur.resume_game()
+                            if touche:
+                                await navigateur.page.keyboard.down(touche)
+                            try:
+                                await asyncio.sleep(CADENCE_S)
+                            finally:
+                                if touche:
+                                    await navigateur.page.keyboard.up(touche)
+                                await navigateur.pause_game()
+                            etat = await tracker.snapshot(navigateur.page)
+                            verdict = await evaluer(state=etat.state, step_index=tour + 1, metrics=metriques)
+                            metriques = dict(verdict.metrics or {})
+                            if verdict.should_stop or verdict.should_reset:
+                                issue = str(verdict.status)
+                                break
+                    episode = {"tache": identifiant, "graine": graine, "politique": politique, "score": metriques.get("score"),
+                               "progression": metriques.get("progress"), "decisions": len(latences), "issue": issue,
+                               "latence_ms": quantiles_ms(latences), "phases": dict(phases), "refus": refus}
+                    episodes.append(episode)
+                    print(identifiant, graine, politique, episode["score"], dict(phases), flush=True)
+    finally:
+        lanceur.stop()
+    return {"jeu": nom, "source_gameworld": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip(),
+            "sha_code_reference": empreinte, "gel_pendant_decision": True, "cadence_s": CADENCE_S,
+            "budget_decisions": budget, "episodes": episodes}
+
+
+def principal():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--gameworld", type=Path, required=True)
+    p.add_argument("--sortie", type=Path, required=True)
+    p.add_argument("--graines", nargs="+", type=int, default=(853, 857, 859))
+    p.add_argument("--jeu", choices=tuple(JEUX), default="05_breakout")
+    p.add_argument("--taches", nargs="+")
+    p.add_argument("--budget", type=int, default=180)
+    p.add_argument("--port", type=int, default=8273)
+    p.add_argument("--variantes", nargs="+",
+                   choices=("hasard", "12de028", "reflexe", "sans_apprentissage", "phase4", "candidat"),
+                   default=("hasard", "12de028", "reflexe", "sans_apprentissage", "phase4"))
+    a = p.parse_args()
+    source, sortie = a.gameworld.resolve(strict=True), a.sortie.resolve()
+    os.chdir(source)
+    sys.path.insert(0, str(source))
+    taches = a.taches or [a.jeu.split("_", 1)[0] + "_01"]
+    rapport = asyncio.run(mesurer(source, a.jeu, a.graines, a.budget, taches, a.variantes, a.port))
+    sortie.write_text(json.dumps(rapport, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    principal()
