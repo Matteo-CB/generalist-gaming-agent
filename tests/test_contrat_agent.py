@@ -195,6 +195,43 @@ class TestContratAgent(unittest.TestCase):
         self.assertEqual(action.tool, "press_key")
         self.assertIsNone(agent.demande)
 
+    def test_candidat_termine_le_programme_avant_le_prochain_plan(self) -> None:
+        agent = AgentCandidat(coach=lambda *_: [])
+        self.addCleanup(agent.executant.shutdown)
+        info = {"controls": "Use arrow keys.", "width": 64, "height": 64}
+        agent.step(Observation(image=b"", elapsed_s=0, info=info), self.outils)
+        plan = Future()
+        plan.set_result([{"keys": ["Enter"], "duration_ms": 100}, {"duration_ms": 0}])
+        agent.demande = (agent.generation_vision, 0.2, plan)
+
+        for temps, reste in ((0.4, 0.4), (0.6, 0.05)):
+            action = agent.step(
+                Observation(image=b"", elapsed_s=temps, info=info, program_left_s=reste,
+                            last_action={"tool": "sequence", "ok": True}),
+                self.outils,
+            )
+            self.assertEqual(action.tool, "skip")
+            self.assertIs(agent.demande[2], plan)
+
+        action = agent.step(
+            Observation(image=b"", elapsed_s=0.8, info=info, last_action={"tool": "skip", "ok": True}),
+            self.outils,
+        )
+        self.assertEqual(action.tool, "sequence")
+        self.assertEqual(action.params["steps"][0]["keys"], ["Enter"])
+        self.assertIsNone(agent.demande)
+
+        plan_perime = Future()
+        plan_perime.set_result([{"keys": ["Escape"], "duration_ms": 100}])
+        agent.demande = (agent.generation_vision, 0.8, plan_perime)
+        action = agent.step(
+            Observation(image=b"", elapsed_s=5.0, info=info, program_left_s=0.1,
+                        last_action={"tool": "skip", "ok": True}),
+            self.outils,
+        )
+        self.assertEqual(action.tool, "skip")
+        self.assertIsNone(agent.demande)
+
     def test_synchroniser_autorise(self) -> None:
         self.assertTrue(autorise(".gitignore"))
         self.assertTrue(autorise(".gitattributes"))

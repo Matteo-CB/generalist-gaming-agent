@@ -69,11 +69,14 @@ class AgentCandidat(Baseline):
                 self.prochaine_relance = t + 1.6
                 return relance
 
-        conseil = self._conseil(obs, outils_disponibles, largeur, hauteur)
+        programme_en_cours = obs.program_left_s > 0 and "skip" in outils_disponibles
+        conseil = self._conseil(
+            obs, outils_disponibles, largeur, hauteur, appliquer=not programme_en_cours,
+        )
+        if programme_en_cours:
+            return Action("skip", {}, {"phase": "programme_en_cours"})
         if conseil is not None:
             return conseil
-        if obs.program_left_s >= 0.15 and "skip" in outils_disponibles:
-            return Action("skip", {}, {"phase": "programme_en_cours"})
         if "sequence" in outils_disponibles and "hold the left mouse button" in controles:
             return self._tirer(t, largeur, hauteur)
         if "press_key" in outils_disponibles and ("one grid step" in controles or "turn-based" in controles):
@@ -132,14 +135,16 @@ class AgentCandidat(Baseline):
             })
         return Action("sequence", {"steps": etapes}, {"phase": "tir_continu"})
 
-    def _conseil(self, obs, outils, largeur, hauteur) -> Action | None:
+    def _conseil(self, obs, outils, largeur, hauteur, *, appliquer: bool) -> Action | None:
         if self.executant is None:
             return None
         conseil = None
         if self.demande is not None and self.demande[2].done():
             generation, temps, futur = self.demande
-            self.demande = None
-            if generation == self.generation_vision and 0 <= obs.elapsed_s - temps <= 4:
+            valide = generation == self.generation_vision and 0 <= obs.elapsed_s - temps <= 4
+            if appliquer or not valide:
+                self.demande = None
+            if appliquer and valide:
                 try:
                     plan = futur.result()
                     if plan and "sequence" in outils:
