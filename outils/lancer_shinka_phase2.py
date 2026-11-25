@@ -16,7 +16,7 @@ from agent.competences_visuelles import ACTIONS, CONDITIONS
 from entrainement.shinka_phase2 import AMORCE, RACINE
 
 
-def grammaire():
+def grammaire(phase3=False):
     """Encadre les arbres proposés dans le format de réécriture de Shinka."""
     def litteral(chaine):
         return json.dumps(chaine, ensure_ascii=True)
@@ -35,8 +35,18 @@ def grammaire():
     lignes.append(f'n0 ::= leaf | {priorite(trois("n1") + ' (", " n1)? (", " leaf)?')} | {si(trois("n1"))} | {seuil}')
     lignes.append(f'n1 ::= leaf | {priorite(trois("n2") + ' (", " leaf)?')} | {si(trois("n2"))}')
     lignes.append(f'n2 ::= leaf | {priorite(trois("leaf"))} | {si(trois("leaf"))}')
-    lignes.append("leaf ::= " + " | ".join(litteral(json.dumps(t)) for t in sorted(ACTIONS)))
-    lignes.append("cond ::= " + " | ".join(litteral(json.dumps(t)) for t in sorted(CONDITIONS)))
+    feuilles, gardes = ACTIONS, CONDITIONS
+    if phase3:
+        from agent.competences_spatiales import FEUILLES, GARDES
+
+        feuilles, gardes = FEUILLES, GARDES
+        for n, enfant in enumerate(("n1", "n2", "leaf"), 1):
+            phase = " ".join((litteral('["phase", '), "cond", litteral(", "), trois(enfant), litteral("]")))
+            lignes[n] += " | " + phase
+        engagement = " ".join((litteral('["engager", '), "[1-8]", litteral(", "), trois("n1"), litteral("]")))
+        lignes[1] += " | " + engagement
+    lignes.append("leaf ::= " + " | ".join(litteral(json.dumps(t)) for t in sorted(feuilles)))
+    lignes.append("cond ::= " + " | ".join(litteral(json.dumps(t)) for t in sorted(gardes)))
     return "\n".join(lignes) + "\n"
 
 
@@ -72,18 +82,30 @@ def lancer(args):
     sorties = travail / "campagne"
     tache.mkdir(parents=True, exist_ok=True)
     evaluation = tache / "evaluate.py"
+    module = "entrainement.shinka_phase2"
+    amorce, mission = AMORCE, MISSION
+    if args.phase3:
+        from entrainement.shinka_phase3 import AMORCE as amorce_spatiale
+
+        module, amorce = "entrainement.shinka_phase3", amorce_spatiale
+        mission += (
+            " New algorithms: frontiere seeks viewpoints that reveal unknown cells; paire retrieves a matching cue; "
+            "abri drops objects away from narrow passages. Use phase to latch a condition, followed by different actions. "
+            "Use engager to execute one branch for a limited number of steps before the fallback. "
+            "Keep goal, inventory, and exploration behavior. Preserve effective actions while reordering the algorithm."
+        )
     evaluation.write_text(
         "import sys\n"
         f"sys.path.insert(0, {str(RACINE)!r})\n"
-        "from entrainement.shinka_phase2 import principal\n"
+        f"from {module} import principal\n"
         "sys.argv.insert(1, 'evaluate')\n"
         "principal()\n",
         encoding="utf-8",
     )
     initial = tache / "initial.json"
-    initial.write_text(f"EVOLVE-BLOCK-START\n{json.dumps(AMORCE)}\nEVOLVE-BLOCK-END\n", encoding="utf-8")
+    initial.write_text(f"EVOLVE-BLOCK-START\n{json.dumps(amorce)}\nEVOLVE-BLOCK-END\n", encoding="utf-8")
     limites = tache / "politique.gbnf"
-    limites.write_text(grammaire(), encoding="utf-8")
+    limites.write_text(grammaire(args.phase3), encoding="utf-8")
 
     with socket.socket() as local:
         local.bind(("127.0.0.1", 0))
@@ -100,7 +122,7 @@ def lancer(args):
             attendre(adresse, proc)
             evolution = EvolutionConfig(
                 num_generations=args.candidats, init_program_path=str(initial), language="json",
-                results_dir=str(sorties), task_sys_msg=MISSION, llm_models=[f"local/coder@{adresse}/v1"],
+                results_dir=str(sorties), task_sys_msg=mission, llm_models=[f"local/coder@{adresse}/v1"],
                 llm_dynamic_selection=None, embedding_model=None, meta_rec_interval=None, meta_llm_models=None,
                 patch_types=["full"], patch_type_probs=[1.0], max_patch_attempts=1, max_patch_resamples=1,
                 max_novelty_attempts=1, llm_kwargs={"temperatures": [.7, 1.0], "max_tokens": 360},
@@ -130,6 +152,7 @@ def principal():
         p.add_argument("--" + n, type=Path, required=True)
     p.add_argument("--candidats", type=int, default=8)
     p.add_argument("--couches-gpu", type=int, default=99)
+    p.add_argument("--phase3", action="store_true", help="Utilise les programmes spatiaux à mémoire persistante.")
     args = p.parse_args()
     if not 2 <= args.candidats <= 32 or not 0 <= args.couches_gpu <= 999:
         p.error("Prévoir 2 à 32 candidats et entre 0 et 999 couches GPU.")
