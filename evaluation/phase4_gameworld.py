@@ -17,6 +17,7 @@ from agent.candidat_phase4 import AgentPhase4
 from agent.candidat_phase5 import AgentPhase5
 from agent.candidat_phase6 import AgentPhase6
 from agent.candidat_phase3 import AgentPhase3
+from agent.candidat_phase7 import AgentPhase7
 from agent.protocole import Action, Observation
 from evaluation.leaderboard_local import charger_acteur_077
 from evaluation.navigateur import quantiles_ms
@@ -48,7 +49,8 @@ def jouer_hasard(graine, commandes):
     ) if (touche := rng.choice(commandes)) else Action("wait")
 
 
-async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_reel=False, durees=False):
+async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_reel=False, durees=False,
+                  politiques_externes=None, lecture=None):
     from catalog.games import load_game
     from catalog.tasks import load_task
     from env import build_task_evaluator
@@ -76,8 +78,10 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
         "candidat": lambda _: AgentPhase4().step,
         "acgx": lambda _: AgentPhase5().step,
         "acgx2": lambda _: AgentPhase6().step,
+        "acgx3": lambda _: AgentPhase7().step,
         "sans_appuis": lambda _: AgentPhase6(appuis=False).step,
     }
+    politiques.update(politiques_externes or {})
     lanceur = GameLauncher(game_name=nom, port=port)
     adresse = lanceur.start()
     episodes = []
@@ -93,7 +97,7 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
                     tracker = build_game_state_tracker()
                     evaluer = build_task_evaluator(evaluator_config=tache.evaluator_config)
                     metriques, latences, phases, refus = {}, [], Counter(), 0
-                    capture_action, points_sautes = [], 0
+                    capture_action, ages_conseils, points_sautes = [], [], 0
                     issue = "plafond"
                     derniere = {}
                     async with BrowserGameManager(config) as navigateur:
@@ -128,6 +132,10 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
                             })
                             debut = perf_counter()
                             action = choisir(obs, [])
+                            if lecture is not None:
+                                lecture(nom, identifiant, graine, politique, tour, obs, action)
+                            if "age_conseil_ms" in action.meta:
+                                ages_conseils.append(action.meta["age_conseil_ms"])
                             latences.append((perf_counter() - debut) * 1000)
                             touche = action.params.get("key") if action.tool == "press_key" else None
                             valide = action.tool in {"wait", "skip"} or (
@@ -167,7 +175,8 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
                     episode = {"tache": identifiant, "graine": graine, "politique": politique, "score": metriques.get("score"),
                                "progression": metriques.get("progress"), "decisions": len(latences), "issue": issue,
                                "latence_ms": quantiles_ms(latences), "phases": dict(phases), "refus": refus,
-                               "capture_vers_entree_ms": quantiles_ms(capture_action), "points_sautes": points_sautes}
+                               "capture_vers_entree_ms": quantiles_ms(capture_action), "points_sautes": points_sautes,
+                               "age_conseils_ms": quantiles_ms(ages_conseils)}
                     episodes.append(episode)
                     print(identifiant, graine, politique, episode["score"], dict(phases), flush=True)
     finally:
@@ -190,7 +199,7 @@ def principal():
     p.add_argument("--respecter-durees", action="store_true", help="Applique la durée de touche demandée à chaque acteur.")
     p.add_argument("--variantes", nargs="+",
                    choices=("hasard", "12de028", "phase3", "reflexe", "sans_apprentissage", "phase4", "candidat",
-                            "acgx", "acgx2", "sans_appuis"),
+                            "acgx", "acgx2", "acgx3", "sans_appuis"),
                    default=("hasard", "12de028", "reflexe", "sans_apprentissage", "phase4"))
     a = p.parse_args()
     source, sortie = a.gameworld.resolve(strict=True), a.sortie.resolve()

@@ -37,7 +37,7 @@ def paquet(action, bossbench):
         duree = int(action.params.get("hold_ms", 160))
     elif action.tool == "hold_keys":
         touches = tuple(action.params.get("keys", ()))
-        duree = int(action.params.get("hold_ms", 160))
+        duree = int(action.params.get("duration_ms", action.params.get("hold_ms", 160)))
     elif action.tool == "sequence":
         etapes = action.params.get("steps", ())
         if etapes:
