@@ -1,0 +1,485 @@
+{
+  "author": "Matteo Biyikli & Ajwad Daiki",
+  "revision": "9bca5ed854b6904cf6343c06913ac09ad9ffa024",
+  "notebook": {
+    "id": "matteobiyikli/gga-acgx-phase-7",
+    "version": 2,
+    "prive": true,
+    "hors_ligne": true,
+    "modele": "google/gemma-4/Other/gemma-4-31b-it-qat-w4a16-ct/2",
+    "docker_image": "gcr.io/kaggle-private-byod/python@sha256:fc720c15545eb096a510e1f085b17fc118387a007599424d953a4f327b71cacf",
+    "sha256_notebook": "ec73965786818e8221946d2b217d26438db16205579d0722d1dd8eda3ddd3bdd",
+    "sha256_agent": "bf3d795da5605f6b687bf81d92a09741ee133f31f53ed22cbdaead414f57f9b0",
+    "demarrage_s": 117.663,
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "gpu_total_gio": 94.97,
+    "gpu_occupee_gio": 71.85,
+    "gpu_torch_pic_gio": 71.21,
+    "nb_tests": 44,
+    "relais": {
+      "mode": "relais_grpc_local_synthetique",
+      "version": "candidat-visuel",
+      "coach_actif": false,
+      "graines": [
+        401,
+        409,
+        419,
+        431,
+        433,
+        439,
+        443,
+        449,
+        457,
+        461,
+        463,
+        467,
+        479,
+        487,
+        491,
+        499
+      ],
+      "tours_par_episode": 24,
+      "demarrage_s": 0.1058,
+      "parties_reconnues": 32,
+      "ping": {
+        "ready": true
+      },
+      "ok": true,
+      "moyenne_normalisee": 0.6588541666666666,
+      "actions_refusees": 0,
+      "tours": 768,
+      "latence_mediane_ms": 3.0589000089094043,
+      "latence_max_ms": 5.65679999999702
+    },
+    "qualification_technique": true,
+    "qualification_competitive": false,
+    "parquet": "placeholder"
+  },
+  "C07": {
+    "statut": "LOCKED",
+    "envoi_officiel_phase7": false,
+    "statuts_compte_visible": [
+      {
+        "ref": "58876273",
+        "date": "2026-11-25 08:13:38.250000",
+        "status": "SubmissionStatus.COMPLETE",
+        "publicScore": "0.082"
+      },
+      {
+        "ref": "58860322",
+        "date": "2026-11-25 01:46:40.830000",
+        "status": "SubmissionStatus.COMPLETE",
+        "publicScore": "0.077"
+      }
+    ],
+    "equipe_kaggle_affichee": "Jobless Students",
+    "membres_kaggle_visibles": 1,
+    "soumissions_coequipier_du_projet_verifiees": false,
+    "derniere_reference_analysee": 58876273,
+    "derniere_score_public": 0.082,
+    "delta_score_public": 0.005
+  },
+  "combat_developpement": {
+    "hasard": {
+      "moyenne": 0.0492,
+      "mediane": 0.0434,
+      "victoires": 0,
+      "echecs_complets": 0,
+      "refus": 0,
+      "gain_vs_tir_constant": -0.05418333333333333,
+      "ic95_paire_episodes": [
+        -0.11501666666666666,
+        0.006983333333333332
+      ],
+      "gain_par_cas": {
+        "terraria/king_slime": -0.13470000000000001,
+        "2d/needle_warden": 0.026333333333333334
+      }
+    },
+    "tir_constant": {
+      "moyenne": 0.10338333333333334,
+      "mediane": 0.09845,
+      "victoires": 0,
+      "echecs_complets": 3,
+      "refus": 0
+    },
+    "phase6": {
+      "moyenne": 0.0,
+      "mediane": 0.0,
+      "victoires": 0,
+      "echecs_complets": 6,
+      "refus": 0,
+      "gain_vs_tir_constant": -0.10338333333333334,
+      "ic95_paire_episodes": [
+        -0.17690000000000003,
+        -0.03281666666666667
+      ],
+      "gain_par_cas": {
+        "terraria/king_slime": -0.20676666666666668,
+        "2d/needle_warden": 0.0
+      }
+    },
+    "tir_impulsion": {
+      "moyenne": 0.14411666666666667,
+      "mediane": 0.1607,
+      "victoires": 0,
+      "echecs_complets": 0,
+      "refus": 0,
+      "gain_vs_tir_constant": 0.04073333333333334,
+      "ic95_paire_episodes": [
+        -0.02145,
+        0.10911666666666668
+      ],
+      "gain_par_cas": {
+        "terraria/king_slime": -0.04136666666666667,
+        "2d/needle_warden": 0.12283333333333335
+      }
+    },
+    "tir_cycle": {
+      "moyenne": 0.09943333333333333,
+      "mediane": 0.0842,
+      "victoires": 0,
+      "echecs_complets": 0,
+      "refus": 0,
+      "gain_vs_tir_constant": -0.003950000000000001,
+      "ic95_paire_episodes": [
+        -0.04633333333333333,
+        0.03766666666666667
+      ],
+      "gain_par_cas": {
+        "terraria/king_slime": -0.05176666666666666,
+        "2d/needle_warden": 0.043866666666666665
+      }
+    },
+    "phase7": {
+      "moyenne": 0.10821666666666667,
+      "mediane": 0.0842,
+      "victoires": 0,
+      "echecs_complets": 0,
+      "refus": 0,
+      "gain_vs_tir_constant": 0.004833333333333332,
+      "ic95_paire_episodes": [
+        -0.0342,
+        0.03768333333333333
+      ],
+      "gain_par_cas": {
+        "terraria/king_slime": -0.0342,
+        "2d/needle_warden": 0.043866666666666665
+      }
+    }
+  },
+  "combat_confirmation": {
+    "hasard": {
+      "moyenne": 0.024788888888888888,
+      "mediane": 0.0238,
+      "victoires": 0,
+      "echecs_complets": 0,
+      "refus": 0,
+      "gain_vs_tir_constant": 0.0027111111111111116,
+      "ic95_paire_episodes": [
+        -0.020399999999999998,
+        0.022055555555555557
+      ],
+      "gain_par_cas": {
+        "2d/iron_bulwark": 0.0188,
+        "2d/hollow_vessel": 0.028566666666666667,
+        "terraria/queen_bee": -0.039233333333333335
+      }
+    },
+    "tir_constant": {
+      "moyenne": 0.022077777777777776,
+      "mediane": 0.0,
+      "victoires": 0,
+      "echecs_complets": 6,
+      "refus": 0
+    },
+    "phase6": {
+      "moyenne": 0.0,
+      "mediane": 0.0,
+      "victoires": 0,
+      "echecs_complets": 9,
+      "refus": 0,
+      "gain_vs_tir_constant": -0.022077777777777776,
+      "ic95_paire_episodes": [
+        -0.044533333333333334,
+        -0.006833333333333334
+      ],
+      "gain_par_cas": {
+        "2d/iron_bulwark": 0.0,
+        "2d/hollow_vessel": 0.0,
+        "terraria/queen_bee": -0.06623333333333332
+      }
+    },
+    "phase7": {
+      "moyenne": 0.05168888888888889,
+      "mediane": 0.0545,
+      "victoires": 0,
+      "echecs_complets": 2,
+      "refus": 0,
+      "gain_vs_tir_constant": 0.029611111111111112,
+      "ic95_paire_episodes": [
+        0.008688888888888888,
+        0.05154444444444445
+      ],
+      "gain_par_cas": {
+        "2d/iron_bulwark": 0.0141,
+        "2d/hollow_vessel": 0.06983333333333334,
+        "terraria/queen_bee": 0.004899999999999999
+      }
+    },
+    "adaptatif": {
+      "moyenne": 0.07035555555555556,
+      "mediane": 0.0667,
+      "victoires": 0,
+      "echecs_complets": 0,
+      "refus": 0,
+      "gain_vs_tir_constant": 0.04827777777777778,
+      "ic95_paire_episodes": [
+        0.01952222222222222,
+        0.0822888888888889
+      ],
+      "gain_par_cas": {
+        "2d/iron_bulwark": 0.0939,
+        "2d/hollow_vessel": 0.04126666666666667,
+        "terraria/queen_bee": 0.009666666666666665
+      }
+    }
+  },
+  "gameworld_developpement": {
+    "hasard": {
+      "episodes": 6,
+      "moyenne": 0.237475,
+      "mediane": 0.4049,
+      "echecs_complets": 2,
+      "iqm_par_cas": 0.20245,
+      "par_cas": [
+        0.0,
+        0.0,
+        0.5449999999999999,
+        0.4049
+      ],
+      "ic95_paire_par_cas": [
+        -0.3496875,
+        0.05624999999999997
+      ]
+    },
+    "acgx2": {
+      "episodes": 6,
+      "moyenne": 0.33528749999999996,
+      "mediane": 0.47,
+      "echecs_complets": 2,
+      "iqm_par_cas": 0.235,
+      "par_cas": [
+        0.0,
+        0.0,
+        0.47,
+        0.87115
+      ]
+    },
+    "acgx3": {
+      "episodes": 6,
+      "moyenne": 0.2109625,
+      "mediane": 0.37385,
+      "echecs_complets": 2,
+      "iqm_par_cas": 0.186925,
+      "par_cas": [
+        0.0,
+        0.0,
+        0.47,
+        0.37385
+      ],
+      "ic95_paire_par_cas": [
+        -0.37297499999999995,
+        0.0
+      ]
+    }
+  },
+  "gameworld_confirmation": {
+    "hasard": {
+      "episodes": 7,
+      "moyenne": 0.31867222222222225,
+      "mediane": 0.05833333333333335,
+      "echecs_complets": 0,
+      "iqm_par_cas": 0.13044444444444445,
+      "par_cas": [
+        0.038888888888888896,
+        0.222,
+        0.0138,
+        1.0
+      ],
+      "ic95_paire_par_cas": [
+        -0.5911388888888889,
+        -0.011725
+      ]
+    },
+    "candidat": {
+      "episodes": 7,
+      "moyenne": 0.2896388888888889,
+      "mediane": 0.15000000000000002,
+      "echecs_complets": 1,
+      "iqm_par_cas": 0.07927777777777778,
+      "par_cas": [
+        0.13055555555555556,
+        0.028,
+        0.0,
+        1.0
+      ],
+      "ic95_paire_par_cas": [
+        -0.729,
+        0.03065833333333333
+      ]
+    },
+    "acgx2": {
+      "episodes": 7,
+      "moyenne": 0.5325361111111111,
+      "mediane": 0.15000000000000002,
+      "echecs_complets": 0,
+      "iqm_par_cas": 0.5347222222222222,
+      "par_cas": [
+        0.06944444444444446,
+        1.0,
+        0.0607,
+        1.0
+      ]
+    },
+    "acgx3": {
+      "episodes": 7,
+      "moyenne": 0.36086666666666667,
+      "mediane": 0.0618,
+      "echecs_complets": 0,
+      "iqm_par_cas": 0.20090000000000002,
+      "par_cas": [
+        0.041666666666666664,
+        0.34,
+        0.0618,
+        1.0
+      ],
+      "ic95_paire_par_cas": [
+        -0.49499999999999994,
+        0.0005500000000000019
+      ]
+    }
+  },
+  "game2player": {
+    "acgx3": {
+      "episodes": 4,
+      "moyenne": 0.762,
+      "mediane": 0.76535,
+      "echecs_complets": 0,
+      "iqm_par_cas": 0.762,
+      "par_cas": [
+        1.0,
+        0.524
+      ]
+    },
+    "modele_seul": {
+      "episodes": 4,
+      "moyenne": 0.608025,
+      "mediane": 0.5910500000000001,
+      "echecs_complets": 0,
+      "iqm_par_cas": 0.608025,
+      "par_cas": [
+        0.25,
+        0.9660500000000001
+      ]
+    },
+    "modele_acgx": {
+      "episodes": 4,
+      "moyenne": 0.70095,
+      "mediane": 0.7509,
+      "echecs_complets": 0,
+      "iqm_par_cas": 0.70095,
+      "par_cas": [
+        1.0,
+        0.40190000000000003
+      ]
+    }
+  },
+  "player1": {
+    "acgx3": {
+      "episodes": 4,
+      "moyenne": 0.8846,
+      "mediane": 1.0,
+      "echecs_complets": 0,
+      "iqm_par_cas": 0.8846,
+      "par_cas": [
+        1.0,
+        0.7692
+      ]
+    },
+    "modele_seul": {
+      "episodes": 4,
+      "moyenne": 0.546875,
+      "mediane": 0.5625,
+      "echecs_complets": 0,
+      "iqm_par_cas": 0.546875,
+      "par_cas": [
+        0.09375,
+        1.0
+      ]
+    },
+    "modele_acgx": {
+      "episodes": 4,
+      "moyenne": 0.88515,
+      "mediane": 1.0,
+      "echecs_complets": 0,
+      "iqm_par_cas": 0.88515,
+      "par_cas": [
+        1.0,
+        0.7703
+      ]
+    }
+  },
+  "banc_gpu": {
+    "types": {
+      "torch.bfloat16": 64376593504,
+      "torch.int64": 6560
+    },
+    "microkernels": [
+      {
+        "nom": "BF16",
+        "ok": true,
+        "mediane_ms": 0.017072000540792942,
+        "kernel": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_64x6_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_64x6_tn_align8::Params)"
+      },
+      {
+        "nom": "FP8 E4M3",
+        "ok": true,
+        "mediane_ms": 0.01905599981546402,
+        "kernel": "sm89_xmma_gemm_e4m3bf16_e4m3f32_f32_tn_n_tilesize64x64x64_stage4_warpsize2x2x1_tensor16x8x32_execute_kernel__5x_cublas"
+      },
+      {
+        "nom": "W4A16 INT4 group128",
+        "ok": true,
+        "mediane_ms": 0.04553600028157234,
+        "kernel": "void at::native::tinygemm_m16n8k16_chunk_kernel<at::native::ALayout_RM<(at::native::KReductionType)0>, at::native::BLayout_TC_int4<8, 128>, at::native::ALayout_RM<(at::native::KReductionType)0>, 8, 8>(void cons"
+      }
+    ]
+  },
+  "nvfp4_pro6000": {
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "torch": "2.11.0+cu130",
+    "ok": true,
+    "valeurs": [
+      1024.0,
+      1024.0,
+      1024.0
+    ],
+    "shape": [
+      512,
+      1024
+    ],
+    "mediane_ms": 0.022223999723792076,
+    "kernels": [
+      "cutlass3x_sm120_bstensorop_s16864gemm_block_scaled_ue4m3xe2m1_ue4m3xe2m1_f32_bf16_bf16_128x128x256_1x1x1_0_tnn_align32_o_vs16_bias_bf16_relu"
+    ]
+  },
+  "limitations": [
+    "régression plateforme de v2 reproduite",
+    "sélection adaptative évaluée, défaut de v2 sur tir par impulsions",
+    "pas de victoire GameDojo",
+    "banc de combat sans cadence murale",
+    "modèles spécialisés exclus du notebook",
+    "distillation indépendante et planification par dépendances non étendues dans ce candidat"
+  ]
+}
