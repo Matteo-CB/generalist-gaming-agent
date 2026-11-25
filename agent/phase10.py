@@ -27,6 +27,7 @@ PREFILL10 = '{"plan":['
 TOUCHES10 = "ABCDEFGHIJKLMNOPQRSTUV"
 PAS_CLAVIER10 = re.compile(r"([A-V]{1,2}|-)([1-4])?\Z")
 PAS_SOURIS10 = re.compile(r"([mcldr])(\d{1,3}),(\d{1,3})(?:/([1-4]))?\Z")
+PAS_NOMME10 = re.compile(r"([a-zA-Z0-9]+(?:\+[a-zA-Z0-9]+)?)(?:@([1-4]))?\Z")
 ACTION_DECL10 = re.compile(rf"(?im)^(?:\s*[-*]\s*)?({PAT_TOUCHE})\s*[:=]")
 DEMARRAGE10 = re.compile(r"\b(?:start|restart|retry|play again|resume|démarrer|recommencer|relancer|reprendre)\b", re.I)
 SOURIS10 = re.compile(r"\b(?:mouse|click|pointer|drag|cursor|clic|cliquer|souris)\b", re.I)
@@ -125,8 +126,9 @@ def compact_brief10(texte, limite):
 
 
 def prompt_vlm10(description, controles, cap, historique, bloque, restantes):
-    carte = ", ".join(f"{c}={t}" for c, t in cap.cles.items()) or "none"
-    premier, second = list(cap.cles)[:2] if len(cap.cles) >= 2 else (next(iter(cap.cles), "-"), "-")
+    touches = tuple(cap.cles.values())
+    carte = ", ".join(touches) or "none"
+    premier, second = (touches+("wait", "wait"))[:2]
     exemples = ",".join(json.dumps(c) for c in (premier, premier, second, premier))
     pointeur = ""
     if cap.souris:
@@ -136,16 +138,16 @@ def prompt_vlm10(description, controles, cap, historique, bloque, restantes):
         if "drag" in cap.souris: commandes.append('d500,500 hold/move left')
         pointeur = f' Pointer grid 0..999 is on NOW. Mouse ops: {", ".join(commandes)}.'
         if not cap.cles and "click" in cap.souris:
-            exemples = '"c500,500","-","-","-"'
+            exemples = '"c500,500","wait","wait","wait"'
     contexte = " | ".join(historique) or "first observation"
     alerte = " STUCK: choose a different legal action or the visible start/retry control." if bloque else ""
     return (
         "Control the game on NOW, EARLIER is a past frame. Follow the public brief. "
-        "Output only JSON. Prefer 4 strings, 200ms each. For precision use 4-8 strings, total 800-1200ms. "
-        "Optional duration suffix: 1=50ms, 2=100ms, 3=150ms, 4=200ms; prefix it with / for pointer. "
-        "Repeating a key holds it; - releases it. "
-        f'Format: {{"plan":[{exemples}]}}. Keys: {carte}. Combine two key slots if needed.{pointeur} '
-        f"Tools: {', '.join(sorted(cap.outils))}. "
+        "Output only JSON, using exact key names or wait. Prefer 4 strings, 200ms each. Total 800-1200ms. "
+        "Optional duration @1=50ms, @2=100ms, @3=150ms, @4=200ms; use / instead of @ for pointer. "
+        "Repeat a key to hold it. Join two keys with + to hold them together. "
+        f'Format: {{"plan":[{exemples}]}}. Allowed keys: {carte}.{pointeur} '
+        f"Transport tools (never return these tool names): {', '.join(sorted(cap.outils))}. "
         f"Goal: {compact_brief10(description, 960)}. Controls: {compact_brief10(controles, 650)}. "
         f"Last actions: {contexte}. Time currently committed: {restantes:.1f}s.{alerte}"
     )
@@ -169,6 +171,25 @@ def lire_macro10(texte):
     return p if type(p) is list and 1 <= len(p) <= 8 and all(type(e) is str and len(e) < 24 for e in p) else None
 
 
+def clavier_macro10(entree, cap):
+    atome = entree.removeprefix("/")
+    if m := PAS_NOMME10.fullmatch(atome):
+        noms, t = m.groups()
+        if noms == "wait":
+            return [], t, atome == entree
+        canoniques = {touche.casefold(): touche for touche in cap.cles.values()}
+        parties = noms.split("+")
+        touches = list(dict.fromkeys(canoniques[k.casefold()] for k in parties if k.casefold() in canoniques))
+        if touches:
+            return touches, t, atome == entree and touches == parties
+    if m := PAS_CLAVIER10.fullmatch(entree):
+        codes, t = m.groups()
+        touches = list(dict.fromkeys(cap.cles[c] for c in codes if c in cap.cles))
+        if touches or codes == "-":
+            return touches, t, codes == "-" or len(touches) == len(codes)
+    return None
+
+
 def compiler_macro10(texte, cap, largeur, hauteur, controles):
     plan = lire_macro10(texte)
     if plan is None:
@@ -176,12 +197,9 @@ def compiler_macro10(texte, cap, largeur, hauteur, controles):
     etapes = []
     strict = 4 <= len(plan) <= 8
     for entree in plan:
-        if m := PAS_CLAVIER10.fullmatch(entree):
-            codes, t = m.groups()
-            cles = [] if codes == "-" else list(dict.fromkeys(cap.cles[c] for c in codes if c in cap.cles))
-            strict &= codes == "-" or len(cles) == len(codes)
-            if not cles and codes != "-":
-                continue
+        if clavier := clavier_macro10(entree, cap):
+            cles, t, legal = clavier
+            strict &= legal
             etapes.append({"keys": cles, "buttons": [], "duration_ms": 50 * int(t or 4)})
         elif m := PAS_SOURIS10.fullmatch(entree):
             op, x, y, t = m.groups()

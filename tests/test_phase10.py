@@ -32,6 +32,14 @@ class TestPhase10(unittest.TestCase):
         court, strict = compiler_macro10('{"plan":["A","B","A","B"]}', cap, 100, 80, BRIEF)
         self.assertTrue(strict)
         self.assertEqual(court, acte)
+        nomme, strict = compiler_macro10(
+            '{"plan":["ArrowLeft","ArrowRight","ArrowLeft","ArrowRight"]}', cap, 100, 80, BRIEF)
+        self.assertTrue(strict)
+        self.assertEqual(nomme, acte)
+        corrige, strict = compiler_macro10(
+            '{"plan":["/ArrowRight","wait","wait","wait"]}', cap, 100, 80, BRIEF)
+        self.assertFalse(strict)
+        self.assertEqual(corrige.params["steps"][0]["keys"], ["ArrowRight"])
 
     def test_action_interdite_filtre_et_compteur_strict(self):
         cap=capacites_vlm10(BRIEF,"",[])
