@@ -15,6 +15,7 @@ from time import perf_counter
 
 from agent.candidat_phase4 import AgentPhase4
 from agent.candidat_phase5 import AgentPhase5
+from agent.candidat_phase6 import AgentPhase6
 from agent.candidat_phase3 import AgentPhase3
 from agent.protocole import Action, Observation
 from evaluation.leaderboard_local import charger_acteur_077
@@ -36,6 +37,8 @@ JEUX = {
         "Use the left and right arrow keys to move horizontally.",
     ),
 }
+JEUX_CATALOGUE = ("07_chrome-dino", "08_core-ball", "09_cubefield", "13_flappy-bird",
+                  "15_google-snake", "16_hextris", "29_tetris", "33_worlds-hardest-game")
 
 
 def jouer_hasard(graine, commandes):
@@ -45,7 +48,7 @@ def jouer_hasard(graine, commandes):
     ) if (touche := rng.choice(commandes)) else Action("wait")
 
 
-async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_reel=False):
+async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_reel=False, durees=False):
     from catalog.games import load_game
     from catalog.tasks import load_task
     from env import build_task_evaluator
@@ -55,7 +58,14 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
 
     agent077, empreinte = charger_acteur_077()
     cadence = .2 if temps_reel else CADENCE_S
-    commandes, description, controles = JEUX[nom]
+    jeu = load_game(nom)
+    if nom in JEUX:
+        commandes, description, controles = JEUX[nom]
+    else:
+        role = jeu.game_roles[0]
+        commandes = (*sorted(role.controls.allowed_keys), None)
+        description = jeu.game_rules
+        controles = role.prompt.computer_use_controls_section
     politiques = {
         "hasard": lambda graine: jouer_hasard(graine, commandes),
         "12de028": lambda _: agent077().step,
@@ -65,8 +75,9 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
         "phase4": lambda _: AgentPhase4(anticiper=True, interrompre=True).step,
         "candidat": lambda _: AgentPhase4().step,
         "acgx": lambda _: AgentPhase5().step,
+        "acgx2": lambda _: AgentPhase6().step,
+        "sans_appuis": lambda _: AgentPhase6(appuis=False).step,
     }
-    jeu = load_game(nom)
     lanceur = GameLauncher(game_name=nom, port=port)
     adresse = lanceur.start()
     episodes = []
@@ -91,7 +102,13 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
                         reset = await navigateur.page.evaluate("(seed) => window.gameAPI.reset({seed})", graine)
                         if not isinstance(reset, dict) or not reset.get("ok"):
                             raise RuntimeError("Réinitialisation native non confirmée.")
-                        await navigateur.pause_game()
+                        try:
+                            await navigateur.pause_game()
+                        except RuntimeError as e:
+                            if "Execution context was destroyed" not in str(e) or not await navigateur.wait_until_actionable(
+                                    stage="stabilisation_apres_reset", timeout_s=12):
+                                raise
+                            await navigateur.pause_game()
                         initial = await tracker.snapshot(navigateur.page)
                         if initial.state.get("seed") != graine:
                             raise RuntimeError("Graine de l'épisode non confirmée.")
@@ -113,10 +130,13 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
                             action = choisir(obs, [])
                             latences.append((perf_counter() - debut) * 1000)
                             touche = action.params.get("key") if action.tool == "press_key" else None
-                            if touche not in commandes or action.tool not in {"press_key", "wait", "skip"}:
+                            valide = action.tool in {"wait", "skip"} or (
+                                action.tool == "press_key" and touche is not None and touche in commandes
+                            )
+                            if not valide:
                                 refus += 1
                                 touche = None
-                            derniere = {"ok": touche is not None or action.tool in {"wait", "skip"}, "tool": action.tool}
+                            derniere = {"ok": valide, "tool": action.tool}
                             phases[action.meta.get("phase", action.tool)] += 1
                             if not temps_reel:
                                 await navigateur.resume_game()
@@ -125,7 +145,14 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
                             capture_action.append((perf_counter() - capture_t0) * 1000)
                             try:
                                 attente = max(0., origine + (tour + 1) * cadence - perf_counter()) if temps_reel else cadence
-                                await asyncio.sleep(attente)
+                                if touche and durees:
+                                    tenue = min(attente, action.params.get("hold_ms", 160) / 1000)
+                                    await asyncio.sleep(tenue)
+                                    await navigateur.page.keyboard.up(touche)
+                                    touche = None
+                                    await asyncio.sleep(max(0., attente - tenue))
+                                else:
+                                    await asyncio.sleep(attente)
                             finally:
                                 if touche:
                                     await navigateur.page.keyboard.up(touche)
@@ -147,7 +174,7 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
         lanceur.stop()
     return {"jeu": nom, "source_gameworld": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip(),
             "sha_code_reference": empreinte, "gel_pendant_decision": not temps_reel, "cadence_s": cadence,
-            "budget_decisions": budget, "episodes": episodes}
+            "budget_decisions": budget, "respect_durees": durees, "episodes": episodes}
 
 
 def principal():
@@ -155,20 +182,23 @@ def principal():
     p.add_argument("--gameworld", type=Path, required=True)
     p.add_argument("--sortie", type=Path, required=True)
     p.add_argument("--graines", nargs="+", type=int, default=(853, 857, 859))
-    p.add_argument("--jeu", choices=tuple(JEUX), default="05_breakout")
+    p.add_argument("--jeu", choices=(*JEUX, *JEUX_CATALOGUE), default="05_breakout")
     p.add_argument("--taches", nargs="+")
     p.add_argument("--budget", type=int, default=180)
     p.add_argument("--port", type=int, default=8273)
     p.add_argument("--temps-reel", action="store_true", help="Laisse le jeu avancer pendant la capture et la décision.")
+    p.add_argument("--respecter-durees", action="store_true", help="Applique la durée de touche demandée à chaque acteur.")
     p.add_argument("--variantes", nargs="+",
-                   choices=("hasard", "12de028", "phase3", "reflexe", "sans_apprentissage", "phase4", "candidat", "acgx"),
+                   choices=("hasard", "12de028", "phase3", "reflexe", "sans_apprentissage", "phase4", "candidat",
+                            "acgx", "acgx2", "sans_appuis"),
                    default=("hasard", "12de028", "reflexe", "sans_apprentissage", "phase4"))
     a = p.parse_args()
     source, sortie = a.gameworld.resolve(strict=True), a.sortie.resolve()
     os.chdir(source)
     sys.path.insert(0, str(source))
     taches = a.taches or [a.jeu.split("_", 1)[0] + "_01"]
-    rapport = asyncio.run(mesurer(source, a.jeu, a.graines, a.budget, taches, a.variantes, a.port, a.temps_reel))
+    rapport = asyncio.run(mesurer(source, a.jeu, a.graines, a.budget, taches, a.variantes, a.port,
+                                 a.temps_reel, a.respecter_durees))
     sortie.write_text(json.dumps(rapport, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
 
 

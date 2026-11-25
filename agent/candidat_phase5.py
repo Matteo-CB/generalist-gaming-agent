@@ -80,6 +80,9 @@ class ActeurCausal:
         ]
         return max(candidats, key=lambda p: p.objet.taille) if candidats else None
 
+    def sonder(self, commandes):
+        return self.alea.choice(commandes)
+
     def choisir(self, obs, profil):
         image = _miniature_rgb(obs.image, 176)
         if image is None:
@@ -108,7 +111,7 @@ class ActeurCausal:
         influence = self.banque.identifier(cible.identifiant)
         if influence is None:
             self.probes += 1
-            cle = self.alea.choice(commandes)
+            cle = self.sonder(commandes)
             phase = "acgx_sonde"
         else:
             _, i, modele, incertitude = influence
@@ -133,7 +136,7 @@ class ActeurCausal:
             phase = executer_acgx(self.proposition.arbre, conditions)
             if phase == "sonder":
                 self.probes += 1
-                cle = self.alea.choice(commandes)
+                cle = self.sonder(commandes)
             else:
                 cle = self.choisir_cle(phase, commandes, modele, erreur, vitesse, precedentes)
             phase = "acgx_" + phase

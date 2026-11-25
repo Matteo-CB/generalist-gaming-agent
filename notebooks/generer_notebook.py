@@ -82,6 +82,8 @@ def _corps_module(chemin: Path) -> str:
                 "agent.candidat_phase3", "agent.interception_visuelle",
                 "agent.candidat_phase4", "agent.commandes", "agent.controleurs_acgx",
                 "agent.dynamiques_causales", "agent.suivi_causal",
+                "agent.candidat_phase5", "agent.appuis_visuels", "agent.banque_adaptative",
+                "agent.competence_terrain", "agent.planification_terrain", "agent.scene_causale",
                 "agent.dynamique_temporelle", "agent.perception_dynamique", "agent.planification_multihorizon",
             }
         ):
@@ -92,8 +94,10 @@ def _corps_module(chemin: Path) -> str:
 def assembler_code_agent(
     racine: Path = RACINE, *, candidat: bool = False, vision_reactive: bool = False,
     navigation_visuelle: bool = False, phase3: bool = False, phase4: bool = False, phase5: bool = False,
+    phase6: bool = False,
 ) -> str:
     """Assemble le protocole et les modules de l'agent en un fichier autonome."""
+    phase5 = phase5 or phase6
     phase4 = phase4 or phase5
     phase3 = phase3 or phase4
     if (vision_reactive or navigation_visuelle or phase3) and not candidat:
@@ -118,6 +122,11 @@ def assembler_code_agent(
             for nom in ("commandes", "suivi_causal", "dynamiques_causales", "controleurs_acgx", "candidat_phase5"):
                 modules.append(_corps_module(dossier / f"{nom}.py"))
             classe = "AgentPhase5"
+        if phase6:
+            for nom in ("scene_causale", "banque_adaptative", "planification_terrain", "competence_terrain",
+                        "appuis_visuels", "candidat_phase6"):
+                modules.append(_corps_module(dossier / f"{nom}.py"))
+            classe = "AgentPhase6"
         options = []
         if vision_reactive:
             options.append("vision_reactive=True")
@@ -141,14 +150,14 @@ def assembler_code_agent(
 def construire_notebook(
     racine: Path = RACINE, *, candidat: bool = False, modele_kaggle: str | None = None,
     vision_reactive: bool = False, navigation_visuelle: bool = False, phase3: bool = False, phase4: bool = False,
-    phase5: bool = False,
+    phase5: bool = False, phase6: bool = False,
 ) -> dict[str, Any]:
     """Construit un document nbformat 4.5 valide pour Kaggle."""
     if modele_kaggle and not candidat:
         raise ValueError("Le modèle est réservé au candidat visuel.")
     code_agent = assembler_code_agent(
         racine, candidat=candidat, vision_reactive=vision_reactive, navigation_visuelle=navigation_visuelle,
-        phase3=phase3, phase4=phase4, phase5=phase5,
+        phase3=phase3, phase4=phase4, phase5=phase5, phase6=phase6,
     )
     cellule_agent = f"AGENT_CODE = {code_agent!r}\n"
 
@@ -166,7 +175,7 @@ def construire_notebook(
     if modele_kaggle:
         cellules.append(_cellule("gga-modele", CELLULE_MODELE.format(modele=repr(modele_kaggle))))
     demarrage = CELLULE_SOUMISSION
-    if (phase3 or phase4 or phase5) and modele_kaggle:
+    if (phase3 or phase4 or phase5 or phase6) and modele_kaggle:
         demarrage = demarrage.replace("serveur.run()", DIAGNOSTIC_GPU + "serveur.run()")
     cellules.extend((_cellule("gga-agent", cellule_agent), _cellule("gga-serve", demarrage)))
     return {
@@ -199,6 +208,7 @@ def principal() -> None:
     parser.add_argument("--phase3", action="store_true", help="Active le contrôle temporel à déclenchement visuel")
     parser.add_argument("--phase4", action="store_true", help="Active l'interception visuelle et le contrôle temporel")
     parser.add_argument("--phase5", action="store_true", help="Active le candidat causal ACG-X")
+    parser.add_argument("--phase6", action="store_true", help="Active ACG-X 2.0 et les surfaces d'appui")
     parser.add_argument("--modele-kaggle", metavar="CHEMIN", help="Chemin du modele visuel monte hors ligne")
     args = parser.parse_args()
     if args.modele_kaggle and not args.candidat:
@@ -213,16 +223,21 @@ def principal() -> None:
         parser.error("--phase4 requiert --candidat")
     if args.phase5 and not args.candidat:
         parser.error("--phase5 requiert --candidat")
+    if args.phase6 and not args.candidat:
+        parser.error("--phase6 requiert --candidat")
     nb = construire_notebook(
         candidat=args.candidat, modele_kaggle=args.modele_kaggle, vision_reactive=args.vision_reactive,
         navigation_visuelle=args.navigation_visuelle, phase3=args.phase3, phase4=args.phase4, phase5=args.phase5,
+        phase6=args.phase6,
     )
     version = "candidat-visuel" if args.candidat else VERSION_AGENT
     if args.vision_reactive:
         version += "-reactif"
     if args.navigation_visuelle:
         version += "-navigation"
-    if args.phase5:
+    if args.phase6:
+        version += "-phase6"
+    elif args.phase5:
         version += "-phase5"
     elif args.phase4:
         version += "-phase4"
