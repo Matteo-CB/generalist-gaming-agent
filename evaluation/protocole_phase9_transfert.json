@@ -1,0 +1,15 @@
+{
+  "mode": "diagnostic mural complémentaire sur jeux indépendants, CPU",
+  "acteurs": ["phase8", "phase9"],
+  "budget_decisions": 110,
+  "cadence_s": 0.2,
+  "repetitions": 2,
+  "isoler_acteurs": true,
+  "cas": [
+    ["03_astray", "03_03", 42, "navigation"],
+    ["05_breakout", "05_03", 15527, "interception_protegee"],
+    ["10_doodle-jump", "10_02", 42, "plateformes_protegees"],
+    ["19_minesweeper", "19_03", 42, "interactions_protegees"]
+  ],
+  "portee": "Nouveau lot de diagnostic fixé après le premier lot. Isolation des démarrages pour conserver les épisodes non appariés en cas d'échec du serveur. Greffe causale seule, résultats distincts du lot initial."
+}

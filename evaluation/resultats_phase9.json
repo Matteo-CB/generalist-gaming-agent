@@ -1,0 +1,528 @@
+{
+  "phase": 9,
+  "statut_scientifique": "NON PROMUE",
+  "champion": "ee17efc264aadb73717a93617308af862b54ef58",
+  "candidat_experimental": {
+    "revision": "d3344db890f19b7774f1c96e42bab3b7b7202281",
+    "agent_sha256": "c17934dbb064534140b8c0e0dd191eec09f50b8fce1505e25bf90f34a92071f6",
+    "modeles": [
+      "google/gemma-4/Other/gemma-4-31b-it-qat-w4a16-ct/2"
+    ],
+    "options": {
+      "segmentation": "historique",
+      "mode": "robuste",
+      "memoire": true
+    },
+    "gga-phase-9-d3344db.ipynb": "41a186d4910a7993852ca18b6854291350bc1f0ed227c32f4d4c35d4434c693b",
+    "kernel-metadata.json": "4ccd232639b96458394c614daef89ba842a4d26d2f1050385167badf9ca67576",
+    "notebook": {
+      "id": "matteobiyikli/gga-phase-9-d3344db",
+      "version": 1,
+      "controle_prive_hors_ligne": "COMPLETE",
+      "notebook_sha256_kaggle": "47c8b322c9badc0d9c177f749170d8538c8159f9a6f11c6d13fd7f7e2802ef37",
+      "metadata_sha256_kaggle": "2cb8ee738d5fb6cc081f7727abb86f6b97ba8b7086ebb812f4fa534f17ca2f0b"
+    },
+    "relai": {
+      "parties": 32,
+      "refus": 0,
+      "latence_max_ms": 26.33980003884062,
+      "sha256": "008cbbb673225a7a0d1d80954561ee281e498ba685aa16e9e0b4f91c3cf54c8d"
+    },
+    "gpu": {
+      "modele": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "demarrage_s": 58.621,
+      "total_gio": 94.97,
+      "occupee_gio": 71.74,
+      "pic_torch_gio": 71.11
+    },
+    "parquet": {
+      "sha256": "5f52384572ba82285a8c3baf0557ca4c992fcc1ee74f0e3f02ad957cdf44a068",
+      "role": "Sortie témoin du Save & Run privé"
+    },
+    "log_sha256": "2b93b400ae55e32dbbd31176b3d703e982bfb892218b3e510408290c72480917",
+    "reference_officielle_phase9": null,
+    "champion_conserve": "ee17efc264aadb73717a93617308af862b54ef58"
+  },
+  "Kaggle": {
+    "phase8": {
+      "reference": 58901724,
+      "statut": "PENDING",
+      "score_public": null
+    },
+    "phase3": {
+      "reference": 58876273,
+      "score_public": 0.082
+    },
+    "initial": {
+      "reference": 58860322,
+      "score_public": 0.077
+    },
+    "phase9": {
+      "reference_officielle": null,
+      "soumission_autorisee_par_utilisateur": true
+    },
+    "observation_utc": "2026-11-25T21:41:26.374891+00:00",
+    "C07": "Verrou partagé actif, précédent résultat officiel non disponible."
+  },
+  "tests_reussis": 70,
+  "environnement_rgb": {
+    "python": "3.13.1",
+    "numpy": "2.4.6",
+    "scipy": "1.18.1",
+    "pillow": "12.1.1"
+  },
+  "developpement_rgb": {
+    "episodes": 16,
+    "recap": {
+      "champion": {
+        "score": 0.9917634964374178,
+        "reussites": 15,
+        "echecs_complets": 0,
+        "refus": 0,
+        "predictions_appliquees": 0,
+        "episodes_identifies": 0,
+        "delta_phase8": 0.0,
+        "ic95_delta": [
+          0.0,
+          0.0
+        ],
+        "scores_par_famille": {
+          "direct": 1.0,
+          "permutation": 0.9835269928748356
+        }
+      },
+      "phase8": {
+        "score": 0.9917634964374178,
+        "reussites": 15,
+        "echecs_complets": 0,
+        "refus": 0,
+        "predictions_appliquees": 0,
+        "episodes_identifies": 0,
+        "delta_phase8": 0.0,
+        "ic95_delta": [
+          0.0,
+          0.0
+        ],
+        "scores_par_famille": {
+          "direct": 1.0,
+          "permutation": 0.9835269928748356
+        }
+      },
+      "historique": {
+        "score": 1.0,
+        "reussites": 16,
+        "echecs_complets": 0,
+        "refus": 0,
+        "predictions_appliquees": 39,
+        "episodes_identifies": 16,
+        "delta_phase8": 0.008236503562582181,
+        "ic95_delta": [
+          0.0,
+          0.024709510687746544
+        ],
+        "scores_par_famille": {
+          "direct": 1.0,
+          "permutation": 1.0
+        }
+      },
+      "direct": {
+        "score": 0.9917634964374178,
+        "reussites": 15,
+        "echecs_complets": 0,
+        "refus": 0,
+        "predictions_appliquees": 38,
+        "episodes_identifies": 16,
+        "delta_phase8": 0.0,
+        "ic95_delta": [
+          0.0,
+          0.0
+        ],
+        "scores_par_famille": {
+          "direct": 1.0,
+          "permutation": 0.9835269928748356
+        }
+      },
+      "sans_memoire": {
+        "score": 0.9917634964374178,
+        "reussites": 15,
+        "echecs_complets": 0,
+        "refus": 0,
+        "predictions_appliquees": 35,
+        "episodes_identifies": 16,
+        "delta_phase8": 0.0,
+        "ic95_delta": [
+          0.0,
+          0.0
+        ],
+        "scores_par_famille": {
+          "direct": 1.0,
+          "permutation": 0.9835269928748356
+        }
+      },
+      "robuste": {
+        "score": 0.9917634964374178,
+        "reussites": 15,
+        "echecs_complets": 0,
+        "refus": 0,
+        "predictions_appliquees": 35,
+        "episodes_identifies": 16,
+        "delta_phase8": 0.0,
+        "ic95_delta": [
+          0.0,
+          0.0
+        ],
+        "scores_par_famille": {
+          "direct": 1.0,
+          "permutation": 0.9835269928748356
+        }
+      }
+    }
+  },
+  "confirmation_rgb": {
+    "episodes": 60,
+    "recap": {
+      "champion": {
+        "score": 0.8121212770544687,
+        "reussites": 34,
+        "echecs_complets": 2,
+        "refus": 0,
+        "predictions_appliquees": 0,
+        "episodes_identifies": 0,
+        "delta_phase8": 0.0,
+        "ic95_delta": [
+          0.0,
+          0.0
+        ],
+        "scores_par_famille": {
+          "inertie": 0.9747298804253528,
+          "effet_differe": 0.6853625914425604,
+          "camera_et_inertie": 0.7991959809335287,
+          "discret": 0.7891966554164327
+        }
+      },
+      "phase8": {
+        "score": 0.8121212770544687,
+        "reussites": 34,
+        "echecs_complets": 2,
+        "refus": 0,
+        "predictions_appliquees": 0,
+        "episodes_identifies": 0,
+        "delta_phase8": 0.0,
+        "ic95_delta": [
+          0.0,
+          0.0
+        ],
+        "scores_par_famille": {
+          "inertie": 0.9747298804253528,
+          "effet_differe": 0.6853625914425604,
+          "camera_et_inertie": 0.7991959809335287,
+          "discret": 0.7891966554164327
+        }
+      },
+      "historique": {
+        "score": 0.884023003135954,
+        "reussites": 42,
+        "echecs_complets": 0,
+        "refus": 0,
+        "predictions_appliquees": 83,
+        "episodes_identifies": 60,
+        "delta_phase8": 0.07190172608148536,
+        "ic95_delta": [
+          0.023445161509605395,
+          0.13342151863826604
+        ],
+        "scores_par_famille": {
+          "inertie": 0.9747298804253528,
+          "effet_differe": 0.8276988831568767,
+          "camera_et_inertie": 0.8600085501189844,
+          "discret": 0.8736546988426023
+        }
+      },
+      "direct": {
+        "score": 0.8266521020804375,
+        "reussites": 35,
+        "echecs_complets": 2,
+        "refus": 0,
+        "predictions_appliquees": 11,
+        "episodes_identifies": 40,
+        "delta_phase8": 0.014530825025968808,
+        "ic95_delta": [
+          0.0,
+          0.04359247507790642
+        ],
+        "scores_par_famille": {
+          "inertie": 0.9747298804253528,
+          "effet_differe": 0.6853625914425604,
+          "camera_et_inertie": 0.7991959809335287,
+          "discret": 0.847319955520308
+        }
+      },
+      "sans_memoire": {
+        "score": 0.8805246687027007,
+        "reussites": 44,
+        "echecs_complets": 0,
+        "refus": 0,
+        "predictions_appliquees": 105,
+        "episodes_identifies": 59,
+        "delta_phase8": 0.06840339164823198,
+        "ic95_delta": [
+          0.025639414639773848,
+          0.12015220520894455
+        ],
+        "scores_par_famille": {
+          "inertie": 0.9747298804253528,
+          "effet_differe": 0.8522067224858844,
+          "camera_et_inertie": 0.8478421163792575,
+          "discret": 0.847319955520308
+        }
+      },
+      "robuste": {
+        "score": 0.8805246687027007,
+        "reussites": 44,
+        "echecs_complets": 0,
+        "refus": 0,
+        "predictions_appliquees": 105,
+        "episodes_identifies": 59,
+        "delta_phase8": 0.06840339164823198,
+        "ic95_delta": [
+          0.025672454691628283,
+          0.12123408575233921
+        ],
+        "scores_par_famille": {
+          "inertie": 0.9747298804253528,
+          "effet_differe": 0.8522067224858844,
+          "camera_et_inertie": 0.8478421163792575,
+          "discret": 0.847319955520308
+        }
+      }
+    },
+    "latence_et_decouverte": {
+      "phase8": {
+        "p95_par_episode_mediane_ms": 5.2824,
+        "identification_mediane_decisions": null
+      },
+      "historique": {
+        "p95_par_episode_mediane_ms": 11.529399999999999,
+        "identification_mediane_decisions": 15.0
+      },
+      "robuste": {
+        "p95_par_episode_mediane_ms": 11.092600000000001,
+        "identification_mediane_decisions": 15
+      },
+      "direct": {
+        "p95_par_episode_mediane_ms": 8.7317,
+        "identification_mediane_decisions": 15.0
+      },
+      "sans_memoire": {
+        "p95_par_episode_mediane_ms": 10.2699,
+        "identification_mediane_decisions": 15
+      }
+    },
+    "gain_relatif_historique": 0.08853570040951286,
+    "lecture": "L'ensemble de modèles aide face aux effets retardés. La segmentation contraste et la mémoire de risques n'améliorent pas le meilleur score moyen. Le gain du meilleur bras ne franchit pas le seuil de 10 % du pilote."
+  },
+  "composition_rgb": {
+    "episodes_par_bras": 48,
+    "recap": {
+      "hasard": {
+        "succes": 13,
+        "echecs_vision": 0,
+        "decisions": 49.1875,
+        "succes_par_famille": {
+          "ordre_et_consommation": 4,
+          "branche_convergence": 5,
+          "inhibition_et_branche": 4
+        }
+      },
+      "rejeu_exact": {
+        "succes": 13,
+        "echecs_vision": 0,
+        "decisions": 46.541666666666664,
+        "succes_par_famille": {
+          "ordre_et_consommation": 3,
+          "branche_convergence": 7,
+          "inhibition_et_branche": 3
+        }
+      },
+      "conditions_apprises": {
+        "succes": 41,
+        "echecs_vision": 0,
+        "decisions": 37.833333333333336,
+        "succes_par_famille": {
+          "ordre_et_consommation": 14,
+          "branche_convergence": 14,
+          "inhibition_et_branche": 13
+        }
+      }
+    },
+    "gain_paire_vs_rejeu": 0.5833333333333334,
+    "ic95_delta_vs_rejeu": [
+      0.4375,
+      0.7291666666666666
+    ],
+    "portee": "Panneaux expérimentaux RGB visibles. Pas de transfert vers un jeu natif validé. Module de recherche absent du notebook d’étalonnage."
+  },
+  "gameworld_initial": {
+    "comparaisons_completes": 4,
+    "comparaisons_incompletes": 2,
+    "source_gameworld": "4fd0577593fe800de782330bec6af0b0a1ccf8f8",
+    "recap": {
+      "champion": {
+        "episodes": 4,
+        "moyenne": 0.5,
+        "mediane": 0.5,
+        "echecs_complets": 2,
+        "iqm_par_cas": 0.5,
+        "par_cas": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ]
+      },
+      "phase8": {
+        "episodes": 4,
+        "moyenne": 0.5,
+        "mediane": 0.5,
+        "echecs_complets": 2,
+        "iqm_par_cas": 0.5,
+        "par_cas": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ]
+      },
+      "phase9": {
+        "episodes": 4,
+        "moyenne": 0.5,
+        "mediane": 0.5,
+        "echecs_complets": 2,
+        "iqm_par_cas": 0.5,
+        "par_cas": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "substitutions_phase9": 0,
+    "refus_phase9": 0,
+    "refus_autres": {
+      "champion": 18,
+      "phase8": 0
+    },
+    "erreurs": [
+      {
+        "jeu": "03_astray",
+        "repetition": 0,
+        "erreur": "Jeu natif indisponible."
+      },
+      {
+        "jeu": "03_astray",
+        "repetition": 1,
+        "erreur": "Jeu natif indisponible."
+      }
+    ]
+  },
+  "gameworld_transfert": {
+    "comparaisons_completes": 8,
+    "comparaisons_incompletes": 0,
+    "source_gameworld": "4fd0577593fe800de782330bec6af0b0a1ccf8f8",
+    "recap": {
+      "phase8": {
+        "episodes": 8,
+        "moyenne": 0.4052754688832054,
+        "mediane": 0.32009803921568625,
+        "echecs_complets": 0,
+        "iqm_par_cas": 0.3096813725490196,
+        "par_cas": [
+          0.021739130434782608,
+          0.021739130434782608,
+          0.06666666666666665,
+          0.025000000000000022,
+          0.96,
+          1.0,
+          0.5735294117647058,
+          0.5735294117647058
+        ]
+      },
+      "phase9": {
+        "episodes": 8,
+        "moyenne": 0.40052546888320545,
+        "mediane": 0.3659313725490196,
+        "echecs_complets": 0,
+        "iqm_par_cas": 0.3471813725490196,
+        "par_cas": [
+          0.021739130434782608,
+          0.021739130434782608,
+          0.15833333333333333,
+          0.08333333333333337,
+          1.0,
+          0.772,
+          0.5735294117647058,
+          0.5735294117647058
+        ]
+      }
+    },
+    "substitutions_phase9": 0,
+    "refus_phase9": 0,
+    "refus_autres": {
+      "phase8": 0
+    },
+    "erreurs": []
+  },
+  "diagnostic_astray": {
+    "decisions": 105,
+    "objectif_compatible": 105,
+    "profil_directionnel": 105,
+    "observation_valide": 105,
+    "pistes_visibles": 105,
+    "mediane_pose_disponible": 105,
+    "role_controle": 0,
+    "role_cible": 0,
+    "substitutions": 0,
+    "pistes_total": 1196
+  },
+  "relecture_publique": {
+    "asteroid_capitalist": {
+      "captures": 15,
+      "ecarts": [],
+      "substitutions": 0,
+      "score_officiel_disponible_localement": false
+    },
+    "blarglike": {
+      "captures": 15,
+      "ecarts": [],
+      "substitutions": 0,
+      "score_officiel_disponible_localement": false
+    },
+    "off_line": {
+      "captures": 15,
+      "ecarts": [],
+      "substitutions": 0,
+      "score_officiel_disponible_localement": false
+    }
+  },
+  "limites": "Aucune contribution causale du nouvel acteur observée dans les essais GameWorld appariés. Validation compétitive agents complets, mémoire inter-jeux et perception universelle incomplètes. Détecteur d’objectif spatial avec motifs textuels, dépendance à la visibilité du joueur et de la cible. Ni preuve d'accélération de Gemma, ni score Kaggle estimé.",
+  "archive_drive": "https://drive.google.com/drive/folders/1hsGiGIb0QIQmeJY2P2zMg3IDHsdkEmOT",
+  "preuves_sha256": {
+    "phase9-rgb-dev.json": "cb6c7987b29bf2c26c2cea7971708ee389a53f637b062990977fcfc108387e32",
+    "phase9-rgb-confirmation.json": "a117416a99f7c0eb3f117511b1982802dfdb5ff8a14b31fa7b48f9dd2261a13b",
+    "phase9-gameworld.json": "f4d27696e6b8696bf77b977a527c7e2ae50ee63691925aed6522f5e27b8cddf7",
+    "phase9-composition.json": "d5a3ee7d91f4e3d1cf346921196e02b19559144f750d65d8525f3c2359c55a96",
+    "phase9-relecture-publique.json": "39f4ef604a723f1ba438052d344bddb68cb1b9453920cbd64874cbc2a23ee533",
+    "phase9-qualification.json": "cf574a706f118b1c31f055b65218b031e67542e4fb0c0fda3eff37c663b5e5b8",
+    "validation-relais.json": "008cbbb673225a7a0d1d80954561ee281e498ba685aa16e9e0b4f91c3cf54c8d",
+    "gga-phase-9-d3344db.log": "2b93b400ae55e32dbbd31176b3d703e982bfb892218b3e510408290c72480917",
+    "notebook-pousse.ipynb": "41a186d4910a7993852ca18b6854291350bc1f0ed227c32f4d4c35d4434c693b",
+    "notebook-kaggle-v1.ipynb": "47c8b322c9badc0d9c177f749170d8538c8159f9a6f11c6d13fd7f7e2802ef37",
+    "metadata-poussees.json": "4ccd232639b96458394c614daef89ba842a4d26d2f1050385167badf9ca67576",
+    "metadata-kaggle-v1.json": "2cb8ee738d5fb6cc081f7727abb86f6b97ba8b7086ebb812f4fa534f17ca2f0b",
+    "parquet-temoin.parquet": "5f52384572ba82285a8c3baf0557ca4c992fcc1ee74f0e3f02ad957cdf44a068",
+    "phase9-transfert.json": "b3d19ff93e5f10e85591db7a4f49f3dba11747a4a4d5d22695518563044223e6",
+    "phase9-diagnostic-astray.json": "d045a2d032f5d9ed6daa6201bf7edbfd526ae7ec2ea4b695095216661e5fabd7",
+    "phase9-etat-officiel.csv": "b393a0714b23090742ca8fc62a14d1d7d911b33570de46b59916f5845f88eb9f"
+  }
+}

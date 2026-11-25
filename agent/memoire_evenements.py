@@ -68,3 +68,99 @@ class MemoireEvenements:
             action = min(self.actions, key=lambda a: sum(self.transitions[etat, a].values()))
         self.precedent = etat, action
         return action
+
+class MemoireConditionnelle:
+    """Infère des préconditions binaires depuis des événements répétés et leurs contre-exemples."""
+
+    def __init__(self, actions, largeur):
+        if not 1 <= len(actions) <= 9 or not 1 <= largeur <= 12:
+            raise ValueError("Espace d'interaction hors budget.")
+        self.actions = tuple(actions)
+        self.masque = (1 << largeur) - 1
+        self.largeur = largeur
+        self.observations = {a: deque(maxlen=72) for a in actions}
+        self.regles = {a: () for a in actions}
+        self.exact = defaultdict(Counter)
+        self.effectif = Counter()
+        self.precedent = None
+        self.chemins = 0
+        self.revisions = 0
+
+    def _induire(self, a):
+        # Plusieurs effets peuvent correspondre à une même commande.
+        journal = self.observations[a]
+        effets = Counter((p & ~q, q & ~p) for p, q in journal if p != q)
+        hypotheses = []
+        for (efface, produit), n in effets.items():
+            if n < 2:
+                continue
+            succes = [p for p, q in journal if (p & ~q, q & ~p) == (efface, produit)]
+            echecs = [p for p, q in journal if (p & ~q, q & ~p) != (efface, produit)]
+            presents = absents = self.masque
+            for p in succes:
+                presents &= p
+                absents &= ~p
+            signes = [(1 << i, bool(presents & (1 << i))) for i in range(self.largeur)
+                      if (presents | absents) & (1 << i)]
+            requis = exclus = 0
+            while echecs and signes:
+                bit, vrai = max(signes, key=lambda kv: sum(bool(p & kv[0]) != kv[1] for p in echecs))
+                filtres = [p for p in echecs if bool(p & bit) == vrai]
+                if len(filtres) == len(echecs):
+                    break
+                signes.remove((bit, vrai))
+                if vrai:
+                    requis |= bit
+                else:
+                    exclus |= bit
+                echecs = filtres
+            if not echecs:
+                hypotheses.append((requis, exclus, efface, produit, n))
+        return tuple(hypotheses)
+
+    def _predire(self, e, a):
+        connus = self.exact.get((e, a))
+        if connus:
+            v, n = connus.most_common(1)[0]
+            return v if n * 2 > connus.total() else None
+        candidats = {(e & ~r) | s for p, q, r, s, _ in self.regles[a] if e & p == p and not (e & q)}
+        return next(iter(candidats)) if len(candidats) == 1 else None
+
+    def choisir(self, etat, cible):
+        if self.precedent is not None:
+            avant, a = self.precedent
+            self.exact[avant, a][etat] += 1
+            self.effectif[a] += 1
+            self.observations[a].append((avant, etat))
+            precedent = self.regles[a]
+            self.regles[a] = self._induire(a)
+            self.revisions += (tuple(r[:4] for r in precedent) != tuple(r[:4] for r in self.regles[a]))
+        file = deque([(etat, None, 0)])
+        vus = {etat}
+        explorations = []
+        while file and len(vus) <= 64:
+            e, premier, profondeur = file.popleft()
+            if (e & cible) == cible and premier is not None:
+                self.chemins += 1
+                self.precedent = etat, premier
+                return premier
+            if profondeur >= 6:
+                continue
+            for a in self.actions:
+                racine = a if premier is None else premier
+                v = self._predire(e, a)
+                observations = self.exact.get((e, a))
+                if v is not None and v not in vus:
+                    file.append((v, racine, profondeur + 1))
+                    vus.add(v)
+                if not observations:
+                    nouveaute = 1 / (1 + self.effectif[a])
+                    manque = (cible & ~e).bit_count()
+                    explorations.append((.88 * profondeur + .64 * manque - 1.1 * nouveaute
+                                          - .30 * (v is not None and v != e), racine))
+        if explorations:
+            _, action = min(explorations)
+        else:
+            action = min(self.actions, key=lambda a: (self.exact[etat, a].total(), self.effectif[a]))
+        self.precedent = etat, action
+        return action

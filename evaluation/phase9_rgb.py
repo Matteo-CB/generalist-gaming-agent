@@ -15,10 +15,11 @@ from PIL import Image, ImageDraw
 from agent.candidat_phase6 import AgentPhase6
 from agent.candidat_phase8_minimale import phase8_minimale
 from agent.capacites_visuelles_phase8 import capacites_phase8
-from agent.etat_partage_phase9 import candidat_partage_phase9
+from agent.etat_partage_phase9 import candidat_partage_phase9, ndimage
 from agent.grille_marquage_phase8 import GrilleAvecMarquage
 from agent.protocole import Observation
-from evaluation.phase6_generalisations import MondeTerrain, quantiles_ms
+from evaluation.navigateur import quantiles_ms
+from evaluation.phase6_generalisations import MondeTerrain
 from evaluation.revisions_phase8 import revision_phase8
 
 
@@ -121,6 +122,8 @@ def main():
     parser.add_argument("--lot", choices=("developpement", "confirmation"), required=True)
     parser.add_argument("--sortie", type=Path, required=True)
     args = parser.parse_args()
+    if ndimage is None:
+        parser.error("SciPy est nécessaire aux ablations de perception. Installer requirements-recherche.txt.")
     protocole = json.loads(Path(__file__).with_name("protocole_phase9_rgb.json").read_text(encoding="utf-8-sig"))
     lot = protocole[args.lot]
     base = phase8_exportee()

@@ -2,16 +2,130 @@
   "phase": 9,
   "champion": "ee17efc264aadb73717a93617308af862b54ef58",
   "preuves_precedentes": {
-    "initial": {"ref": 58860322, "score_public": 0.077},
-    "phase_3": {"ref": 58876273, "score_public": 0.082, "variation_absolue": 0.005},
-    "phase_8": {"ref": 58901724, "commit": "9e832571b7e91113172a14a3225632a453f03ece", "etat_a_la_reprise": "PENDING"}
+    "initial": {
+      "ref": 58860322,
+      "score_public": 0.077
+    },
+    "phase_3": {
+      "ref": 58876273,
+      "score_public": 0.082,
+      "variation_absolue": 0.005
+    },
+    "phase_8": {
+      "ref": 58901724,
+      "commit": "9e832571b7e91113172a14a3225632a453f03ece",
+      "etat_a_la_reprise": "PENDING"
+    }
   },
   "erreurs_priorisees": [
-    {"rang": 1, "mode": "Absence de couverture efficace en jeu indépendant", "gravite": "critique", "frequence": "Combat phase 7 sans victoire. Phase 8 Flappy et Snake positifs sur 4 épisodes chacun, tous sur la graine 42. Minesweeper expert à zéro sur les 2 nouvelles graines du premier transfert.", "cause": "Compétences étroites et contre-exemples hors des conditions initiales. Deux jeux refusent le changement de graine dans GameWorld.", "preuves": ["resultats_phase7.json", "resultats_phase8_capacites.json"], "experience": "Corpus indépendant, ablations et répétitions appariées."},
-    {"rang": 2, "mode": "Rôle et mécanique visuels ambigus", "gravite": "élevée", "frequence": "XLand phase 5, 25/30 sur rendu RGB et 18/30 sur le lot dégradé augmenté. Pas de taux global d'erreurs de rôle sur GameWorld.", "cause": "Hypothèses de forme, de teinte et pistes perdues entre deux observations.", "preuves": ["resultats_phase5.json", "resultats_phase6.json"], "experience": "Comparer composantes historiques et contraste robuste, association et identification évaluée hors apprentissage."},
-    {"rang": 3, "mode": "Régression ou variance temps réel", "gravite": "élevée", "frequence": "0 divergence sur 742 actions rejouées. Écart A/A maximal 0.0917 pour Breakout sur 4 paires et 0.0345 pour Doodle Jump sur 2 paires.", "cause": "Cadence, phases du navigateur et durée appliquée peuvent varier entre épisodes malgré les mêmes décisions sur les mêmes images.", "preuves": ["resultats_phase7.json", "resultats_phase8_capacites.json"], "experience": "Paires temporelles, ordre alterné, capture vers entrée et répétitions."},
-    {"rang": 4, "mode": "Préemption neuronale sans effet attribuable", "gravite": "élevée", "frequence": "Player-1, 0 conseil appliqué sur le premier essai invoqué. Écart -0.193 lors du test ultérieur avec placebo. Banc GPU phase 8 en simulateur, 37 conseils valides sur 97 appels et certains experts court-circuitent Gemma.", "cause": "Latence, obsolescence, faible acceptation et difficulté d'attribution causale.", "preuves": ["resultats_phase8_reprise.json", "resultats_phase8_capacites.json"], "experience": "Aucune relance Player-1 direct. Mesurer le gain des propositions effectivement appliquées et mesurer l'âge des observations."},
-    {"rang": 5, "mode": "Adaptateur de pointage incompatible", "gravite": "corrigée sur le banc concerné", "frequence": "150/150 décisions refusées dans l'ancien harnais Minesweeper pour chaque agent. Zéro refus dans les 4 épisodes de confirmation du harnais corrigé.", "cause": "Chemin d'application du clic absent dans l'ancien harnais. Le gain après correction demeure fragile hors graine native.", "preuves": ["resultats_phase8_sauvetage.json", "resultats_phase8_capacites.json"], "experience": "Journaliser action proposée et appliquée séparément."},
-    {"rang": 6, "mode": "Métrique historique incomplète", "gravite": "critique pour la promotion", "frequence": "35/43 paires historiques disponibles. 8 paires sans lecteur de score officiel local.", "cause": "Scorage officiel côté organisateur et variabilité des scores visibles.", "preuves": ["protocole_c08_prospectif_phase8.json"], "experience": "Utiliser le protocole prospectif sans recalcul historique. Réserver la soumission officielle à l'étalonnage contrôlé par C07."}
+    {
+      "rang": 1,
+      "mode": "Absence de couverture efficace en jeu indépendant",
+      "gravite": "critique",
+      "frequence": "Combat phase 7 sans victoire. Phase 8 Flappy et Snake positifs sur 4 épisodes chacun, tous sur la graine 42. Minesweeper expert à zéro sur les 2 nouvelles graines du premier transfert.",
+      "cause": "Compétences étroites et contre-exemples hors des conditions initiales. Deux jeux refusent le changement de graine dans GameWorld.",
+      "preuves": [
+        "resultats_phase7.json",
+        "resultats_phase8_capacites.json"
+      ],
+      "experience": "Corpus indépendant, ablations et répétitions appariées."
+    },
+    {
+      "rang": 2,
+      "mode": "Rôle et mécanique visuels ambigus",
+      "gravite": "élevée",
+      "frequence": "XLand phase 5, 25/30 sur rendu RGB et 18/30 sur le lot dégradé augmenté. Pas de taux global d'erreurs de rôle sur GameWorld.",
+      "cause": "Hypothèses de forme, de teinte et pistes perdues entre deux observations.",
+      "preuves": [
+        "resultats_phase5.json",
+        "resultats_phase6.json"
+      ],
+      "experience": "Comparer composantes historiques et contraste robuste, association et identification évaluée hors apprentissage."
+    },
+    {
+      "rang": 3,
+      "mode": "Régression ou variance temps réel",
+      "gravite": "élevée",
+      "frequence": "0 divergence sur 742 actions rejouées. Écart A/A maximal 0.0917 pour Breakout sur 4 paires et 0.0345 pour Doodle Jump sur 2 paires.",
+      "cause": "Cadence, phases du navigateur et durée appliquée peuvent varier entre épisodes malgré les mêmes décisions sur les mêmes images.",
+      "preuves": [
+        "resultats_phase7.json",
+        "resultats_phase8_capacites.json"
+      ],
+      "experience": "Paires temporelles, ordre alterné, capture vers entrée et répétitions."
+    },
+    {
+      "rang": 4,
+      "mode": "Préemption neuronale sans effet attribuable",
+      "gravite": "élevée",
+      "frequence": "Player-1, 0 conseil appliqué sur le premier essai invoqué. Écart -0.193 lors du test ultérieur avec placebo. Banc GPU phase 8 en simulateur, 37 conseils valides sur 97 appels et certains experts court-circuitent Gemma.",
+      "cause": "Latence, obsolescence, faible acceptation et difficulté d'attribution causale.",
+      "preuves": [
+        "resultats_phase8_reprise.json",
+        "resultats_phase8_capacites.json"
+      ],
+      "experience": "Aucune relance Player-1 direct. Mesurer le gain des propositions effectivement appliquées et mesurer l'âge des observations."
+    },
+    {
+      "rang": 5,
+      "mode": "Adaptateur de pointage incompatible",
+      "gravite": "corrigée sur le banc concerné",
+      "frequence": "150/150 décisions refusées dans l'ancien harnais Minesweeper pour chaque agent. Zéro refus dans les 4 épisodes de confirmation du harnais corrigé.",
+      "cause": "Chemin d'application du clic absent dans l'ancien harnais. Le gain après correction demeure fragile hors graine native.",
+      "preuves": [
+        "resultats_phase8_sauvetage.json",
+        "resultats_phase8_capacites.json"
+      ],
+      "experience": "Journaliser action proposée et appliquée séparément."
+    },
+    {
+      "rang": 6,
+      "mode": "Métrique historique incomplète",
+      "gravite": "critique pour la promotion",
+      "frequence": "35/43 paires historiques disponibles. 8 paires sans lecteur de score officiel local.",
+      "cause": "Scorage officiel côté organisateur et variabilité des scores visibles.",
+      "preuves": [
+        "protocole_c08_prospectif_phase8.json"
+      ],
+      "experience": "Utiliser le protocole prospectif sans recalcul historique. Réserver la soumission officielle à l'étalonnage contrôlé par C07."
+    }
+  ],
+  "par_phase": [
+    {
+      "phase": 3,
+      "revision_candidat": "07f3feb",
+      "reference": "58876273",
+      "resultat": "0,082 officiel contre 0,077 initial. Les preuves de recherche multi-horizon antérieures restent archivées séparément."
+    },
+    {
+      "phase": 4,
+      "revision_candidat": "c230673",
+      "preuves": "resultats_phase4.json",
+      "resultat": "Gain d'arène 0,271 à 0,910 et gain de dépendances en XLand natif. GameDojo, zéro victoire. Shinka à égalité face à l'amorce et au hasard sur la confirmation."
+    },
+    {
+      "phase": 5,
+      "revision_candidat": "0f30d89",
+      "preuves": "resultats_phase5.json",
+      "resultat": "Identification causale RGB et 25/30 sur XLand RGB, dégradation à 18/30 sur le lot dégradé avec augmentation. L'acteur compact ne rejoint pas la performance de l'enseignant."
+    },
+    {
+      "phase": 6,
+      "revision_candidat": "ee17efc",
+      "preuves": "resultats_phase6.json",
+      "resultat": "36/36 sur le lot RGB, DAgger 231/240 contre 209/240. Les agents intégrés n'infligent aucun dégât sur le lot GameDojo documenté."
+    },
+    {
+      "phase": 7,
+      "revision_candidat": "9bca5ed",
+      "preuves": "resultats_phase7.json",
+      "resultat": "Combats non nuls, zéro victoire, couverture temps réel et jeux protégés en régression. Le microbenchmark NVFP4 ne valide pas Gemma complet."
+    },
+    {
+      "phase": 8,
+      "revision_candidat": "9e83257",
+      "preuves": "resultats_phase8_capacites.json",
+      "resultat": "Évitement et nouveaux contrôleurs de révélation, impulsion et collecte. Confirmation des nouveaux gains limitée par les graines natives et les métriques autorisées. Envoi d'étalonnage sans promotion."
+    }
   ]
 }

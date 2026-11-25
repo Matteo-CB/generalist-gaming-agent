@@ -21,10 +21,11 @@ def main():
     p.add_argument("--gameworld", required=True, type=Path)
     p.add_argument("--sortie", required=True, type=Path)
     p.add_argument("--segmentation", choices=("historique", "contraste"), required=True)
+    p.add_argument("--protocole", type=Path, default=Path(__file__).with_name("protocole_phase9_gameworld.json"))
     p.add_argument("--port", type=int, default=8754)
     a = p.parse_args()
     source, sortie = a.gameworld.resolve(strict=True), a.sortie.resolve()
-    protocole = json.loads(Path(__file__).with_name("protocole_phase9_gameworld.json").read_text(encoding="utf-8-sig"))
+    protocole = json.loads(a.protocole.read_text(encoding="utf-8-sig"))
     champion, empreinte = revision_phase8("champion")
     phase8 = phase8_exportee()
     phase9 = candidat_partage_phase9(phase8, segmentation=a.segmentation)
@@ -37,14 +38,21 @@ def main():
         for i in range(protocole["repetitions"]):
             ordre = protocole["acteurs"][::(-1 if (i + j) % 2 else 1)]
             resultats = {"jeu": jeu, "tache": tache, "famille": famille, "repetition": i}
-            try:
-                resultats["banc"] = asyncio.run(mesurer(
-                    source, jeu, [graine], protocole["budget_decisions"], [tache], ordre,
-                    a.port, True, True, artistes, horloge=True, discipline=True, souris=True,
-                    cadence_s=protocole["cadence_s"], objectif_public=True))
-            except (RuntimeError, ValueError, KeyError) as exc:
-                resultats["erreur"] = str(exc).splitlines()[0][:250]
-                print(jeu, tache, resultats["erreur"], flush=True)
+            episodes, erreurs = [], {}
+            for essais in ([nom] for nom in ordre) if protocole.get("isoler_acteurs") else [ordre]:
+                try:
+                    banc = asyncio.run(mesurer(
+                        source, jeu, [graine], protocole["budget_decisions"], [tache], essais,
+                        a.port, True, True, artistes, horloge=True, discipline=True, souris=True,
+                        cadence_s=protocole["cadence_s"], objectif_public=True))
+                    episodes.extend(banc["episodes"])
+                except (RuntimeError, ValueError, KeyError) as exc:
+                    erreurs[",".join(essais)] = str(exc).splitlines()[0][:250]
+                    print(jeu, tache, erreurs, flush=True)
+            if erreurs:
+                resultats.update(erreurs=erreurs, episodes_non_apparies=episodes)
+            else:
+                resultats["banc"] = {**banc, "episodes": episodes}
             lot.append(resultats)
             bilan = {"empreinte_champion": empreinte, "segmentation": a.segmentation, "protocole": protocole,
                      "cas": lot, "recap": agreger(lot, protocole["acteurs"])}

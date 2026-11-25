@@ -1,0 +1,232 @@
+{
+  "date": "2026-11-25",
+  "portee": "Principes à tester localement. Les licences indiquées concernent le code documenté. Aucun poids externe ajouté au candidat.",
+  "pistes": [
+    {
+      "nom": "AdA",
+      "source": "https://arxiv.org/abs/2301.07608",
+      "hypothese": "Le contexte encode le problème et permet l’adaptation rapide sans modifier les poids.",
+      "resultats_conditions": "Adaptation à l’échelle humaine rapportée dans un espace ouvert de tâches 3D avec entraînement RL à grande échelle.",
+      "limite": "Observations, récompenses et infrastructure différentes de GGA. Poids compatibles non établis.",
+      "cout": "Reproduction élevée, pilote compact faible",
+      "pilote": "Comparer les observations nécessaires à l’identification entre historique et récupération de transitions."
+    },
+    {
+      "nom": "REGENT",
+      "source": "https://arxiv.org/abs/2412.04759",
+      "hypothese": "La récupération d’expériences structure l’adaptation avec un petit modèle.",
+      "resultats_conditions": "Les auteurs rapportent des gains sur des environnements inédits avec démonstrations récupérées et une politique compacte.",
+      "limite": "Accès à des démonstrations pertinentes et représentations compatibles. Droits des poids non établis ici.",
+      "cout": "Faible pour k-NN CPU",
+      "pilote": "Conditionner la récupération par effets et commandes, comparer au même historique sans accès à la mémoire sémantique."
+    },
+    {
+      "nom": "AMAGO-2",
+      "source": "https://proceedings.neurips.cc/paper_files/paper/2024/hash/9f40d2612d0b3b6f6c2a77da21b1067f-Abstract-Conference.html",
+      "code": "https://github.com/UT-Austin-RPL/amago",
+      "licence_code": "MIT",
+      "hypothese": "Le RL hors politique exploite un long contexte pour l’adaptation multienvironnement.",
+      "resultats_conditions": "Évaluation Meta-RL, Procgen à deux tentatives et autres POMDP, avec récompenses accessibles à l’entraînement.",
+      "limite": "Les redémarrages et les budgets diffèrent de GGA. Poids utilisables non établis.",
+      "cout": "Élevé à l’échelle publication, moyen pour un récurrent",
+      "pilote": "Évaluer un petit récurrent sur les mêmes trajectoires qu’un modèle sans mémoire."
+    },
+    {
+      "nom": "SIMA 2",
+      "source": "https://deepmind.google/blog/sima-2-an-agent-that-plays-reasons-and-learns-with-you-in-virtual-3d-worlds/",
+      "hypothese": "Séparer les intentions sémantiques de l’exécution aide le transfert.",
+      "resultats_conditions": "Le projet rapporte une généralisation à des mondes 3D non vus et une amélioration par auto-entraînement.",
+      "limite": "Accès au système et droits des poids pour ce candidat non établis.",
+      "cout": "Élevé pour reproduction",
+      "pilote": "Mesurer une intention structurée persistante face à un ordre par capture, à nombre d’appels égal."
+    },
+    {
+      "nom": "Multi-Game Decision Transformers",
+      "source": "https://arxiv.org/abs/2205.15241",
+      "hypothese": "Une politique séquentielle hors ligne partage ses compétences entre jeux.",
+      "resultats_conditions": "Auteurs rapportent des gains d’échelle sur Atari et une adaptation rapide par réajustement.",
+      "limite": "Atari et retours cumulés diffèrent d’un brief GGA. Poids et droits d’intégration non établis.",
+      "cout": "Élevé pour reproduction, pilote imitation modéré",
+      "pilote": "Comparer une politique récurrente et un MLP résiduel avec le même corpus fermé."
+    },
+    {
+      "nom": "DreamerV3",
+      "source": "https://doi.org/10.1038/s41586-025-08744-2",
+      "code": "https://github.com/danijar/dreamerv3",
+      "licence_code": "MIT",
+      "hypothese": "Un modèle latent apprend en imaginant des trajectoires.",
+      "resultats_conditions": "Nature rapporte une configuration commune sur plus de 150 tâches et la découverte de diamants dans Minecraft depuis zéro.",
+      "limite": "Interactions et entraînement conséquents. Pas d’utilisation de poids ici.",
+      "cout": "Élevé pour reproduction, faible pour modèles d’objets",
+      "pilote": "Réserver les données préquentielles et mesurer le gain du modèle à horizon court en boucle fermée."
+    },
+    {
+      "nom": "Residual Reinforcement Learning",
+      "source": "https://arxiv.org/abs/1812.03201",
+      "hypothese": "Un résidu apprend les défauts d’un contrôleur compatible avec la physique nominale.",
+      "resultats_conditions": "Assemblage réel de blocs avec frottements et contacts.",
+      "limite": "Le résultat robotique ne valide pas une correction en jeu. Porte de phase 8 moins performante que la référence.",
+      "cout": "Faible pour RLS et ablation hors GPU",
+      "pilote": "Précalibrer le résidu sur profils séparés et vérifier le dommage sur le pire profil."
+    },
+    {
+      "nom": "AutoPILOT",
+      "source": "https://arxiv.org/abs/2611.28202",
+      "hypothese": "Le contrôle visuel en boucle fermée préserve le temps d’action pendant le raisonnement.",
+      "resultats_conditions": "Avec GPT-6.1 Sol, auteurs donnent 68,6 % contre 38,3 % VISTA sur AFK-Bench en temps réel à budget égal.",
+      "limite": "Ensemble et modèle différents. Code, poids et licence de réutilisation non confirmés dans ce projet.",
+      "cout": "Faible pour arbre borné, élevé pour répliquer l’ensemble",
+      "pilote": "Comparer contrôleur déclaratif interruptible et macro à même temps mural."
+    },
+    {
+      "nom": "SIGame",
+      "source": "https://arxiv.org/abs/2611.24590",
+      "code": "https://github.com/TabibitoQZP/SIGame",
+      "hypothese": "Une politique en code conserve une expérience exploitable en temps réel.",
+      "resultats_conditions": "47,80 % de progression moyenne contre 30,90 % pour le contrôleur 2B, 170 tâches GameWorld et jusqu’à huit tentatives d’une minute.",
+      "limite": "La synthèse entre tentatives exige adaptation aux parties continues de GGA. Licence et droits des poids non établis.",
+      "cout": "Faible pour primitives déterministes, moyen pour synthèse locale",
+      "pilote": "Comparer réparation après contre-exemple et réabstention sous le même budget."
+    },
+    {
+      "nom": "Game2Player",
+      "source": "https://arxiv.org/abs/2611.24154",
+      "code": "https://github.com/game2player/Game2Player",
+      "poids": "https://huggingface.co/game2player/Game2Player-4B",
+      "licence_code": "Apache-2.0",
+      "hypothese": "Des trajectoires générées avec actions améliorent l’apprentissage visuel.",
+      "resultats_conditions": "Co-développement des environnements et des acteurs, évaluation de transfert décrite dans la publication.",
+      "limite": "Nos comparaisons précédentes ne justifient pas la promotion. La licence des poids et la permission d’emploi en compétition restent des vérifications distinctes.",
+      "cout": "Moyen pour un actor local, élevé pour corpus massif",
+      "pilote": "Étiquetage hors ligne de corrections sur échecs après autorisation et mesure du gain causal.",
+      "licence_poids_documentee": "Apache-2.0 indiquée par la fiche du modèle Hugging Face. Vérification du règlement et d'une révision exacte encore requise pour toute intégration."
+    },
+    {
+      "nom": "Gamer",
+      "source": "https://mihoyo-gamer.github.io/index.html",
+      "code": "https://github.com/RainBowLuoCS/Gamer",
+      "licence_code": "Apache-2.0",
+      "hypothese": "Le contrôleur spécialisé bénéficie d’un historique vidéo et d’un flux d’actions.",
+      "resultats_conditions": "Projet de jeu en temps réel, avec évaluations selon ses modalités d’action.",
+      "limite": "Compatibilité des poids et droits d’intégration au candidat non établis.",
+      "cout": "Moyen si poids locaux, élevé pour reproduction",
+      "pilote": "Tester intégration seulement après mesure du coût capture-action et de la couverture des actions."
+    },
+    {
+      "nom": "Real-Time Chunking",
+      "source": "https://arxiv.org/abs/2506.07339",
+      "hypothese": "Le chevauchement compatible avec les commandes déjà engagées compense le délai d’inférence.",
+      "resultats_conditions": "Contrôle robotique à blocs d’action avec latences simulées et réelles.",
+      "limite": "Une politique par touches avec retours visuels discrets exige une adaptation.",
+      "cout": "Faible pour chevauchement borné",
+      "pilote": "Comparer un remplacement invalidé à l’arrivée, une macro fixe et un contrôle révisable."
+    },
+    {
+      "nom": "SPIBB",
+      "source": "https://proceedings.mlr.press/v97/laroche19a.html",
+      "hypothese": "Revenir à la référence lorsque la nouvelle décision est mal documentée limite le risque d’apprentissage.",
+      "resultats_conditions": "Amélioration sûre analysée en RL hors ligne dans des MDP sous des hypothèses précises.",
+      "limite": "Les garanties ne se transfèrent pas aux scènes partiellement observables.",
+      "cout": "Faible",
+      "pilote": "Évaluer un arbitre à borne de gain, avec repli et interruptions, contre cascade fixe."
+    },
+    {
+      "nom": "CLEAR",
+      "source": "https://proceedings.neurips.cc/paper/2019/hash/fa7cdfad1a5aaf8370ebeda47a1ff1c3-Abstract.html",
+      "hypothese": "Le rejeu et la copie du comportement limitent l’oubli.",
+      "resultats_conditions": "Moindre oubli catastrophique rapporté en RL multitâche par rejeu hors politique et acquisition en ligne.",
+      "limite": "Le rejeu de données visuelles est coûteux. Droits d’un artefact entraîné non vérifiés.",
+      "cout": "Faible pour un tampon de transitions borné",
+      "pilote": "Mesurer l’oubli après changement de régime, puis revenir au régime initial."
+    },
+    {
+      "nom": "PCGrad",
+      "source": "https://proceedings.neurips.cc/paper/2020/hash/3fe78a8acf5fda99de95303940a2420c-Abstract.html",
+      "hypothese": "Décorréler les gradients conflictuels réduit la régression entre familles.",
+      "resultats_conditions": "Gains rapportés en apprentissage supervisé et RL multitâche.",
+      "limite": "Aucun bénéfice sans modèle à entraîner. Licence d’un artefact à intégrer non vérifiée.",
+      "cout": "Faible sur un acteur compact",
+      "pilote": "Comparer gradients ordinaires et projection avec données, modèle et budget égaux."
+    },
+    {
+      "nom": "Kinetix",
+      "source": "https://arxiv.org/abs/2410.23208",
+      "code": "https://github.com/FLAIROx/Kinetix",
+      "licence_code": "MIT",
+      "resultats_conditions": "Physique 2D procédurale à grande échelle, généralisation à des tâches de contrôle.",
+      "hypothese": "Des familles de dynamiques variées rendent le modèle moins fragile.",
+      "limite": "Accès aux états possible côté banc uniquement. Poids non retenus.",
+      "cout": "Moyen",
+      "pilote": "Échantillonner des mécaniques inédites et rendre les trajectoires avant apprentissage."
+    },
+    {
+      "nom": "JAXtari",
+      "source": "https://arxiv.org/abs/2610.23650",
+      "code": "https://github.com/k4ntz/JAXtari",
+      "licence_code": "MIT",
+      "resultats_conditions": "Reproduction de jeux arcade en JAX, capacités natives d’altération et d’extraction utilisées côté benchmark.",
+      "hypothese": "Des interventions sur les mécaniques sont un test causal plus fort que des graines nouvelles.",
+      "limite": "Aucune coordonnée révélée à l’acteur.",
+      "cout": "Faible à moyen pour un sous-ensemble",
+      "pilote": "Réserver gravité, cadence et action permutée en RGB."
+    },
+    {
+      "nom": "XLand-MiniGrid",
+      "source": "https://github.com/dunnolab/xland-minigrid",
+      "licence_code": "Apache-2.0",
+      "resultats_conditions": "Environnements Meta-RL JAX sur des règles combinatoires et des interactions sur grille.",
+      "hypothese": "Réserver les combinaisons de dépendances expose les politiques spécifiques.",
+      "limite": "Le décodage par prototypes natifs des phases antérieures n’est pas transféré comme représentation universelle.",
+      "cout": "Faible avec environnement installé",
+      "pilote": "Comparer état visuel, plan sans mémoire et mémoire d’événements sur plusieurs familles de dépendances."
+    },
+    {
+      "nom": "Sampling for Learnability",
+      "source": "https://sampling-for-learnability.github.io/",
+      "resultats_conditions": "Analyse des approximations de regret pour les curriculums et avantages rapportés d’un score de learnability.",
+      "hypothese": "Les tâches au taux de réussite intermédiaire donnent des mises à jour utiles.",
+      "limite": "Éviter le surapprentissage aux variantes sélectionnées. Licence du dépôt non vérifiée.",
+      "cout": "Faible pour échantillonneur",
+      "pilote": "Comparer curriculum uniforme et priorité sur zones d’apprentissage avec budget identique."
+    },
+    {
+      "nom": "Procgen",
+      "source": "https://github.com/openai/procgen",
+      "licence_code": "MIT",
+      "resultats_conditions": "Seize environnements et généralisation à des niveaux générés.",
+      "hypothese": "Permet une collecte multi-jeux pour l’acteur compact.",
+      "limite": "Des niveaux nouveaux dans une même famille ne prouvent pas une mécanique nouvelle.",
+      "cout": "Moyen, disponibilité locale à vérifier",
+      "pilote": "Réserver des jeux entiers, appliquer RGB seul et mêmes budgets."
+    },
+    {
+      "nom": "DAgger",
+      "source": "https://proceedings.mlr.press/v15/ross11a.html",
+      "resultats_conditions": "Apprentissage interactif sur la distribution des états visités par l’élève, expériences en conduite et jeu.",
+      "hypothese": "Corriger les situations réellement visitées atténue l’accumulation d’erreurs.",
+      "limite": "Qualité de l’enseignant et échantillons décisifs. Les ablations phase 8 n’ont pas confirmé le transfert RGB.",
+      "cout": "Moyen selon taille de collecte",
+      "pilote": "Comparer résidu, imitation et DAgger avec le même nombre de décisions et des erreurs réservées."
+    },
+    {
+      "nom": "GameWorld",
+      "source": "https://arxiv.org/abs/2604.07429",
+      "code": "https://github.com/gameworld-project/GameWorld",
+      "resultats_conditions": "Tâches de jeux à juges exécutables et distinction pause contre jeu en temps réel.",
+      "hypothese": "Mesurer le jeu réel expose les insuffisances de cadence ou de couverture.",
+      "limite": "Les scores natifs diffèrent de ceux de Kaggle. Certaines graines sont fixes. Droits des jeux à vérifier avant redistribution.",
+      "cout": "Minutes de navigateur par paire, GPU supplémentaire pour agent complet",
+      "pilote": "GameWorld mural à ordre alterné et aucun état natif côté acteur."
+    },
+    {
+      "nom": "RLiable",
+      "source": "https://github.com/google-research/rliable",
+      "licence_code": "Apache-2.0",
+      "resultats_conditions": "Métriques robustes et bootstrap stratifié pour résultats RL avec peu de graines.",
+      "hypothese": "Les intervalles appariés et l’IQM empêchent l’optimisme fondé sur une seule moyenne.",
+      "limite": "Le petit nombre de familles ou les graines identiques restent une faiblesse expérimentale.",
+      "cout": "Faible",
+      "pilote": "Regrouper le bootstrap par mécanique et graine, archiver les paires et les causes des valeurs manquantes."
+    }
+  ]
+}

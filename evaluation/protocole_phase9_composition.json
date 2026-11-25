@@ -1,0 +1,11 @@
+{
+  "phase": 9,
+  "experience": "Planification conditionnelle sur événements visibles",
+  "agents": ["hasard", "rejeu_exact", "conditions_apprises"],
+  "familles_reservees": ["ordre_et_consommation", "branche_convergence", "inhibition_et_branche"],
+  "graines": [3361, 3371, 3373, 3389, 3391, 3407, 3413, 3433, 3449, 3457, 3461, 3463, 3467, 3469, 3491, 3499],
+  "budget": 52,
+  "conditions": "Actions permutées et rendus RGB JPEG à couleurs, positions et tailles variables. L'agent décode uniquement les changements visibles et dispose du même espace d'actions public.",
+  "critere_pilote": "Au moins 20 points de réussite supplémentaires par rapport à la meilleure référence et aucune régression familière. Aucun transfert en compétition avant une reproduction indépendante.",
+  "portee": "Simulation accélérée, familles de dépendances construites et réservées. Les succès et délais ne sont pas des résultats sur GameWorld ou Kaggle."
+}
