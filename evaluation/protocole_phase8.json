@@ -1,0 +1,58 @@
+{
+  "campagne": "phase8-v1",
+  "champion": "ee17efc264aadb73717a93617308af862b54ef58",
+  "references_historiques": ["12de028","07f3feb","c230673","0f30d89","ee17efc","9bca5ed"],
+  "challengeurs": ["tir_impulsions","arbitre_deterministe","thompson_contextuel","ucb_adaptatif","ucb_actualise","conservateur"],
+  "regles": {
+    "gain_relatif_min": 0.10,
+    "baisse_moyenne_familles_protegees_max": 0.0,
+    "marge_ic_non_inferiorite_bruitee": 0.10,
+    "niveau_ic": 0.95,
+    "echecs_complets_en_plus_max": 0,
+    "refus_relais_max": 0,
+    "parties_reinitialisees": 32,
+    "jeux_distincts_min": 16,
+    "familles_min": 8,
+    "jeux_independants_avec_gain_min": 2,
+    "normalisation_gameworld": "progression native figée dans le catalogue, entre 0 et 1",
+    "normalisation_gamedojo": "fraction de santé du boss perdue selon le juge natif, 1 uniquement en cas de victoire",
+    "normalisation_kaggle_public": "normalisation officielle, score manquant conservé comme manquant",
+    "statistique": "moyenne des groupes par famille, puis moyenne des familles, IQM et bootstrap hiérarchique apparié par famille et épisodes",
+    "classification": "l'évaluation accélérée sert à la sélection. La qualification exige les agents complets en cadence murale, les familles protégées et des scores exploitables."
+  },
+  "selection_combat": {
+    "cas": ["terraria/king_slime","2d/needle_warden","2d/iron_bulwark","2d/hollow_vessel","terraria/queen_bee"],
+    "graines": [16729,16741,16747],
+    "budget": 225
+  },
+  "confirmation_combat": {
+    "cas": ["2d/pale_vessel","2d/sickle_sisters","terraria/eye_of_cthulhu","terraria/skeletron"],
+    "graines": [16811,16823,16829],
+    "budget": 300,
+    "cadence_ms": 200
+  },
+  "protection_gameworld": [
+    ["05_breakout","05_03",[16901,16903,16921],"interception"],
+    ["10_doodle-jump","10_02",[42],"plateformes"],["10_doodle-jump","10_05",[42],"plateformes"],
+    ["09_cubefield","09_01",[16927,16931,16937],"evitement"],
+    ["01_2048","01_01",[16943,16963,16979],"puzzle"]
+  ],
+  "confirmation_gameworld": [
+    ["07_chrome-dino","07_01",[16981,16987],"course"],
+    ["13_flappy-bird","13_01",[42],"controle_dynamique"],
+    ["15_google-snake","15_03",[42],"collecte"],
+    ["16_hextris","16_01",[42],"puzzle"],
+    ["19_minesweeper","19_01",[42],"raisonnement"],
+    ["23_pacman","23_01",[42],"collecte"],
+    ["11_edge-surf","11_01",[42],"evitement"]
+  ],
+  "gameworld_budget": 240,
+  "gameworld_repetitions_plateformes": 3,
+  "kaggle_public": {
+    "jeux": ["asteroid_capitalist","blarglike","cavebots","off_line"],
+    "graines":[17011,17021],
+    "minutes_vague_technique": 0.5,
+    "minutes_qualification": 10
+  },
+  "protection_causale_rgb": { "graines": [1009,1013,1019,1021,1031,1033], "budget": 150 }
+}
