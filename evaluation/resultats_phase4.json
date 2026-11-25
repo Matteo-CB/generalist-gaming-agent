@@ -1,0 +1,241 @@
+{
+  "author": "Matteo Biyikli & Ajwad Daiki",
+  "revision_candidate": "c23067371910a66a186a25dd7d98ef26ba024651",
+  "reference_officielle": {
+    "revision": "12de028f8d74ad853d47efee0ac0d726a9deda80",
+    "score": 0.077,
+    "ref": 58860322
+  },
+  "candidat_kaggle": {
+    "notebook": "matteobiyikli/gga-phase4-qualification",
+    "version": 2,
+    "sha_notebook": "666f0d2f8960e4eb7be5c3bf6d7f7c886c1f898a8122acb06f0f07a9b151a153",
+    "modele": "google/gemma-4/Other/gemma-4-31b-it-qat-w4a16-ct/2",
+    "reflexe": true,
+    "anticipation_interception": false,
+    "interruption_macro": false,
+    "hors_ligne": true,
+    "validation_technique": true,
+    "gain_score_publics_etabli": false,
+    "temps_demarrage_s": 58.616,
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "occupation_gpu_initiale_gio": 71.52,
+    "pic_torch_initial_gio": 70.89
+  },
+  "navigateur_public_acteurs_cpu": {
+    "12de028": {
+      "decisions": 892,
+      "refus": 0,
+      "p99_ms_max_par_episode": 5.2149,
+      "age_image_p99_ms_max": 200.0,
+      "moyenne_score": null
+    },
+    "phase4": {
+      "decisions": 892,
+      "refus": 0,
+      "p99_ms_max_par_episode": 8.3803,
+      "age_image_p99_ms_max": 200.0,
+      "moyenne_score": null
+    }
+  },
+  "arenes_180_decisions": {
+    "12de028": 0.2708333333333333,
+    "phase4": 0.9097222222222222
+  },
+  "relais": {
+    "parties_reconnues": 32,
+    "tours": 768,
+    "actions_refusees": 0,
+    "latence_max_ms": 5.868899985216558
+  },
+  "gameworld_jeu_en_pause_entre_decisions": {
+    "breakout_05_01": {
+      "12de028": {
+        "n": 3,
+        "moyenne": 0.1333333333333333
+      },
+      "hasard": {
+        "n": 3,
+        "moyenne": 0.1444444444444444
+      },
+      "phase4": {
+        "n": 3,
+        "moyenne": 0.3666666666666667
+      },
+      "reflexe": {
+        "n": 3,
+        "moyenne": 0.3333333333333333
+      },
+      "sans_apprentissage": {
+        "n": 3,
+        "moyenne": 0.3333333333333333
+      }
+    },
+    "breakout_05_03": {
+      "12de028": {
+        "n": 3,
+        "moyenne": 0.041666666666666664
+      },
+      "hasard": {
+        "n": 3,
+        "moyenne": 0.041666666666666664
+      },
+      "phase4": {
+        "n": 3,
+        "moyenne": 0.13333333333333333
+      },
+      "reflexe": {
+        "n": 3,
+        "moyenne": 0.14722222222222223
+      }
+    },
+    "2048": {
+      "12de028": {
+        "n": 3,
+        "moyenne": 13.333333333333334
+      },
+      "hasard": {
+        "n": 3,
+        "moyenne": 26.666666666666668
+      },
+      "phase4": {
+        "n": 3,
+        "moyenne": 32.0
+      }
+    },
+    "plateformes": {
+      "12de028": {
+        "n": 3,
+        "moyenne": 0.0
+      },
+      "hasard": {
+        "n": 3,
+        "moyenne": 29.0
+      },
+      "phase4": {
+        "n": 3,
+        "moyenne": 0.0
+      }
+    }
+  },
+  "xland_observation_native": {
+    "hasard": {
+      "moyenne": 0.048583332697550455,
+      "reussites": 4,
+      "n": 30,
+      "chacune": {
+        "MiniGrid-BlockedUnlockPickUp": 1,
+        "MiniGrid-FourRooms": 1,
+        "MiniGrid-LockedRoom": 0,
+        "MiniGrid-MemoryS16": 2,
+        "MiniGrid-UnlockPickUp": 0
+      }
+    },
+    "memoire_phase3": {
+      "moyenne": 0.4711770832538605,
+      "reussites": 16,
+      "n": 30,
+      "chacune": {
+        "MiniGrid-BlockedUnlockPickUp": 1,
+        "MiniGrid-FourRooms": 6,
+        "MiniGrid-LockedRoom": 6,
+        "MiniGrid-MemoryS16": 3,
+        "MiniGrid-UnlockPickUp": 0
+      }
+    },
+    "sans_depot_planifie": {
+      "moyenne": 0.4760520815849304,
+      "reussites": 16,
+      "n": 30,
+      "chacune": {
+        "MiniGrid-BlockedUnlockPickUp": 1,
+        "MiniGrid-FourRooms": 6,
+        "MiniGrid-LockedRoom": 6,
+        "MiniGrid-MemoryS16": 3,
+        "MiniGrid-UnlockPickUp": 0
+      }
+    },
+    "sans_retour_objectif": {
+      "moyenne": 0.6647083322207133,
+      "reussites": 22,
+      "n": 30,
+      "chacune": {
+        "MiniGrid-BlockedUnlockPickUp": 1,
+        "MiniGrid-FourRooms": 6,
+        "MiniGrid-LockedRoom": 6,
+        "MiniGrid-MemoryS16": 3,
+        "MiniGrid-UnlockPickUp": 6
+      }
+    },
+    "dependances": {
+      "moyenne": 0.8187187472979228,
+      "reussites": 27,
+      "n": 30,
+      "chacune": {
+        "MiniGrid-BlockedUnlockPickUp": 6,
+        "MiniGrid-FourRooms": 6,
+        "MiniGrid-LockedRoom": 6,
+        "MiniGrid-MemoryS16": 3,
+        "MiniGrid-UnlockPickUp": 6
+      }
+    }
+  },
+  "gamedojo_controles": {
+    "hasard": {
+      "degats_moyens": 0.04558333333333333,
+      "n": 6,
+      "victoires": 0
+    },
+    "memoire": {
+      "degats_moyens": 0.06863333333333334,
+      "n": 6,
+      "victoires": 0
+    },
+    "experts": {
+      "degats_moyens": 0.06863333333333334,
+      "n": 6,
+      "victoires": 0
+    }
+  },
+  "shinka": {
+    "propositions_par_methode": 6,
+    "decision_plafond": 5400,
+    "score_confirmation": {
+      "amorce": 0.832874995470047,
+      "shinka": 0.832874995470047,
+      "hasard": 0.832874995470047
+    }
+  },
+  "inference_gemma": {
+    "memoire_max_reservee_gio": 71.7578125,
+    "modes": {
+      "reference": {
+        "latences_ms": {
+          "n": 12,
+          "p50": 565.5564,
+          "p95": 574.4988,
+          "p99": 574.4988
+        },
+        "correctes": 12
+      },
+      "sans_lookahead": {
+        "latences_ms": {
+          "n": 12,
+          "p50": 1009.9881,
+          "p95": 1019.2519,
+          "p99": 1019.2519
+        },
+        "correctes": 12
+      },
+      "apercu": {
+        "latences_ms": {
+          "n": 12,
+          "p50": 558.9854,
+          "p95": 566.42,
+          "p99": 566.42
+        },
+        "correctes": 12
+      }
+    }
+  }
+}
