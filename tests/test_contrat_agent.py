@@ -1,0 +1,165 @@
+"""Tests du contrat Agent API 1.3, normalisation, notebook et miroir."""
+
+from __future__ import annotations
+
+import json
+import unittest
+
+from agent import Agent
+from agent.protocole import (
+    OUTILS_VALIDES,
+    Action,
+    Observation,
+    ToolSpec,
+    grille_vers_pixels,
+    securiser_action,
+    verifier_cles_chaine,
+)
+from evaluation.banc_local import executer_banc_hors_ligne
+from harnais_local.chargeur import (
+    DOSSIER_DONNEES_DEFAUT,
+    normaliser_score,
+    plancher_effectif,
+    resoudre_donnees,
+)
+from notebooks.generer_notebook import construire_notebook
+from outils.synchroniser import autorise
+from outils.validation import executer_validation
+
+
+class TestContratAgent(unittest.TestCase):
+    def setUp(self) -> None:
+        self.outils = [
+            ToolSpec(name=n, description=n, parameters={"type": "object"})
+            for n in sorted(OUTILS_VALIDES)
+        ]
+
+    def test_cles_chaine_strictes(self) -> None:
+        verifier_cles_chaine({"a": [1, {"b": "ok"}]}, "test")
+        with self.assertRaises(TypeError):
+            verifier_cles_chaine({1: "x"}, "params")
+        with self.assertRaises(TypeError):
+            verifier_cles_chaine({"steps": [{2: 3}]}, "params")
+
+    def test_securiser_action_repli(self) -> None:
+        mauvaise = Action("click", {1: 100}, {"meta": 1})
+        repli = securiser_action(mauvaise)
+        self.assertEqual(repli.tool, "skip")
+        inconnue = Action("teleporter", {})
+        self.assertEqual(securiser_action(inconnue).tool, "skip")
+
+    def test_grille_vers_pixels_sans_mutation(self) -> None:
+        entree = {
+            "x": 500,
+            "y": 999,
+            "steps": [{"keys": ["w"], "x": 0, "y": 999, "duration_ms": 100}],
+        }
+        sortie = grille_vers_pixels(entree, 1600, 1000)
+        self.assertEqual(entree["x"], 500)
+        self.assertEqual(sortie["y"], 999)
+        self.assertEqual(sortie["steps"][0]["x"], 0)
+        self.assertEqual(sortie["steps"][0]["y"], 999)
+
+        sortie_cave = grille_vers_pixels({"x": 999, "y": 999}, 1600, 900)
+        self.assertEqual(sortie_cave["x"], 1599)
+        self.assertEqual(sortie_cave["y"], 899)
+
+        clamped = grille_vers_pixels({"x": -25, "y": 1400}, 640, 640)
+        self.assertEqual(clamped["x"], 0)
+        self.assertEqual(clamped["y"], 639)
+
+    def test_reinitialisation_inter_jeux_et_reload(self) -> None:
+        agent = Agent()
+        info_pub = {
+            "game_id": "off_line",
+            "title": "Off Line",
+            "genre": "Racing",
+            "controls": "Press Space to start; use arrow keys.",
+            "width": 640,
+            "height": 640,
+        }
+        info_cache = {
+            "description": "Hidden evaluation task.",
+            "controls": "Click Play to start.",
+            "width": 1600,
+            "height": 1000,
+        }
+        a1 = agent.step(Observation(image=b"x", elapsed_s=0.0, info=info_pub, last_action={}), self.outils)
+        self.assertEqual(agent.index_partie, 1)
+        self.assertEqual(a1.tool, "press_key")
+
+        # Meme elapsed_s mais last_action vide -> nouveau jeu
+        a2 = agent.step(Observation(image=b"x", elapsed_s=0.0, info=info_cache, last_action={}), self.outils)
+        self.assertEqual(agent.index_partie, 2)
+        self.assertEqual(agent.tour, 1)
+        self.assertEqual(a2.tool, "click")
+
+        # Chute par reload -> redemarrage propre sans changer index_partie
+        agent.step(
+            Observation(
+                image=b"x",
+                elapsed_s=5.4,
+                info=info_cache,
+                last_action={"dropped": [{"code": "reload"}]},
+            ),
+            self.outils,
+        )
+        self.assertEqual(agent.index_partie, 2)
+        self.assertEqual(agent.tour, 2)
+
+    def test_normalisation_score(self) -> None:
+        self.assertAlmostEqual(normaliser_score(2880.0, 5760.0, "maximize"), 0.5)
+        self.assertAlmostEqual(normaliser_score(1.0, 902.0, "maximize", plancher=1.0), 0.0)
+        self.assertAlmostEqual(normaliser_score(600.0, 600.0, "maximize"), 1.0)
+        self.assertAlmostEqual(normaliser_score(50.0, 25.0, "minimize"), 0.5)
+        self.assertEqual(plancher_effectif({"floor": 1, "idle": 12}), 12.0)
+
+    def test_verification_officielle_si_presente(self) -> None:
+        if (DOSSIER_DONNEES_DEFAUT / "gga" / "protocol.py").is_file():
+            resoudre_donnees()
+            from gga.protocol import check_action  # type: ignore[import-not-found]
+            from gga.scoring import normalize as gga_normalize  # type: ignore[import-not-found]
+
+            banc = executer_banc_hors_ligne(tours_par_jeu=4)
+            self.assertEqual(banc["actions_refusees"], 0)
+            self.assertAlmostEqual(
+                normaliser_score(451.5, 902.0, "maximize", 1.0),
+                gga_normalize(451.5, 902.0, "maximize", 1.0),
+            )
+            action = Agent().step(
+                Observation(
+                    image=b"x",
+                    elapsed_s=0.0,
+                    info={"controls": "Click Play.", "width": 1600, "height": 1000},
+                    last_action={},
+                ),
+                self.outils,
+            )
+            verifie = check_action(action.tool, action.params, 1600, 1000)
+            self.assertIsInstance(verifie, dict)
+
+    def test_notebook_et_validation(self) -> None:
+        nb = construire_notebook()
+        self.assertEqual(nb["nbformat"], 4)
+        self.assertEqual(nb["metadata"]["kaggle"]["accelerator"], "nvidiaRtxPro6000")
+        self.assertFalse(nb["metadata"]["kaggle"]["isInternetEnabled"])
+        texte = json.dumps(nb)
+        self.assertIn("GGAInferenceServer().run()", texte)
+
+        bilan = executer_validation()
+        self.assertTrue(bilan["ok"])
+
+    def test_synchroniser_autorise(self) -> None:
+        self.assertTrue(autorise(".gitignore"))
+        self.assertTrue(autorise(".gitattributes"))
+        self.assertTrue(autorise("requirements.txt"))
+        self.assertTrue(autorise("agent/agent.py"))
+        self.assertFalse(autorise("README.md"))
+        self.assertFalse(autorise("gga/protocol.py"))
+        self.assertFalse(autorise("assets/Action/x.html"))
+        self.assertFalse(autorise("kaggle_evaluation/gga_gateway.py"))
+        self.assertFalse(autorise("../secret.py"))
+
+
+if __name__ == "__main__":
+    unittest.main()

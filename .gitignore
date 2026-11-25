@@ -1,0 +1,43 @@
+# Documentation Markdown interdite dans ce depot
+*.md
+*.MD
+
+# Donnees officielles Kaggle et references locales (hors Git)
+00_Donnees_Competition_Kaggle/
+01_Classement_Et_References/
+assets/
+kit/
+gga/
+kaggle_evaluation/
+games.json
+dataset_provenance.json
+assets.sha256
+
+# Sorties de build, journaux, captures et poids locaux
+build/
+runs/
+videos/
+checkpoints/
+weights/
+*.parquet
+*.csv
+*.zip
+*.tar.gz
+*.safetensors
+*.gguf
+*.pt
+*.bin
+*.mp4
+*.webm
+*.jsonl
+*.ipynb
+
+# Environnement Python et secrets
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.kaggle/
+access_token
+.env
