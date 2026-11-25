@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import statistics
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from PIL import Image, ImageDraw
 
 from agent import VERSION_AGENT, Agent
 from agent.protocole import Observation, ToolSpec, verifier_cles_chaine
@@ -96,7 +100,18 @@ def construire_outils(largeur: int, hauteur: int) -> list[ToolSpec]:
         return [ToolSpec(name=n, description=n, parameters={"type": "object"}) for n in noms]
 
 
-def executer_banc_hors_ligne(tours_par_jeu: int = 8) -> dict[str, Any]:
+def _image_synthetique(largeur: int, hauteur: int, tour: int) -> bytes:
+    image = Image.new("RGB", (largeur, hauteur), "#18222a")
+    x = largeur * (1 + tour % 8) // 10
+    ImageDraw.Draw(image).rectangle((x, hauteur // 2, x + largeur // 12, hauteur * 2 // 3), fill="#28b09b")
+    tampon = io.BytesIO()
+    image.save(tampon, format="JPEG")
+    return tampon.getvalue()
+
+
+def executer_banc_hors_ligne(
+    tours_par_jeu: int = 8, *, construire_agent: Callable[[], Agent] = Agent, version: str = VERSION_AGENT,
+) -> dict[str, Any]:
     """Mesure la conformite et la latence d'une instance unique d'Agent sur 5 episodes."""
     scenarios = charger_scenarios()
     scenarios["jeu_cache_anonyme"] = {
@@ -107,7 +122,7 @@ def executer_banc_hors_ligne(tours_par_jeu: int = 8) -> dict[str, Any]:
         "scoring": {"metric": "score", "direction": "maximize", "reference": 100, "floor": 0},
     }
 
-    agent = Agent()
+    agent = construire_agent()
     verifier_officiel = None
     try:
         resoudre_donnees()
@@ -143,7 +158,7 @@ def executer_banc_hors_ligne(tours_par_jeu: int = 8) -> dict[str, Any]:
                 info["game_id"] = gid
                 info["title"] = gid
             obs = Observation(
-                image=b"\xff\xd8\xff\xd9",
+                image=_image_synthetique(largeur, hauteur, tour),
                 elapsed_s=round(tour * 0.2, 3),
                 info=info,
                 held={"keys": [], "buttons": [], "pointer": None},
@@ -184,7 +199,7 @@ def executer_banc_hors_ligne(tours_par_jeu: int = 8) -> dict[str, Any]:
 
     scores_normalises = {k: v["score_plancher_normalise"] for k, v in resultats_jeux.items()}
     return {
-        "version": VERSION_AGENT,
+        "version": version,
         "mode": "hors_ligne_contrat",
         "verification_officielle_active": verifier_officiel is not None,
         "nb_jeux": len(resultats_jeux),
@@ -199,6 +214,26 @@ def executer_banc_hors_ligne(tours_par_jeu: int = 8) -> dict[str, Any]:
 
 def comparer_rapports(nouveau: dict[str, Any], reference: dict[str, Any]) -> dict[str, Any]:
     """Compare deux rapports de banc local selon la regle monotone."""
+    if nouveau["mode"] != reference["mode"]:
+        raise ValueError("Les rapports doivent provenir du meme mode de banc.")
+    if nouveau["mode"] == "navigateur_officiel":
+        jeux = nouveau["jeux"]
+        anciens = reference["jeux"]
+        if nouveau["seed"] != reference["seed"] or {
+            gid: jeu["minutes"] for gid, jeu in jeux.items()
+        } != {gid: jeu["minutes"] for gid, jeu in anciens.items()}:
+            raise ValueError("Comparer requiert les memes jeux, durees et graines.")
+        if not nouveau["ok"] or not reference["ok"]:
+            raise ValueError("Comparer requiert deux bancs valides avec tous les scores officiels.")
+        delta_jeux = {gid: jeu["score_normalise"] - anciens[gid]["score_normalise"] for gid, jeu in jeux.items()}
+        return {
+            "nouvelle_version": nouveau["version"],
+            "reference_version": reference["version"],
+            "delta_moyenne": nouveau["moyenne_normalisee"] - reference["moyenne_normalisee"],
+            "delta_par_jeu": delta_jeux,
+            "delta_latence_max_ms": nouveau["latence_max_ms"] - reference["latence_max_ms"],
+        }
+
     ref_ok = int(reference.get("actions_refusees", 0))
     new_ok = int(nouveau.get("actions_refusees", 0))
     return {
@@ -216,24 +251,58 @@ def comparer_rapports(nouveau: dict[str, Any], reference: dict[str, Any]) -> dic
 
 def principal() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--hors-ligne", action="store_true", help="Execute le banc hors ligne rapide")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--hors-ligne", action="store_true", help="Execute le banc hors ligne rapide (defaut)")
+    mode.add_argument("--navigateur", action="store_true", help="Joue les episodes publics dans Chromium")
     parser.add_argument("--tours", type=int, default=8, help="Tours simules par jeu")
-    parser.add_argument("--sortie", type=Path, default=RACINE / "build" / "eval-v0-hors-ligne.json")
+    parser.add_argument("--minutes", type=float, help="Duree par jeu dans le navigateur (defaut : duree officielle)")
+    parser.add_argument("--candidat", action="store_true", help="Evalue le candidat visuel au lieu de v0")
+    parser.add_argument("--sortie", type=Path)
     parser.add_argument("--contre", type=Path, default=None, help="Rapport JSON de reference")
     args = parser.parse_args()
 
-    rapport = executer_banc_hors_ligne(tours_par_jeu=args.tours)
-    if args.contre is not None and args.contre.is_file():
-        ref = json.loads(args.contre.read_text(encoding="utf-8"))
-        rapport["comparaison"] = comparer_rapports(rapport, ref)
+    options = {}
+    if args.candidat:
+        from agent.candidat import VERSION_CANDIDAT, AgentCandidat
 
-    args.sortie.parent.mkdir(parents=True, exist_ok=True)
-    args.sortie.write_text(json.dumps(rapport, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        options = {"construire_agent": AgentCandidat, "version": VERSION_CANDIDAT}
+    if args.navigateur:
+        from evaluation.navigateur import executer_banc_navigateur
+
+        rapport = executer_banc_navigateur(args.minutes, **options)
+        suffixe = "navigateur"
+    else:
+        if args.minutes is not None:
+            parser.error("--minutes requiert --navigateur")
+        if args.tours < 1:
+            parser.error("--tours doit etre positif")
+        rapport = executer_banc_hors_ligne(tours_par_jeu=args.tours, **options)
+        suffixe = "hors-ligne"
+
+    sortie = args.sortie or RACINE / "build" / f"eval-{rapport['version']}-{suffixe}.json"
+    erreur_comparaison = None
+    if args.contre is not None:
+        if args.contre.resolve() == sortie.resolve():
+            parser.error("--contre et --sortie doivent désigner deux fichiers différents")
+        try:
+            ref = json.loads(args.contre.read_text(encoding="utf-8"))
+            rapport["comparaison"] = comparer_rapports(rapport, ref)
+        except (OSError, ValueError) as exc:
+            erreur_comparaison = str(exc)
+            rapport["comparaison"] = {"erreur": erreur_comparaison}
+    sortie.parent.mkdir(parents=True, exist_ok=True)
+    sortie.write_text(json.dumps(rapport, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
+    latence_max = rapport["latence_max_ms"]
     print(
         f"Banc local {rapport['version']}: {rapport['nb_jeux']} jeux, "
         f"{rapport['nb_tours_total']} tours, refusees={rapport['actions_refusees']}, "
-        f"latence max={rapport['latence_max_ms']:.3f} ms"
+        f"latence max={latence_max if latence_max is not None else 'indisponible'} ms. "
+        f"Rapport: {sortie}"
     )
+    if erreur_comparaison is not None:
+        print(f"Comparaison indisponible : {erreur_comparaison}")
+    if not rapport.get("ok", True) or erreur_comparaison is not None:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

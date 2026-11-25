@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import io
 import json
 import unittest
+from concurrent.futures import Future
+
+from PIL import Image
 
 from agent import Agent
+from agent.candidat import AgentCandidat, lire_plan
 from agent.protocole import (
     OUTILS_VALIDES,
     Action,
@@ -144,10 +149,51 @@ class TestContratAgent(unittest.TestCase):
         self.assertEqual(nb["metadata"]["kaggle"]["accelerator"], "nvidiaRtxPro6000")
         self.assertFalse(nb["metadata"]["kaggle"]["isInternetEnabled"])
         texte = json.dumps(nb)
-        self.assertIn("GGAInferenceServer().run()", texte)
+        self.assertIn("GGAInferenceServer()", texte)
+        self.assertIn("serveur.run()", texte)
+        namespace = {}
+        exec(nb["cells"][1]["source"], namespace)
+        compile(namespace["AGENT_CODE"], "agent.py", "exec")
+        candidat = construire_notebook(candidat=True, modele_kaggle="/kaggle/input/models/poids-test")
+        exec(candidat["cells"][2]["source"], namespace)
+        compile(namespace["AGENT_CODE"], "agent.py", "exec")
 
         bilan = executer_validation()
         self.assertTrue(bilan["ok"])
+
+    def test_candidat_relance_sur_image_immobile(self) -> None:
+        tampon = io.BytesIO()
+        Image.new("RGB", (64, 64), "teal").save(tampon, format="JPEG")
+        agent = AgentCandidat()
+        info = {"controls": "Click PLAY. Use arrow keys.", "width": 64, "height": 64}
+        for temps in (0.0, 0.4, 0.8, 1.2):
+            action = agent.step(
+                Observation(image=tampon.getvalue(), elapsed_s=temps, info=info, last_action={"ok": True}),
+                self.outils,
+            )
+        self.assertEqual(action.tool, "click")
+        self.assertEqual(action.meta["phase"], "relance")
+        self.assertEqual(lire_plan('[{"x":500,"y":500,"buttons":["left"],"duration_ms":100}]')[-1],
+                         {"duration_ms": 0})
+        self.assertEqual(lire_plan('[{"x":500,"duration_ms":100}]'), [])
+        self.assertEqual(lire_plan('[{"keys":["Control"],"duration_ms":100}]'), [])
+
+    def test_candidat_ignore_un_plan_de_la_partie_precedente(self) -> None:
+        agent = AgentCandidat(coach=lambda *_: [])
+        self.addCleanup(agent.executant.shutdown)
+        info = {"controls": "Use arrow keys.", "width": 64, "height": 64}
+        agent.step(Observation(image=b"", elapsed_s=10, info=info), self.outils)
+        ancien_plan = Future()
+        ancien_plan.set_result([{"keys": ["Enter"], "duration_ms": 100}])
+        agent.demande = (agent.generation_vision, 0.0, ancien_plan)
+
+        agent.step(Observation(image=b"", elapsed_s=0, info=info), self.outils)
+        action = agent.step(
+            Observation(image=b"", elapsed_s=0.2, info=info, last_action={"ok": True}), self.outils,
+        )
+        self.assertEqual(agent.index_partie, 2)
+        self.assertEqual(action.tool, "press_key")
+        self.assertIsNone(agent.demande)
 
     def test_synchroniser_autorise(self) -> None:
         self.assertTrue(autorise(".gitignore"))

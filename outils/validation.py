@@ -6,6 +6,7 @@ import argparse
 import json
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -15,9 +16,9 @@ from evaluation.banc_local import construire_outils, executer_banc_hors_ligne
 from harnais_local.chargeur import RACINE, resoudre_donnees
 
 
-def verifier_reinitialisation_et_chutes() -> None:
+def verifier_reinitialisation_et_chutes(construire_agent: Callable[[], Agent] = Agent) -> None:
     """Controle la detection de nouvelle partie (API 1.3) et de reload."""
-    agent = Agent()
+    agent = construire_agent()
     outils = [ToolSpec(name=n, description=n, parameters={"type": "object"}) for n in OUTILS_VALIDES]
     info = {
         "description": "Navigate and press Space.",
@@ -59,10 +60,12 @@ def verifier_depot_git(racine: Path = RACINE) -> list[str]:
     return interdits
 
 
-def executer_validation(racine: Path = RACINE) -> dict[str, Any]:
+def executer_validation(
+    racine: Path = RACINE, *, construire_agent: Callable[[], Agent] = Agent, version: str = VERSION_AGENT,
+) -> dict[str, Any]:
     """Execute l'ensemble des controles locaux et retourne le bilan JSON."""
-    verifier_reinitialisation_et_chutes()
-    banc = executer_banc_hors_ligne(tours_par_jeu=10)
+    verifier_reinitialisation_et_chutes(construire_agent)
+    banc = executer_banc_hors_ligne(tours_par_jeu=10, construire_agent=construire_agent, version=version)
     interdits = verifier_depot_git(racine)
 
     donnees_presentes = False
@@ -80,7 +83,7 @@ def executer_validation(racine: Path = RACINE) -> dict[str, Any]:
     )
     return {
         "ok": ok,
-        "version": VERSION_AGENT,
+        "version": version,
         "donnees_locales_detectees": donnees_presentes,
         "verification_officielle_active": banc["verification_officielle_active"],
         "actions_refusees": banc["actions_refusees"],
@@ -95,9 +98,15 @@ def executer_validation(racine: Path = RACINE) -> dict[str, Any]:
 def principal() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sortie", type=Path, default=None)
+    parser.add_argument("--candidat", action="store_true", help="Valide le candidat visuel")
     args = parser.parse_args()
 
-    bilan = executer_validation(RACINE)
+    if args.candidat:
+        from agent.candidat import VERSION_CANDIDAT, AgentCandidat
+
+        bilan = executer_validation(construire_agent=AgentCandidat, version=VERSION_CANDIDAT)
+    else:
+        bilan = executer_validation()
     if args.sortie is not None:
         args.sortie.parent.mkdir(parents=True, exist_ok=True)
         args.sortie.write_text(json.dumps(bilan, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
