@@ -1,0 +1,21 @@
+{
+  "phase": 9,
+  "champion": "ee17efc264aadb73717a93617308af862b54ef58",
+  "reference_officielle_precedente": "9e832571b7e91113172a14a3225632a453f03ece",
+  "mode": "RGB seul, simulation accélérée, agents CPU",
+  "budget_decisions": 100,
+  "variantes": ["champion", "phase8", "historique", "direct", "sans_memoire", "robuste"],
+  "developpement": {
+    "familles": ["direct", "permutation"],
+    "perturbations": ["base", "palette_jpeg"],
+    "graines": [2101, 2111, 2113, 2129]
+  },
+  "confirmation": {
+    "familles": ["inertie", "effet_differe", "camera_et_inertie", "discret"],
+    "perturbations": ["base", "texture_resolution", "occultation_hud"],
+    "graines": [2153, 2161, 2179, 2203, 2207]
+  },
+  "metriques": "Réussite et progression historiques, score moyen, échecs complets, décisions avant identification, substitutions et refus. Bootstrap apparié par mécanique et graine.",
+  "critere_pilote": "Confirmation gain >= 0.10 relatif sur phase 8, IC95 strictement positif et aucun échec complet supplémentaire. Seuils scientifiques de promotion C08 inchangés.",
+  "portee": "Essai diagnostic de navigation. Les contrôleurs voient uniquement le brief public, les pixels et le retour public de leur commande. Le pilote ne valide pas la diversité des jeux, la composition, le temps réel mural ou Gemma."
+}

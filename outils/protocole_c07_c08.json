@@ -1,12 +1,12 @@
 {
-  "version": 1,
+  "version": 2,
   "C07": {
     "etat_pre_envoi": [
       "Vérifier l'équipe Kaggle actuelle, son quota, son règlement et toutes ses soumissions.",
       "Conserver une seule soumission officielle en cours. L'absence d'un deuxième membre n'est pas un blocage.",
       "Archiver et analyser le résultat précédent. Après un échec sans score, obtenir une autorisation explicite.",
       "Acquérir le verrou partagé et relire le statut immédiatement avant l'envoi.",
-      "Soumettre la dernière phase qualifiée et autorisée par C08. Ne jamais rattraper les phases intermédiaires.",
+      "Soumettre le meilleur nouveau candidat techniquement qualifié et explicitement autorisé. Ne jamais rattraper les phases intermédiaires.",
       "Enregistrer l'identifiant officiel, le statut, le commit et les empreintes du notebook effectivement soumis."
     ]
   },
@@ -18,7 +18,14 @@
       "Qualification technique complète et résultats reproductibles."
     ],
     "echec": "Le champion reste actif. Isoler ou corriger le challenger. Si un blocage empêche de conclure, consigner NON VALIDÉ.",
-    "portee": "La non-régression concerne le corpus évalué."
+    "portee": "La non-régression est obligatoire pour la promotion et concerne le corpus évalué. Les résultats historiques restent inchangés.",
+    "etats_distincts": [
+      "qualification technique",
+      "soumission expérimentale",
+      "validation compétitive",
+      "promotion comme champion"
+    ],
+    "soumission_experimentale": "Une évaluation officielle d'étalonnage est permise sous C07 après qualification technique et autorisation, même si la validation compétitive locale est incomplète."
   },
   "future_prompts": "Inclure les règles C07 et C08, le champion exact, les modes d'évaluation, les limites de calcul et l'état Kaggle.",
   "C08_prospectif": {

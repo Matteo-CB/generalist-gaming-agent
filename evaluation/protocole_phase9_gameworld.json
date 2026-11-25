@@ -1,0 +1,15 @@
+{
+  "mode": "temps réel mural, GameWorld, CPU, navigateur non accéléré",
+  "acteurs": ["champion", "phase8", "phase9"],
+  "budget_decisions": 160,
+  "cadence_s": 0.2,
+  "repetitions": 2,
+  "cas": [
+    ["03_astray", "03_03", 42, "navigation"],
+    ["33_worlds-hardest-game", "33_05", 42, "navigation_et_evitation"],
+    ["09_cubefield", "09_01", 42, "evitement_protege"]
+  ],
+  "selection": "Cas fixés avant résultats de confirmation RGB. La Phase 9 est le meilleur bras RGB selon le score moyen et les échecs complets. Ce lot vérifie la couverture et les risques de transfert.",
+  "metriques": "Progression native bornée, échecs complets, refus, âge capture-action, interruptions et substitutions. Alternance de l'ordre des acteurs. Aucune information du juge envoyée à l'agent.",
+  "portee": "Diagnostic externe sur graines natives. Pas de promotion C08 à partir de cet essai."
+}

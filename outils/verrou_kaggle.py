@@ -30,8 +30,20 @@ class CandidatKaggle:
     score_comparable: float | None
 
 
-def choisir_candidat_kaggle(candidats):
-    """Choisit une seule version après la levée du verrou et les contrôles d'équipe."""
+def choisir_candidat_kaggle(candidats, *, revisions_autorisees=None):
+    """Choisit le meilleur candidat selon les preuves et l'autorisation disponibles.
+
+    Les révisions autorisées activent la procédure d'étalonnage C08. Le verrou
+    d'équipe reste vérifié séparément pour les deux modes.
+    """
+    if revisions_autorisees is not None:
+        eligibles = [c for c in candidats if c.qualifie and c.revision in revisions_autorisees]
+
+        def priorite(c):
+            mesure = c.score_comparable
+            return (mesure if mesure is not None and math.isfinite(mesure) else -math.inf, c.ordre)
+
+        return max(eligibles, key=priorite, default=None)
     if not candidats:
         return None
     recent = max(candidats, key=lambda c: c.ordre)
