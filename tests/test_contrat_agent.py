@@ -161,6 +161,9 @@ class TestContratAgent(unittest.TestCase):
         reactif = construire_notebook(candidat=True, vision_reactive=True)
         exec(reactif["cells"][1]["source"], namespace)
         self.assertIn("super().__init__(vision_reactive=True)", namespace["AGENT_CODE"])
+        navigation = construire_notebook(candidat=True, vision_reactive=True, navigation_visuelle=True)
+        exec(navigation["cells"][1]["source"], namespace)
+        self.assertIn("super().__init__(vision_reactive=True, navigation_visuelle=True)", namespace["AGENT_CODE"])
         with self.assertRaises(ValueError):
             construire_notebook(vision_reactive=True)
 
@@ -217,6 +220,30 @@ class TestContratAgent(unittest.TestCase):
         self.assertIsNone(cible_saillante(tampon.getvalue(), 480, 320))
         ambigu = Observation(image=tampon.getvalue(), elapsed_s=0.4, info=info, last_action={"ok": True})
         self.assertEqual(agents[1].step(ambigu, self.outils).meta["phase"], "tir_continu")
+
+    def test_navigation_visuelle_evite_un_passage_bloque(self) -> None:
+        def capture(y: int, compteur: str) -> bytes:
+            image = Image.new("RGB", (480, 320), "#182535")
+            dessin = ImageDraw.Draw(image)
+            dessin.rectangle((180, y, 211, y + 31), fill="#65d8ff")
+            dessin.text((20, 304), compteur, fill="white")
+            tampon = io.BytesIO()
+            image.save(tampon, format="JPEG")
+            return tampon.getvalue()
+
+        agent = AgentCandidat(navigation_visuelle=True)
+        info = {"controls": "Press Space to start. Tap an arrow key for one grid step.", "width": 480, "height": 320}
+        touches = []
+        for i, (y, compteur) in enumerate(((90, "0"), (90, "1"), (90, "2"), (130, "3"))):
+            obs = Observation(image=capture(y, compteur), elapsed_s=i * .2, info=info, last_action={"ok": True})
+            touches.append(agent.step(obs, self.outils).params["key"])
+        self.assertEqual(touches, ["Space", "ArrowRight", "ArrowDown", "ArrowDown"])
+        self.assertEqual(agent.navigation.position, (0, 1))
+
+        nouveau = Observation(image=capture(90, "0"), elapsed_s=0.0, info=info)
+        agent.step(nouveau, self.outils)
+        self.assertEqual(agent.navigation.position, (0, 0))
+        self.assertFalse(agent.navigation.obstacles)
 
     def test_candidat_ignore_un_plan_de_la_partie_precedente(self) -> None:
         agent = AgentCandidat(coach=lambda *_: [])

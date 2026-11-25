@@ -14,18 +14,21 @@ from PIL import Image, ImageChops, ImageStat
 
 from agent.agent import Agent as Baseline
 from agent.protocole import Action, Observation, ToolSpec, grille_vers_pixels
-from agent.vision_locale import cible_saillante
+from agent.vision_locale import NavigationVisuelle, cible_saillante
 
 VERSION_CANDIDAT = "candidat-visuel"
 DIRECTIONS_CANDIDAT = ("ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp")
 
 
 class AgentCandidat(Baseline):
-    def __init__(self, coach=None, *, vision_reactive: bool = False) -> None:
+    def __init__(
+        self, coach=None, *, vision_reactive: bool = False, navigation_visuelle: bool = False,
+    ) -> None:
         super().__init__()
         chemin = os.environ.get("GGA_MODELE")
         self.coach = coach
         self.vision_reactive = vision_reactive
+        self.navigation = NavigationVisuelle() if navigation_visuelle else None
         if self.coach is None and chemin:
             try:
                 self.coach = CoachVisuel(Path(chemin))
@@ -43,6 +46,8 @@ class AgentCandidat(Baseline):
         self.dernier_echantillon = self.debut_immobile = -1.0
         self.prochaine_relance = self.prochain_conseil = 0.0
         self.tentatives = 0
+        if self.navigation is not None:
+            self.navigation.reinitialiser()
 
     def reinitialiser_partie(self, obs: Observation) -> None:
         super().reinitialiser_partie(obs)
@@ -69,6 +74,8 @@ class AgentCandidat(Baseline):
             relance = self._essayer_relance(controles, outils_disponibles, titre, largeur, hauteur)
             if relance is not None:
                 self.prochaine_relance = t + 1.6
+                if self.navigation is not None:
+                    self.navigation.interrompre()
                 return relance
 
         programme_en_cours = obs.program_left_s > 0 and "skip" in outils_disponibles
@@ -88,10 +95,16 @@ class AgentCandidat(Baseline):
         if programme_en_cours:
             return Action("skip", {}, {"phase": "programme_en_cours"})
         if conseil is not None:
+            if self.navigation is not None:
+                self.navigation.reinitialiser()
             return conseil
         if "sequence" in outils_disponibles and "hold the left mouse button" in controles:
             return self._tirer(t, largeur, hauteur)
         if "press_key" in outils_disponibles and ("one grid step" in controles or "turn-based" in controles):
+            if self.navigation is not None and "arrow" in controles and "one grid step" in controles:
+                touche = self.navigation.choisir(obs.image, obs.last_action.get("ok") is True)
+                if touche is not None:
+                    return Action("press_key", {"key": touche, "hold_ms": 80}, {"phase": "navigation_visuelle"})
             phase = int(t // 2) + int(t // 12)
             touche = DIRECTIONS_CANDIDAT[phase % len(DIRECTIONS_CANDIDAT)]
             return Action("press_key", {"key": touche, "hold_ms": 80}, {"phase": "exploration"})
