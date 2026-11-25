@@ -29,7 +29,7 @@ GRAINES = (9137, 9151, 9157, 9161, 9173, 9181)
 class DecodeurGrilleRGB:
     """Prototypes visuels obtenus du moteur de rendu avant les épisodes."""
 
-    def __init__(self, *, avec_bords=True):
+    def __init__(self, *, avec_bords=True, augmenter=False):
         from xminigrid.core.constants import NUM_COLORS
         from xminigrid.rendering.rgb_render import render_tile
 
@@ -39,7 +39,14 @@ class DecodeurGrilleRGB:
             np.stack([render_tile((i, couleur)) for couleur in range(NUM_COLORS)])
             for i in range(len(TUILES))
         ]).reshape(-1, 32, 32, 3)
-        self.prototypes = self.decrire(exemples)
+        groupes = [exemples]
+        if augmenter:
+            for couleur, taille in (((.85, .92, 1.), 28), ((1., .85, .96), 28),
+                                    ((1.06, .96, .86), 28), ((.95, 1.06, 1.03), 35)):
+                groupes.append(np.stack([degrader(e, (np.asarray(couleur), taille, 83)) for e in exemples]))
+        self.labels *= len(groupes)
+        self.prototypes = self.decrire(np.concatenate(groupes))
+        self.normes = np.sum(self.prototypes**2, axis=1)
 
     def decrire(self, patches):
         return patches[:, self.indice::4, self.indice::4, :].reshape(len(patches), -1).astype(np.float32) / 255
@@ -48,7 +55,7 @@ class DecodeurGrilleRGB:
         t = image.shape[0] // 32
         patches = image.reshape(t, 32, t, 32, 3).transpose(0, 2, 1, 3, 4).reshape(-1, 32, 32, 3)
         signaux = self.decrire(patches)
-        couts = np.sum(signaux**2, axis=1, keepdims=True) + np.sum(self.prototypes**2, axis=1) - 2 * signaux @ self.prototypes.T
+        couts = self.normes - 2 * signaux @ self.prototypes.T
         indices = np.argmin(couts, axis=1).reshape(t, t)
         return Vue(tuple(tuple(self.labels[i] for i in ligne) for ligne in indices), but)
 
@@ -93,7 +100,7 @@ def episode(nom, but, graine, budget, variante, decodeur):
         observation = np.asarray(t.observation)
         debut = perf_counter()
         if rgb:
-            if variante == "dependances_rgb_degrade":
+            if variante.startswith("dependances_rgb_degrade"):
                 observation = degrader(observation, bruit)
             vue = decodeur.lire(observation, but)
         else:
@@ -112,13 +119,19 @@ def principal():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--graines", nargs="+", type=int, default=GRAINES)
     p.add_argument("--budget", type=int, default=320)
+    p.add_argument("--robustesse", action="store_true", help="Compare des prototypes augmentés et de base sous dégradation.")
     p.add_argument("--sortie", type=Path, required=True)
     a = p.parse_args()
     decodeur = DecodeurGrilleRGB()
-    interieur = DecodeurGrilleRGB(avec_bords=False)
+    if a.robustesse:
+        configurations = {"dependances_rgb_degrade": decodeur,
+                          "dependances_rgb_degrade_augmentee": DecodeurGrilleRGB(augmenter=True)}
+    else:
+        configurations = {"natif": decodeur, "memoire_rgb": decodeur,
+                          "dependances_rgb_sans_bords": DecodeurGrilleRGB(avec_bords=False),
+                          "dependances_rgb": decodeur, "dependances_rgb_degrade": decodeur}
     rep = {}
-    for variante in ("natif", "memoire_rgb", "dependances_rgb_sans_bords", "dependances_rgb", "dependances_rgb_degrade"):
-        percoit = interieur if variante == "dependances_rgb_sans_bords" else decodeur
+    for variante, percoit in configurations.items():
         episodes = [episode(n, b, g, a.budget, variante, percoit) for n, b in FAMILLES for g in a.graines]
         rep[variante] = {"moyenne": fmean(e["score"] for e in episodes),
                          "reussites": sum(e["reussite"] for e in episodes), "episodes": episodes}

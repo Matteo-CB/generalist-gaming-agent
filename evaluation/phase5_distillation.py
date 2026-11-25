@@ -23,7 +23,10 @@ def exemples(rng, nombre, bornes):
     return avantage, reponse
 
 
-def entrees(erreur, reponse):
+def entrees(erreur, reponse, repere=False):
+    if repere:
+        coordonnees = np.einsum("nji,nj->ni", reponse, erreur) / np.sum(reponse[:, :, 0] ** 2, axis=1)[:, None]
+        erreur = np.tanh(coordonnees * .32) * .6
     return np.concatenate((erreur * 5, reponse.reshape(len(erreur), 4) * 22), axis=1)
 
 
@@ -60,12 +63,12 @@ class ActeurCompact:
         return np.argmax(self.sorties(x)[1], axis=1)
 
 
-def trajectoires(rng, nombre, borne):
+def trajectoires(rng, nombre, borne, repere=False):
     erreur, reponse = exemples(rng, nombre, borne)
     s, a = [], []
     for _ in range(22):
         action = enseignant(erreur, reponse)
-        s.append(entrees(erreur, reponse))
+        s.append(entrees(erreur, reponse, repere))
         a.append(action)
         erreur -= np.einsum("nij,nj->ni", reponse, COMMANDES_COMPACTES[action])
     return np.concatenate(s), np.concatenate(a)
@@ -87,19 +90,21 @@ def tester(agir, rng):
 def principal():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sortie", type=Path, required=True)
+    parser.add_argument("--repere-commandes", action="store_true")
     a = parser.parse_args()
     rng = np.random.default_rng(9701)
-    x, y = trajectoires(rng, 600, (.022, .045))
+    x, y = trajectoires(rng, 600, (.022, .045), a.repere_commandes)
     compact = ActeurCompact(rng)
     for _ in range(650):
         indices = rng.integers(0, len(x), 128)
         compact.apprendre(x[indices], y[indices])
-    test_x, test_y = trajectoires(np.random.default_rng(9781), 240, (.045, .064))
+    test_x, test_y = trajectoires(np.random.default_rng(9781), 240, (.045, .064), a.repere_commandes)
     mesures = {
         "echantillons": len(x), "parametres": sum(a.size for a in vars(compact).values()),
         "accord_hors_distribution": float(np.mean(compact.agir(test_x) == test_y)),
         "continu": {"enseignant": tester(enseignant, np.random.default_rng(9783)),
-                    "compact": tester(lambda e, r: compact.agir(entrees(e, r)), np.random.default_rng(9783))},
+                    "compact": tester(lambda e, r: compact.agir(entrees(e, r, a.repere_commandes)), np.random.default_rng(9783))},
+        "repere_commandes": a.repere_commandes,
         "interface": "variables causales simulées, trajectoires sans pixels ni état privilégié de jeu externe",
     }
     a.sortie.write_text(json.dumps(mesures, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

@@ -1,0 +1,801 @@
+{
+  "author": "Matteo Biyikli & Ajwad Daiki",
+  "revision_candidate": "0f30d89a74b224d21559c98d75eb07fc0f4c1ef8",
+  "kaggle": {
+    "verrou_officiel": "LOCKED",
+    "visibilite_complete_de_equipe": false,
+    "soumissions_visibles": [
+      {
+        "ref": "58876273",
+        "fileName": "submission.parquet",
+        "date": "2026-11-25 08:13:38.250000",
+        "description": "GGA phase 3 integree - 07f3feb",
+        "status": "SubmissionStatus.PENDING",
+        "publicScore": "",
+        "privateScore": ""
+      },
+      {
+        "ref": "58860322",
+        "fileName": "submission.parquet",
+        "date": "2026-11-25 01:46:40.830000",
+        "description": "GGA candidat visuel v2 - etalonnage - 12de028",
+        "status": "SubmissionStatus.COMPLETE",
+        "publicScore": "0.077",
+        "privateScore": ""
+      }
+    ],
+    "phase4": {
+      "commit": "c23067371910a66a186a25dd7d98ef26ba024651",
+      "notebook": "matteobiyikli/gga-phase4-qualification",
+      "version": 2,
+      "sha_notebook": "666f0d2f8960e4eb7be5c3bf6d7f7c886c1f898a8122acb06f0f07a9b151a153",
+      "statut": "en_attente"
+    },
+    "phase5": {
+      "notebook": "matteobiyikli/gga-acgx-phase-5",
+      "version": 3,
+      "sha_notebook": "763376faf7402ceb7b6d5c0d96b132c0c2c09f5ee7747bab08a6e036069f1714",
+      "validation_technique": true,
+      "certification_competitive": false,
+      "internet": false,
+      "poids": "google/gemma-4/Other/gemma-4-31b-it-qat-w4a16-ct/2",
+      "demarrage_s": 58.677,
+      "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "occupation_initiale_gio": 72.18
+    }
+  },
+  "relais_phase5": {
+    "parties_reconnues": 32,
+    "tours": 768,
+    "actions_refusees": 0,
+    "latence_max_ms": 5.703400005586445
+  },
+  "causal_rgb": {
+    "hasard": {
+      "moyenne": 0.4197439905335754,
+      "succes": 3,
+      "refus": 0
+    },
+    "12de028": {
+      "moyenne": 0.06884033903350543,
+      "succes": 0,
+      "refus": 0
+    },
+    "phase3": {
+      "moyenne": 0.06884033903350543,
+      "succes": 0,
+      "refus": 0
+    },
+    "phase4": {
+      "moyenne": 0.06884033903350543,
+      "succes": 0,
+      "refus": 0
+    },
+    "commandes_seules": {
+      "moyenne": 0.06884033903350543,
+      "succes": 0,
+      "refus": 0
+    },
+    "sans_retard": {
+      "moyenne": 0.7702509633857443,
+      "succes": 31,
+      "refus": 0
+    },
+    "sans_inertie": {
+      "moyenne": 0.9978005684643253,
+      "succes": 44,
+      "refus": 0
+    },
+    "sans_camera": {
+      "moyenne": 0.9978005684643253,
+      "succes": 44,
+      "refus": 0
+    },
+    "sans_prediction": {
+      "moyenne": 0.9968355132907596,
+      "succes": 45,
+      "refus": 0
+    },
+    "acgx": {
+      "moyenne": 0.9978005684643253,
+      "succes": 44,
+      "refus": 0
+    }
+  },
+  "tours_decouverte_mediane": 15.0,
+  "reparations_espaces_modele": 22,
+  "p99_max_episode_causal_ms": 6.2397,
+  "bascule_en_cours_episode": {
+    "hasard": {
+      "moyenne": 0.3308170527914124,
+      "succes": 1,
+      "refus": 0
+    },
+    "phase4": {
+      "moyenne": 0.10608969082948347,
+      "succes": 0,
+      "refus": 0
+    },
+    "acgx": {
+      "moyenne": 0.8669959532970813,
+      "succes": 5,
+      "refus": 0
+    }
+  },
+  "xland": {
+    "natif": {
+      "moyenne": 0.7324583311875661,
+      "reussites": 25
+    },
+    "memoire_rgb": {
+      "moyenne": 0.4190937499205271,
+      "reussites": 15
+    },
+    "dependances_rgb_sans_bords": {
+      "moyenne": 0.4058645804723104,
+      "reussites": 13
+    },
+    "dependances_rgb": {
+      "moyenne": 0.7324583311875661,
+      "reussites": 25
+    },
+    "dependances_rgb_degrade": {
+      "moyenne": 0.2671875,
+      "reussites": 9
+    }
+  },
+  "xland_bruit": {
+    "dependances_rgb_degrade": {
+      "moyenne": 0.37496875127156576,
+      "reussites": 12
+    },
+    "dependances_rgb_degrade_augmentee": {
+      "moyenne": 0.5579062481721242,
+      "reussites": 18
+    }
+  },
+  "xland_par_famille": {
+    "natif": {
+      "MiniGrid-BlockedUnlockPickUp": 5,
+      "MiniGrid-FourRooms": 6,
+      "MiniGrid-LockedRoom": 6,
+      "MiniGrid-MemoryS16": 2,
+      "MiniGrid-UnlockPickUp": 6
+    },
+    "memoire_rgb": {
+      "MiniGrid-BlockedUnlockPickUp": 0,
+      "MiniGrid-FourRooms": 6,
+      "MiniGrid-LockedRoom": 6,
+      "MiniGrid-MemoryS16": 2,
+      "MiniGrid-UnlockPickUp": 1
+    },
+    "dependances_rgb_sans_bords": {
+      "MiniGrid-BlockedUnlockPickUp": 5,
+      "MiniGrid-FourRooms": 0,
+      "MiniGrid-LockedRoom": 0,
+      "MiniGrid-MemoryS16": 2,
+      "MiniGrid-UnlockPickUp": 6
+    },
+    "dependances_rgb": {
+      "MiniGrid-BlockedUnlockPickUp": 5,
+      "MiniGrid-FourRooms": 6,
+      "MiniGrid-LockedRoom": 6,
+      "MiniGrid-MemoryS16": 2,
+      "MiniGrid-UnlockPickUp": 6
+    },
+    "dependances_rgb_degrade": {
+      "MiniGrid-BlockedUnlockPickUp": 0,
+      "MiniGrid-FourRooms": 6,
+      "MiniGrid-LockedRoom": 1,
+      "MiniGrid-MemoryS16": 2,
+      "MiniGrid-UnlockPickUp": 0
+    }
+  },
+  "doodle_jump_avant_correction_attente": {
+    "12de028": {
+      "episodes": 1,
+      "score_moyen": 0.0,
+      "refus": 36,
+      "decisions": 72
+    },
+    "acgx": {
+      "episodes": 1,
+      "score_moyen": 28.0,
+      "refus": 0,
+      "decisions": 19
+    },
+    "candidat": {
+      "episodes": 1,
+      "score_moyen": 0.0,
+      "refus": 36,
+      "decisions": 72
+    },
+    "hasard": {
+      "episodes": 1,
+      "score_moyen": 29.0,
+      "refus": 0,
+      "decisions": 29
+    }
+  },
+  "doodle_jump": {
+    "12de028": {
+      "episodes": 1,
+      "score_moyen": 0.0,
+      "refus": 36,
+      "decisions": 72
+    },
+    "acgx": {
+      "episodes": 1,
+      "score_moyen": 0.0,
+      "refus": 0,
+      "decisions": 72
+    },
+    "candidat": {
+      "episodes": 1,
+      "score_moyen": 0.0,
+      "refus": 36,
+      "decisions": 72
+    },
+    "hasard": {
+      "episodes": 1,
+      "score_moyen": 29.0,
+      "refus": 0,
+      "decisions": 30
+    }
+  },
+  "gameworld_temps_reel": {
+    "12de028": {
+      "episodes": 2,
+      "score_moyen": 0.10416666666666669,
+      "refus": 80,
+      "decisions": 177
+    },
+    "acgx": {
+      "episodes": 2,
+      "score_moyen": 0.10416666666666669,
+      "refus": 0,
+      "decisions": 145
+    },
+    "candidat": {
+      "episodes": 2,
+      "score_moyen": 0.13333333333333336,
+      "refus": 51,
+      "decisions": 231
+    },
+    "hasard": {
+      "episodes": 2,
+      "score_moyen": 0.033333333333333326,
+      "refus": 0,
+      "decisions": 76
+    },
+    "phase3": {
+      "episodes": 2,
+      "score_moyen": 0.050000000000000044,
+      "refus": 40,
+      "decisions": 89
+    }
+  },
+  "gameworld_temps_reel_apres_correction_attente": {
+    "acgx": {
+      "episodes": 2,
+      "score_moyen": 0.08749999999999997,
+      "refus": 0,
+      "decisions": 141
+    },
+    "candidat": {
+      "episodes": 2,
+      "score_moyen": 0.09166666666666667,
+      "refus": 39,
+      "decisions": 137
+    }
+  },
+  "gamedojo_provenance": {
+    "modele": {
+      "url": "https://huggingface.co/THUSI-Lab/GameDojo-4B",
+      "revision": "c199d5b51b5acd4e58210acb6513556500b3f767",
+      "public": true,
+      "soumis_a_validation_acces": false,
+      "licence_checkpoint_declaree": null,
+      "safetensors_sha256_annonces": [
+        "db77d5a97c4ad82ebe89fb8899d46ca5f5a69babde6889c84aab3845c80e65d2",
+        "a7a422cc7ca5ff41fca3784a202a5b61c0ffbe540cc7cbb4fc8f5f7531799543",
+        "ccd883a9c456b5d12fa0b5ac8d3657542283ab474b0251bbffe9944a7a71b41f"
+      ]
+    },
+    "conversion": {
+      "url": "https://huggingface.co/mradermacher/GameDojo-4B-GGUF",
+      "revision": "50605a4623711c45d823dae092fcea43b09546ce",
+      "licence_checkpoint_declaree": null,
+      "q4_k_m": {
+        "octets": 2741242752,
+        "sha256_annonce": "3fb77c5fd3c7e50198081d2368d38b9d481976b1f443e56c28d7fd446b9f5303"
+      },
+      "mmproj_q8_0": {
+        "octets": 366894784,
+        "sha256_annonce": "73ee2c4697dae6ca8c2d55afb9ebbf2b6a9d0d3191e8835138691d8e2c20382b"
+      }
+    },
+    "jeu_de_donnees": {
+      "url": "https://huggingface.co/datasets/THUSI-Lab/GameDojo",
+      "revision": "c130de43b30f22a439e396a51c5a81893189de56",
+      "licence_declaree_dans_metadonnees": null
+    },
+    "code": {
+      "url": "https://github.com/THUSI-Lab/GameDojo/blob/main/LICENSE",
+      "licence": "GameDojo Non-Commercial Research License 1.0"
+    },
+    "mesure": "Visibilité, tailles et empreintes annoncées contrôlées via les API de dépôt. Poids non téléchargés. Autorisation d'utilisation du checkpoint affiné en compétition non établie."
+  },
+  "distillation": {
+    "echantillons": 13200,
+    "parametres": 581,
+    "accord_hors_distribution": 0.659280303030303,
+    "continu": {
+      "enseignant": {
+        "episodes": 240,
+        "reussites": 240,
+        "actions": 45,
+        "non_resolus": [
+          237,
+          235,
+          227,
+          217,
+          212,
+          197,
+          188,
+          174,
+          158,
+          136,
+          118,
+          101,
+          82,
+          72,
+          55,
+          35,
+          28,
+          21,
+          13,
+          7,
+          4,
+          1,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "ms_par_element_du_lot": {
+          "n": 45,
+          "p50": 0.0002,
+          "p95": 0.0003,
+          "p99": 0.0003
+        }
+      },
+      "compact": {
+        "episodes": 240,
+        "reussites": 2,
+        "actions": 45,
+        "non_resolus": [
+          240,
+          240,
+          239,
+          239,
+          239,
+          239,
+          239,
+          239,
+          239,
+          239,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238,
+          238
+        ],
+        "ms_par_element_du_lot": {
+          "n": 45,
+          "p50": 0.0007,
+          "p95": 0.001,
+          "p99": 0.0011
+        }
+      }
+    },
+    "interface": "variables causales simulées, trajectoires sans pixels ni état privilégié de jeu externe"
+  },
+  "distillation_repere_commandes": {
+    "echantillons": 13200,
+    "parametres": 581,
+    "accord_hors_distribution": 0.9058712121212121,
+    "continu": {
+      "enseignant": {
+        "episodes": 240,
+        "reussites": 240,
+        "actions": 45,
+        "non_resolus": [
+          237,
+          235,
+          227,
+          217,
+          212,
+          197,
+          188,
+          174,
+          158,
+          136,
+          118,
+          101,
+          82,
+          72,
+          55,
+          35,
+          28,
+          21,
+          13,
+          7,
+          4,
+          1,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "ms_par_element_du_lot": {
+          "n": 45,
+          "p50": 0.0002,
+          "p95": 0.0004,
+          "p99": 0.0004
+        }
+      },
+      "compact": {
+        "episodes": 240,
+        "reussites": 202,
+        "actions": 45,
+        "non_resolus": [
+          237,
+          236,
+          229,
+          220,
+          215,
+          202,
+          193,
+          184,
+          170,
+          153,
+          138,
+          123,
+          110,
+          102,
+          86,
+          71,
+          65,
+          58,
+          50,
+          44,
+          42,
+          39,
+          39,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38,
+          38
+        ],
+        "ms_par_element_du_lot": {
+          "n": 45,
+          "p50": 0.0007,
+          "p95": 0.0008,
+          "p99": 0.0009
+        }
+      }
+    },
+    "repere_commandes": true,
+    "interface": "variables causales simulées, trajectoires sans pixels ni état privilégié de jeu externe"
+  },
+  "gpu": {
+    "dequantifie_bf16": {
+      "pic_reserve_gio": 70.791015625,
+      "ttft_ms": {
+        "n": 10,
+        "p50": 150.3122,
+        "p95": 155.5927,
+        "p99": 155.5927
+      },
+      "latence_ms": {
+        "n": 10,
+        "p50": 458.7701,
+        "p95": 589.7351,
+        "p99": 589.7351
+      },
+      "correctes": 6,
+      "n": 10,
+      "controleurs_compilables": 4
+    },
+    "transformers_sans_dequantification_explicite": {
+      "pic_reserve_gio": 70.68359375,
+      "ttft_ms": {
+        "n": 10,
+        "p50": 150.6378,
+        "p95": 151.9937,
+        "p99": 151.9937
+      },
+      "latence_ms": {
+        "n": 10,
+        "p50": 459.7062,
+        "p95": 585.7091,
+        "p99": 585.7091
+      },
+      "correctes": 6,
+      "n": 10,
+      "controleurs_compilables": 4
+    }
+  },
+  "modeles_locaux": {
+    "Game2Player-4B.Q4_K_M.gguf": {
+      "pic_vram_mio": 5034,
+      "conditions": {
+        "complet": {
+          "exactes": 8,
+          "latence_ms": {
+            "p50": 426.57744999451097,
+            "p95": 503.1299200156354,
+            "p99": 527.4203840226983
+          },
+          "premier_ms": {
+            "p50": 227.03995001211297,
+            "p95": 278.52980498719256,
+            "p99": 298.7710809978307
+          }
+        },
+        "aperçu": {
+          "exactes": 8,
+          "latence_ms": {
+            "p50": 420.1333000091836,
+            "p95": 555.1526750088669,
+            "p99": 557.1579750138335
+          },
+          "premier_ms": {
+            "p50": 227.0719500083942,
+            "p95": 274.64348501234775,
+            "p99": 298.69005701912107
+          }
+        },
+        "aperçu_cache": {
+          "exactes": 8,
+          "latence_ms": {
+            "p50": 380.5845000024419,
+            "p95": 519.1887249893625,
+            "p99": 541.1775049884454
+          },
+          "premier_ms": {
+            "p50": 161.31044999929145,
+            "p95": 236.62901000061535,
+            "p99": 248.7826020101784
+          }
+        }
+      }
+    },
+    "GameScaling-0.8B-S1.Q5_K_M.gguf": {
+      "pic_vram_mio": 2600,
+      "conditions": {
+        "complet": {
+          "exactes": 3,
+          "latence_ms": {
+            "p50": 400.8081000065431,
+            "p95": 560.1860450100503,
+            "p99": 589.456649007916
+          },
+          "premier_ms": {
+            "p50": 156.6863500047475,
+            "p95": 246.23342498380214,
+            "p99": 309.83476499037357
+          }
+        },
+        "aperçu": {
+          "exactes": 3,
+          "latence_ms": {
+            "p50": 380.79550000838935,
+            "p95": 453.38639499968843,
+            "p99": 474.12583900033496
+          },
+          "premier_ms": {
+            "p50": 151.91264999157283,
+            "p95": 173.9900350003154,
+            "p99": 174.56744700466515
+          }
+        },
+        "aperçu_cache": {
+          "exactes": 3,
+          "latence_ms": {
+            "p50": 364.5459499966819,
+            "p95": 441.16181999706896,
+            "p99": 454.6265239888453
+          },
+          "premier_ms": {
+            "p50": 134.10579999617767,
+            "p95": 161.7374799985555,
+            "p99": 169.1296560052433
+          }
+        }
+      }
+    },
+    "Player-1-9B.Q3_K_M.gguf": {
+      "pic_vram_mio": 6754,
+      "conditions": {
+        "complet": {
+          "exactes": 9,
+          "latence_ms": {
+            "p50": 482.64394998841453,
+            "p95": 560.4757750144927,
+            "p99": 579.4149150088197
+          },
+          "premier_ms": {
+            "p50": 248.93069999234285,
+            "p95": 327.4284200088004,
+            "p99": 353.12688400590565
+          }
+        },
+        "aperçu": {
+          "exactes": 8,
+          "latence_ms": {
+            "p50": 444.4449500006158,
+            "p95": 485.99175000708783,
+            "p99": 488.8442700219457
+          },
+          "premier_ms": {
+            "p50": 216.64870000677183,
+            "p95": 236.6451050096657,
+            "p99": 237.0960610115435
+          }
+        },
+        "aperçu_cache": {
+          "exactes": 8,
+          "latence_ms": {
+            "p50": 374.265149992425,
+            "p95": 469.0962899956503,
+            "p99": 470.1646979994257
+          },
+          "premier_ms": {
+            "p50": 142.50439999159425,
+            "p95": 217.9614449836663,
+            "p99": 222.57884899125202
+          }
+        }
+      }
+    }
+  },
+  "agents_complets": {
+    "budget": 76,
+    "cadence_simulateur_s": 0.2,
+    "adaptateur": "premiere touche directionnelle",
+    "comparaison": {
+      "12de028": {
+        "reussites": 0,
+        "episodes": 2,
+        "decisions_coach": 23,
+        "capture_action_ms": {
+          "n": 152,
+          "p50": 0.442,
+          "p95": 0.9502,
+          "p99": 1.0968
+        }
+      },
+      "phase3": {
+        "reussites": 0,
+        "episodes": 2,
+        "decisions_coach": 28,
+        "capture_action_ms": {
+          "n": 152,
+          "p50": 0.4309,
+          "p95": 0.8366,
+          "p99": 0.9995
+        }
+      },
+      "phase4": {
+        "reussites": 0,
+        "episodes": 2,
+        "decisions_coach": 28,
+        "capture_action_ms": {
+          "n": 152,
+          "p50": 0.4413,
+          "p95": 0.7817,
+          "p99": 1.1062
+        }
+      },
+      "phase5": {
+        "reussites": 1,
+        "episodes": 2,
+        "decisions_coach": 0,
+        "capture_action_ms": {
+          "n": 115,
+          "p50": 4.2065,
+          "p95": 5.6603,
+          "p99": 7.351
+        }
+      }
+    }
+  }
+}
