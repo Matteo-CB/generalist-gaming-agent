@@ -14,6 +14,8 @@ from pathlib import Path
 from time import perf_counter
 
 from agent.candidat_phase4 import AgentPhase4
+from agent.candidat_phase5 import AgentPhase5
+from agent.candidat_phase3 import AgentPhase3
 from agent.protocole import Action, Observation
 from evaluation.leaderboard_local import charger_acteur_077
 from evaluation.navigateur import quantiles_ms
@@ -43,7 +45,7 @@ def jouer_hasard(graine, commandes):
     ) if (touche := rng.choice(commandes)) else Action("wait")
 
 
-async def mesurer(source, nom, graines, budget, taches, variantes, port):
+async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_reel=False):
     from catalog.games import load_game
     from catalog.tasks import load_task
     from env import build_task_evaluator
@@ -52,14 +54,17 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port):
     from env.game_state_tracker import build_game_state_tracker
 
     agent077, empreinte = charger_acteur_077()
+    cadence = .2 if temps_reel else CADENCE_S
     commandes, description, controles = JEUX[nom]
     politiques = {
         "hasard": lambda graine: jouer_hasard(graine, commandes),
         "12de028": lambda _: agent077().step,
+        "phase3": lambda _: AgentPhase3().step,
         "reflexe": lambda _: AgentPhase4(anticiper=False).step,
         "sans_apprentissage": lambda _: AgentPhase4(anticiper=True, apprendre=False, interrompre=True).step,
         "phase4": lambda _: AgentPhase4(anticiper=True, interrompre=True).step,
         "candidat": lambda _: AgentPhase4().step,
+        "acgx": lambda _: AgentPhase5().step,
     }
     jeu = load_game(nom)
     lanceur = GameLauncher(game_name=nom, port=port)
@@ -77,6 +82,7 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port):
                     tracker = build_game_state_tracker()
                     evaluer = build_task_evaluator(evaluator_config=tache.evaluator_config)
                     metriques, latences, phases, refus = {}, [], Counter(), 0
+                    capture_action, points_sautes = [], 0
                     issue = "plafond"
                     derniere = {}
                     async with BrowserGameManager(config) as navigateur:
@@ -89,9 +95,17 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port):
                         initial = await tracker.snapshot(navigateur.page)
                         if initial.state.get("seed") != graine:
                             raise RuntimeError("Graine de l'épisode non confirmée.")
+                        if temps_reel:
+                            await navigateur.resume_game()
+                        origine = perf_counter()
                         for tour in range(budget):
+                            if temps_reel and perf_counter() >= origine + (tour + 1) * cadence:
+                                points_sautes += 1
+                                continue
+                            capture_t0 = perf_counter()
                             capture = await navigateur.page.screenshot(type="jpeg", quality=85, timeout=6000)
-                            obs = Observation(image=capture, elapsed_s=tour * CADENCE_S, last_action=derniere, info={
+                            temps_obs = capture_t0 - origine if temps_reel else tour * cadence
+                            obs = Observation(image=capture, elapsed_s=temps_obs, last_action=derniere, info={
                                 "width": jeu.width, "height": jeu.height,
                                 "description": description, "controls": controles,
                             })
@@ -104,15 +118,19 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port):
                                 touche = None
                             derniere = {"ok": touche is not None or action.tool in {"wait", "skip"}, "tool": action.tool}
                             phases[action.meta.get("phase", action.tool)] += 1
-                            await navigateur.resume_game()
+                            if not temps_reel:
+                                await navigateur.resume_game()
                             if touche:
                                 await navigateur.page.keyboard.down(touche)
+                            capture_action.append((perf_counter() - capture_t0) * 1000)
                             try:
-                                await asyncio.sleep(CADENCE_S)
+                                attente = max(0., origine + (tour + 1) * cadence - perf_counter()) if temps_reel else cadence
+                                await asyncio.sleep(attente)
                             finally:
                                 if touche:
                                     await navigateur.page.keyboard.up(touche)
-                                await navigateur.pause_game()
+                                if not temps_reel:
+                                    await navigateur.pause_game()
                             etat = await tracker.snapshot(navigateur.page)
                             verdict = await evaluer(state=etat.state, step_index=tour + 1, metrics=metriques)
                             metriques = dict(verdict.metrics or {})
@@ -121,13 +139,14 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port):
                                 break
                     episode = {"tache": identifiant, "graine": graine, "politique": politique, "score": metriques.get("score"),
                                "progression": metriques.get("progress"), "decisions": len(latences), "issue": issue,
-                               "latence_ms": quantiles_ms(latences), "phases": dict(phases), "refus": refus}
+                               "latence_ms": quantiles_ms(latences), "phases": dict(phases), "refus": refus,
+                               "capture_vers_entree_ms": quantiles_ms(capture_action), "points_sautes": points_sautes}
                     episodes.append(episode)
                     print(identifiant, graine, politique, episode["score"], dict(phases), flush=True)
     finally:
         lanceur.stop()
     return {"jeu": nom, "source_gameworld": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip(),
-            "sha_code_reference": empreinte, "gel_pendant_decision": True, "cadence_s": CADENCE_S,
+            "sha_code_reference": empreinte, "gel_pendant_decision": not temps_reel, "cadence_s": cadence,
             "budget_decisions": budget, "episodes": episodes}
 
 
@@ -140,15 +159,16 @@ def principal():
     p.add_argument("--taches", nargs="+")
     p.add_argument("--budget", type=int, default=180)
     p.add_argument("--port", type=int, default=8273)
+    p.add_argument("--temps-reel", action="store_true", help="Laisse le jeu avancer pendant la capture et la décision.")
     p.add_argument("--variantes", nargs="+",
-                   choices=("hasard", "12de028", "reflexe", "sans_apprentissage", "phase4", "candidat"),
+                   choices=("hasard", "12de028", "phase3", "reflexe", "sans_apprentissage", "phase4", "candidat", "acgx"),
                    default=("hasard", "12de028", "reflexe", "sans_apprentissage", "phase4"))
     a = p.parse_args()
     source, sortie = a.gameworld.resolve(strict=True), a.sortie.resolve()
     os.chdir(source)
     sys.path.insert(0, str(source))
     taches = a.taches or [a.jeu.split("_", 1)[0] + "_01"]
-    rapport = asyncio.run(mesurer(source, a.jeu, a.graines, a.budget, taches, a.variantes, a.port))
+    rapport = asyncio.run(mesurer(source, a.jeu, a.graines, a.budget, taches, a.variantes, a.port, a.temps_reel))
     sortie.write_text(json.dumps(rapport, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
 
 
