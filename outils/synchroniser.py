@@ -19,7 +19,7 @@ RACINES = {
     "outils",
     "tests",
 }
-FICHIERS = {".gitignore", ".gitattributes", "requirements.txt"}
+FICHIERS = {".gitignore", ".gitattributes", "requirements.txt", "requirements-recherche.txt"}
 MOTS_INTERDITS = ("assets", "kit", "gga", "kaggle_evaluation")
 
 

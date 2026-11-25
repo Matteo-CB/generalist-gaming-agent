@@ -303,6 +303,7 @@ class TestContratAgent(unittest.TestCase):
         self.assertTrue(autorise(".gitignore"))
         self.assertTrue(autorise(".gitattributes"))
         self.assertTrue(autorise("requirements.txt"))
+        self.assertTrue(autorise("requirements-recherche.txt"))
         self.assertTrue(autorise("agent/agent.py"))
         self.assertFalse(autorise("README.md"))
         self.assertFalse(autorise("gga/protocol.py"))
