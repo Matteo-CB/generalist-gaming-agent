@@ -1,0 +1,37 @@
+{
+  "version": "C08 prospectif v1",
+  "statut": "ADOPTE POUR LES NOUVEAUX LOTS. Les résultats historiques ne sont pas recalculés.",
+  "motif": "Le SDK distribué déclare READERS vide. Le score des quatre jeux publics est calculé côté organisateur. Les valeurs du HUD ne sont pas une mesure officielle.",
+  "reference_officielle": "https://generalistgaming.org/benchmark/",
+  "corpus_minimal": {
+    "jeux_independants": 16,
+    "familles": 8,
+    "graines_independantes_par_jeu": 5,
+    "repetitions_murales_compagnon": 2,
+    "score_externe": "Métriques natives documentées, normalisation figée par jeu avec deux références indépendantes. Observations autorisées uniquement côté acteur. Pas de jeux de la compétition dans le corpus d'apprentissage.",
+    "taille": "Ajuster avant observation des challengers, avec paires A/A et analyse de puissance. Réserver des familles entières, renouveler le lot après confirmation."
+  },
+  "candidats": "Commit, options et empreintes figés avant sélection. Comparer les agents complets avec la même version hors ligne de Gemma, même GPU et quota. Exécution murale non accélérée et cadences appariées.",
+  "criteres_proposes": {
+    "gain_global_relatif_min": 0.1,
+    "ic95_gain_borne_inferieure_strictement_positive": true,
+    "delta_moyen_famille_protegee_min": 0,
+    "echecs_complets_en_plus_max": 0,
+    "marges_bruitees": "Figées par famille à partir d'A/A avant le lot. Elles ne permettent pas une baisse observée de la moyenne protégée.",
+    "refus_relais_max": 0,
+    "episodes_relais": 32,
+    "save_run_prive": true
+  },
+  "kaggle_public": "Scores visibles et disponibilité de capture archivés à titre de diagnostic. Les scores officiels et leurs validations restent exclusivement ceux de Kaggle.",
+  "separation": "Ce protocole n'accorde aucun crédit aux paires historiques absentes. Le seuil C08 historique, ses preuves et le verrou C07 restent distincts.",
+  "autorisation": {
+    "date": "2026-11-25",
+    "decision": "Valider le protocole prospectif",
+    "portee": "futures promotions avec benchmark externe complet; aucun envoi automatique"
+  },
+  "historique": {
+    "protocole": "evaluation/protocole_phase8.json",
+    "paires_connues": 35,
+    "paires_attendues": 43
+  }
+}

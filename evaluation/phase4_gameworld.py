@@ -40,7 +40,22 @@ JEUX = {
     ),
 }
 JEUX_CATALOGUE = ("07_chrome-dino", "08_core-ball", "09_cubefield", "13_flappy-bird",
-                  "15_google-snake", "16_hextris", "29_tetris", "33_worlds-hardest-game")
+                  "15_google-snake", "16_hextris", "19_minesweeper", "29_tetris", "33_worlds-hardest-game")
+
+
+def adapter_souris(action, largeur, hauteur):
+    """Translate pixel coordinates to the Playwright viewport once."""
+    if action.tool not in {"click", "move"}:
+        return None
+    x, y = (action.params.get(c) for c in ("x","y"))
+    if type(x) is not int or type(y) is not int or not (0 <= x < largeur and 0 <= y < hauteur):
+        return None
+    if action.tool == "move":
+        return "move", {"x":x,"y":y}
+    bouton = action.params.get("button","left")
+    if bouton not in {"left","middle","right"}:
+        return None
+    return "click", {"x":x,"y":y,"button":bouton}
 
 
 def jouer_hasard(graine, commandes):
@@ -51,7 +66,7 @@ def jouer_hasard(graine, commandes):
 
 
 async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_reel=False, durees=False,
-                  politiques_externes=None, lecture=None, *, horloge=False, discipline=False, bande=None):
+                  politiques_externes=None, lecture=None, *, horloge=False, discipline=False, bande=None, souris=False, cadence_s=None, objectif_public=False):
     from catalog.games import load_game
     from catalog.tasks import load_task
     from env import build_task_evaluator
@@ -60,12 +75,12 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
     from env.game_state_tracker import build_game_state_tracker
 
     agent077, empreinte = charger_acteur_077()
-    cadence = .2 if temps_reel else CADENCE_S
+    cadence = cadence_s if cadence_s is not None else (.2 if temps_reel else CADENCE_S)
     jeu = load_game(nom)
+    role = jeu.game_roles[0]
     if nom in JEUX:
         commandes, description, controles = JEUX[nom]
     else:
-        role = jeu.game_roles[0]
         commandes = (*sorted(role.controls.allowed_keys), None)
         description = jeu.game_rules
         controles = role.prompt.computer_use_controls_section
@@ -90,6 +105,9 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
         for identifiant in taches:
             tache = load_task(nom, identifiant)
             url = append_url_suffix(adresse, tache.game_url_suffix)
+            brief = description
+            if objectif_public and tache.task_prompt:
+                brief += "\nPublic task objective: " + tache.task_prompt
             for graine in graines:
                 for politique in variantes:
                     config = BrowserConfig(game_url=url, width=jeu.width, height=jeu.height,
@@ -98,6 +116,7 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
                     tracker = build_game_state_tracker()
                     evaluer = build_task_evaluator(evaluator_config=tache.evaluator_config)
                     metriques, latences, phases, refus = {}, [], Counter(), 0
+                    appliques = Counter()
                     capture_action, ages_conseils, points_sautes = [], [], 0
                     issue = "plafond"
                     derniere = {}
@@ -141,7 +160,7 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
                             temps_obs = capture_t0 - origine if temps_reel else tour * cadence
                             obs = Observation(image=capture, elapsed_s=temps_obs, last_action=derniere, info={
                                 "width": jeu.width, "height": jeu.height,
-                                "description": description, "controls": controles,
+                                "description": brief, "controls": controles,
                             })
                             debut = perf_counter()
                             action = bande(nom, tour, politique) if bande else choisir(obs, [])
@@ -156,6 +175,9 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
                             valide = action.tool in {"wait", "skip"} or (
                                 action.tool == "press_key" and touche is not None and touche in commandes
                             )
+                            pointeur = (adapter_souris(action, jeu.width, jeu.height)
+                                        if souris and role.controls.allow_clicks else None)
+                            valide = valide or pointeur is not None
                             if not valide:
                                 refus += 1
                                 touche = None
@@ -174,7 +196,14 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
                             phases[action.meta.get("phase", action.tool)] += 1
                             if not temps_reel:
                                 await navigateur.resume_game()
+                            if pointeur:
+                                outil, args = pointeur
+                                trace["souris_debut_ms"] = 1000*perf_counter()
+                                await getattr(navigateur.page.mouse,outil)(**args)
+                                trace.update(souris_acquit_ms=1000*perf_counter(), pointeur=args)
+                                appliques[outil] += 1
                             if touche:
+                                appliques["press_key"] += 1
                                 trace["down_debut_ms"] = 1000*perf_counter()
                                 await navigateur.page.keyboard.down(touche)
                                 trace["down_acquit_ms"] = 1000*perf_counter()
@@ -215,6 +244,8 @@ async def mesurer(source, nom, graines, budget, taches, variantes, port, temps_r
                                "latence_ms": quantiles_ms(latences), "phases": dict(phases), "refus": refus,
                                "capture_vers_entree_ms": quantiles_ms(capture_action), "points_sautes": points_sautes,
                                "age_conseils_ms": quantiles_ms(ages_conseils)}
+                    if souris:
+                        episode["entrees_appliquees"] = dict(appliques)
                     if horloge:
                         episode["horloge"] = (decrire_horloge(traces, temps_page, [synchronisation,synchronisation_fin])
                                               if temps_page else {"erreur":"contexte navigateur remplacé"})
@@ -240,6 +271,8 @@ def principal():
     p.add_argument("--port", type=int, default=8273)
     p.add_argument("--temps-reel", action="store_true", help="Laisse le jeu avancer pendant la capture et la décision.")
     p.add_argument("--respecter-durees", action="store_true", help="Applique la durée de touche demandée à chaque acteur.")
+    p.add_argument("--souris", action="store_true", help="Applique les commandes souris autorisées par le catalogue.")
+    p.add_argument("--objectif-public", action="store_true", help="Ajoute au brief l'objectif public de la tâche.")
     p.add_argument("--variantes", nargs="+",
                    choices=("hasard", "12de028", "phase3", "reflexe", "sans_apprentissage", "phase4", "candidat",
                             "acgx", "acgx2", "acgx3", "sans_appuis"),
@@ -250,7 +283,7 @@ def principal():
     sys.path.insert(0, str(source))
     taches = a.taches or [a.jeu.split("_", 1)[0] + "_01"]
     rapport = asyncio.run(mesurer(source, a.jeu, a.graines, a.budget, taches, a.variantes, a.port,
-                                 a.temps_reel, a.respecter_durees))
+                                 a.temps_reel, a.respecter_durees, souris=a.souris, objectif_public=a.objectif_public))
     sortie.write_text(json.dumps(rapport, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
 
 

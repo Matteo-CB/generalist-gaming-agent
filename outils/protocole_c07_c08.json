@@ -1,19 +1,31 @@
 {
   "version": 1,
   "C07": {
-    "etat_pre_envoi": ["Vérifier l'équipe Kaggle actuelle, son quota, son règlement et toutes ses soumissions.",
+    "etat_pre_envoi": [
+      "Vérifier l'équipe Kaggle actuelle, son quota, son règlement et toutes ses soumissions.",
       "Conserver une seule soumission officielle en cours. L'absence d'un deuxième membre n'est pas un blocage.",
       "Archiver et analyser le résultat précédent. Après un échec sans score, obtenir une autorisation explicite.",
       "Acquérir le verrou partagé et relire le statut immédiatement avant l'envoi.",
       "Soumettre la dernière phase qualifiée et autorisée par C08. Ne jamais rattraper les phases intermédiaires.",
-      "Enregistrer l'identifiant officiel, le statut, le commit et les empreintes du notebook effectivement soumis."]
+      "Enregistrer l'identifiant officiel, le statut, le commit et les empreintes du notebook effectivement soumis."
+    ]
   },
   "C08": {
     "avant_experience": "Figer les commits, les options, le corpus protégé, les splits, les métriques et les seuils.",
-    "promotion": ["Gain compétitif mesurable à budget égal.", "Aucune régression observée des familles protégées.",
-      "Qualification technique complète et résultats reproductibles."],
+    "promotion": [
+      "Gain compétitif mesurable à budget égal.",
+      "Aucune régression observée des familles protégées.",
+      "Qualification technique complète et résultats reproductibles."
+    ],
     "echec": "Le champion reste actif. Isoler ou corriger le challenger. Si un blocage empêche de conclure, consigner NON VALIDÉ.",
     "portee": "La non-régression concerne le corpus évalué."
   },
-  "future_prompts": "Inclure les règles C07 et C08, le champion exact, les modes d'évaluation, les limites de calcul et l'état Kaggle."
+  "future_prompts": "Inclure les règles C07 et C08, le champion exact, les modes d'évaluation, les limites de calcul et l'état Kaggle.",
+  "C08_prospectif": {
+    "statut": "adopte",
+    "accord": "2026-11-25",
+    "protocole": "evaluation/protocole_c08_prospectif_phase8.json",
+    "evaluateur": "evaluation/valider_c08_prospectif.py",
+    "portee": "Uniquement les nouveaux lots gelés avant observation des résultats. Aucun recalcul rétroactif."
+  }
 }

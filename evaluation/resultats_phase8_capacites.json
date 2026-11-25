@@ -1,0 +1,1134 @@
+{
+  "statut": "PHASE 8 OUVERTE / NON VALIDÉE",
+  "champion": "ee17efc264aadb73717a93617308af862b54ef58",
+  "candidat_precedent": "ed22dac46a152daed7b409e2542fa2ca24d0272e",
+  "c08": {
+    "historique_paires": 35,
+    "attendues": 43,
+    "scores_publics_manquants": 8,
+    "promotion": false
+  },
+  "c08_prospectif": {
+    "adopte": true,
+    "applique_aux_resultats_presents": false,
+    "raison": "Pas de nouveau lot réservé de 16 jeux indépendants et huit familles avec Gemma."
+  },
+  "c07": {
+    "derniere_reference": 58876273,
+    "score_public": 0.082,
+    "soumission": false
+  },
+  "developpement": {
+    "bancs": 3,
+    "erreurs": [],
+    "jeux": {
+      "19_minesweeper": {
+        "champion": {
+          "episodes": 1,
+          "graines": [
+            42
+          ],
+          "scores": [
+            1.0
+          ],
+          "progressions": [
+            0.017241379310344827
+          ],
+          "moyenne_progression": 0.017241379310344827,
+          "echecs_complets": 0,
+          "refus": 0,
+          "phases": {
+            "demarrage_clic": 1,
+            "clic": 99
+          },
+          "entrees": {
+            "click": 100
+          }
+        },
+        "minimal": {
+          "episodes": 1,
+          "graines": [
+            42
+          ],
+          "scores": [
+            1.0
+          ],
+          "progressions": [
+            0.017241379310344827
+          ],
+          "moyenne_progression": 0.017241379310344827,
+          "echecs_complets": 0,
+          "refus": 0,
+          "phases": {
+            "demarrage_clic": 1,
+            "clic": 99
+          },
+          "entrees": {
+            "click": 100
+          }
+        },
+        "expert": {
+          "episodes": 1,
+          "graines": [
+            42
+          ],
+          "scores": [
+            39.0
+          ],
+          "progressions": [
+            0.6724137931034483
+          ],
+          "moyenne_progression": 0.6724137931034483,
+          "echecs_complets": 0,
+          "refus": 0,
+          "phases": {
+            "cellule_exploree": 1,
+            "cellule_deduite": 1
+          },
+          "entrees": {
+            "click": 2
+          }
+        }
+      },
+      "13_flappy-bird": {
+        "minimal": {
+          "episodes": 1,
+          "graines": [
+            42
+          ],
+          "scores": [
+            0.0
+          ],
+          "progressions": [
+            0.0
+          ],
+          "moyenne_progression": 0.0,
+          "echecs_complets": 1,
+          "refus": 0,
+          "phases": {
+            "attente": 100
+          },
+          "entrees": {}
+        },
+        "expert": {
+          "episodes": 1,
+          "graines": [
+            42
+          ],
+          "scores": [
+            1.0
+          ],
+          "progressions": [
+            1.0
+          ],
+          "moyenne_progression": 1.0,
+          "echecs_complets": 0,
+          "refus": 0,
+          "phases": {
+            "impulsion_visuelle": 6,
+            "impulsion_attente": 38
+          },
+          "entrees": {
+            "press_key": 6
+          }
+        },
+        "champion": {
+          "episodes": 1,
+          "graines": [
+            42
+          ],
+          "scores": [
+            0.0
+          ],
+          "progressions": [
+            0.0
+          ],
+          "moyenne_progression": 0.0,
+          "echecs_complets": 1,
+          "refus": 0,
+          "phases": {
+            "attente": 100
+          },
+          "entrees": {}
+        }
+      },
+      "15_google-snake": {
+        "expert": {
+          "episodes": 1,
+          "graines": [
+            42
+          ],
+          "scores": [
+            1.0
+          ],
+          "progressions": [
+            0.16666666666666666
+          ],
+          "moyenne_progression": 0.16666666666666666,
+          "echecs_complets": 0,
+          "refus": 0,
+          "phases": {
+            "collecte_visuelle": 79,
+            "navigation": 6
+          },
+          "entrees": {
+            "press_key": 85
+          }
+        },
+        "champion": {
+          "episodes": 1,
+          "graines": [
+            42
+          ],
+          "scores": [
+            0.0
+          ],
+          "progressions": [
+            0.0
+          ],
+          "moyenne_progression": 0.0,
+          "echecs_complets": 1,
+          "refus": 0,
+          "phases": {
+            "navigation": 100
+          },
+          "entrees": {
+            "press_key": 100
+          }
+        },
+        "minimal": {
+          "episodes": 1,
+          "graines": [
+            42
+          ],
+          "scores": [
+            0.0
+          ],
+          "progressions": [
+            0.0
+          ],
+          "moyenne_progression": 0.0,
+          "echecs_complets": 1,
+          "refus": 0,
+          "phases": {
+            "navigation": 100
+          },
+          "entrees": {
+            "press_key": 100
+          }
+        }
+      }
+    }
+  },
+  "confirmation": {
+    "bancs": 12,
+    "erreurs": [],
+    "jeux": {
+      "19_minesweeper": {
+        "champion": {
+          "episodes": 4,
+          "graines": [
+            42
+          ],
+          "scores": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "progressions": [
+            0.015873015873015872,
+            0.015873015873015872,
+            0.014705882352941176,
+            0.014705882352941176
+          ],
+          "moyenne_progression": 0.015289449112978524,
+          "echecs_complets": 0,
+          "refus": 0,
+          "phases": {
+            "demarrage_clic": 4,
+            "clic": 576
+          },
+          "entrees": {
+            "click": 580
+          }
+        },
+        "minimal": {
+          "episodes": 4,
+          "graines": [
+            42
+          ],
+          "scores": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "progressions": [
+            0.015873015873015872,
+            0.015873015873015872,
+            0.014705882352941176,
+            0.014705882352941176
+          ],
+          "moyenne_progression": 0.015289449112978524,
+          "echecs_complets": 0,
+          "refus": 0,
+          "phases": {
+            "demarrage_clic": 4,
+            "clic": 576
+          },
+          "entrees": {
+            "click": 580
+          }
+        },
+        "expert": {
+          "episodes": 4,
+          "graines": [
+            42
+          ],
+          "scores": [
+            39.0,
+            39.0,
+            39.0,
+            39.0
+          ],
+          "progressions": [
+            0.6190476190476191,
+            0.6190476190476191,
+            0.5735294117647058,
+            0.5735294117647058
+          ],
+          "moyenne_progression": 0.5962885154061625,
+          "echecs_complets": 0,
+          "refus": 0,
+          "phases": {
+            "cellule_exploree": 4,
+            "cellule_deduite": 4
+          },
+          "entrees": {
+            "click": 8
+          }
+        }
+      },
+      "13_flappy-bird": {
+        "expert": {
+          "episodes": 4,
+          "graines": [
+            42
+          ],
+          "scores": [
+            2.0,
+            2.0,
+            1.0,
+            2.0
+          ],
+          "progressions": [
+            0.6666666666666666,
+            0.6666666666666666,
+            0.16666666666666666,
+            0.3333333333333333
+          ],
+          "moyenne_progression": 0.4583333333333333,
+          "echecs_complets": 0,
+          "refus": 0,
+          "phases": {
+            "impulsion_visuelle": 34,
+            "impulsion_attente": 232
+          },
+          "entrees": {
+            "press_key": 34
+          }
+        },
+        "champion": {
+          "episodes": 4,
+          "graines": [
+            42
+          ],
+          "scores": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "progressions": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "moyenne_progression": 0.0,
+          "echecs_complets": 4,
+          "refus": 0,
+          "phases": {
+            "attente": 580
+          },
+          "entrees": {}
+        },
+        "minimal": {
+          "episodes": 4,
+          "graines": [
+            42
+          ],
+          "scores": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "progressions": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "moyenne_progression": 0.0,
+          "echecs_complets": 4,
+          "refus": 0,
+          "phases": {
+            "attente": 580
+          },
+          "entrees": {}
+        }
+      },
+      "15_google-snake": {
+        "minimal": {
+          "episodes": 4,
+          "graines": [
+            42
+          ],
+          "scores": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "progressions": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "moyenne_progression": 0.0,
+          "echecs_complets": 4,
+          "refus": 0,
+          "phases": {
+            "navigation": 580
+          },
+          "entrees": {
+            "press_key": 580
+          }
+        },
+        "expert": {
+          "episodes": 4,
+          "graines": [
+            42
+          ],
+          "scores": [
+            1.0,
+            1.0,
+            2.0,
+            1.0
+          ],
+          "progressions": [
+            0.5,
+            0.5,
+            0.6666666666666666,
+            0.3333333333333333
+          ],
+          "moyenne_progression": 0.5,
+          "echecs_complets": 0,
+          "refus": 0,
+          "phases": {
+            "collecte_visuelle": 349,
+            "navigation": 42
+          },
+          "entrees": {
+            "press_key": 391
+          }
+        },
+        "champion": {
+          "episodes": 4,
+          "graines": [
+            42
+          ],
+          "scores": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "progressions": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "moyenne_progression": 0.0,
+          "echecs_complets": 4,
+          "refus": 0,
+          "phases": {
+            "navigation": 580
+          },
+          "entrees": {
+            "press_key": 580
+          }
+        }
+      }
+    }
+  },
+  "transfert": {
+    "bancs": 6,
+    "erreurs": [
+      {
+        "jeu": "13_flappy-bird",
+        "tache": "13_04",
+        "graine": 20123,
+        "erreur": "Graine de l'épisode non confirmée."
+      },
+      {
+        "jeu": "13_flappy-bird",
+        "tache": "13_04",
+        "graine": 20129,
+        "erreur": "Graine de l'épisode non confirmée."
+      },
+      {
+        "jeu": "15_google-snake",
+        "tache": "15_04",
+        "graine": 20123,
+        "erreur": "Graine de l'épisode non confirmée."
+      },
+      {
+        "jeu": "15_google-snake",
+        "tache": "15_04",
+        "graine": 20129,
+        "erreur": "Graine de l'épisode non confirmée."
+      }
+    ],
+    "jeux": {
+      "19_minesweeper": {
+        "champion": {
+          "episodes": 2,
+          "graines": [
+            20123,
+            20129
+          ],
+          "scores": [
+            0.0,
+            0.0
+          ],
+          "progressions": [
+            0.0,
+            0.0
+          ],
+          "moyenne_progression": 0.0,
+          "echecs_complets": 2,
+          "refus": 0,
+          "phases": {
+            "demarrage_clic": 2,
+            "clic": 258
+          },
+          "entrees": {
+            "click": 260
+          }
+        },
+        "minimal": {
+          "episodes": 2,
+          "graines": [
+            20123,
+            20129
+          ],
+          "scores": [
+            0.0,
+            0.0
+          ],
+          "progressions": [
+            0.0,
+            0.0
+          ],
+          "moyenne_progression": 0.0,
+          "echecs_complets": 2,
+          "refus": 0,
+          "phases": {
+            "demarrage_clic": 2,
+            "clic": 258
+          },
+          "entrees": {
+            "click": 260
+          }
+        },
+        "expert": {
+          "episodes": 2,
+          "graines": [
+            20123,
+            20129
+          ],
+          "scores": [
+            0.0,
+            0.0
+          ],
+          "progressions": [
+            0.0,
+            0.0
+          ],
+          "moyenne_progression": 0.0,
+          "echecs_complets": 2,
+          "refus": 0,
+          "phases": {
+            "cellule_exploree": 6,
+            "cellule_deduite": 34,
+            "grille_sans_proposition": 94
+          },
+          "entrees": {
+            "click": 40
+          }
+        }
+      }
+    }
+  },
+  "graine-native": {
+    "bancs": 2,
+    "erreurs": [],
+    "jeux": {
+      "13_flappy-bird": {
+        "champion": {
+          "episodes": 1,
+          "graines": [
+            42
+          ],
+          "scores": [
+            0.0
+          ],
+          "progressions": [
+            0.0
+          ],
+          "moyenne_progression": 0.0,
+          "echecs_complets": 1,
+          "refus": 0,
+          "phases": {
+            "attente": 130
+          },
+          "entrees": {}
+        },
+        "minimal": {
+          "episodes": 1,
+          "graines": [
+            42
+          ],
+          "scores": [
+            0.0
+          ],
+          "progressions": [
+            0.0
+          ],
+          "moyenne_progression": 0.0,
+          "echecs_complets": 1,
+          "refus": 0,
+          "phases": {
+            "attente": 130
+          },
+          "entrees": {}
+        },
+        "expert": {
+          "episodes": 1,
+          "graines": [
+            42
+          ],
+          "scores": [
+            1.0
+          ],
+          "progressions": [
+            0.06666666666666667
+          ],
+          "moyenne_progression": 0.06666666666666667,
+          "echecs_complets": 0,
+          "refus": 0,
+          "phases": {
+            "impulsion_visuelle": 7,
+            "impulsion_attente": 47
+          },
+          "entrees": {
+            "press_key": 7
+          }
+        },
+        "expert_residu": {
+          "episodes": 1,
+          "graines": [
+            42
+          ],
+          "scores": [
+            1.0
+          ],
+          "progressions": [
+            0.06666666666666667
+          ],
+          "moyenne_progression": 0.06666666666666667,
+          "echecs_complets": 0,
+          "refus": 0,
+          "phases": {
+            "impulsion_visuelle": 2,
+            "impulsion_attente": 10,
+            "attente_residuelle": 36,
+            "impulsion_residuelle": 5
+          },
+          "entrees": {
+            "press_key": 7
+          }
+        }
+      },
+      "15_google-snake": {
+        "minimal": {
+          "episodes": 1,
+          "graines": [
+            42
+          ],
+          "scores": [
+            0.0
+          ],
+          "progressions": [
+            0.0
+          ],
+          "moyenne_progression": 0.0,
+          "echecs_complets": 1,
+          "refus": 0,
+          "phases": {
+            "navigation": 130
+          },
+          "entrees": {
+            "press_key": 130
+          }
+        },
+        "expert": {
+          "episodes": 1,
+          "graines": [
+            42
+          ],
+          "scores": [
+            1.0
+          ],
+          "progressions": [
+            0.06666666666666667
+          ],
+          "moyenne_progression": 0.06666666666666667,
+          "echecs_complets": 0,
+          "refus": 0,
+          "phases": {
+            "collecte_visuelle": 36
+          },
+          "entrees": {
+            "press_key": 36
+          }
+        },
+        "champion": {
+          "episodes": 1,
+          "graines": [
+            42
+          ],
+          "scores": [
+            0.0
+          ],
+          "progressions": [
+            0.0
+          ],
+          "moyenne_progression": 0.0,
+          "echecs_complets": 1,
+          "refus": 0,
+          "phases": {
+            "navigation": 130
+          },
+          "entrees": {
+            "press_key": 130
+          }
+        }
+      }
+    }
+  },
+  "marquage": {
+    "bancs": 4,
+    "erreurs": [],
+    "jeux": {
+      "19_minesweeper": {
+        "champion": {
+          "episodes": 4,
+          "graines": [
+            20143,
+            20149
+          ],
+          "scores": [
+            1.0,
+            1.0,
+            0.0,
+            0.0
+          ],
+          "progressions": [
+            0.015873015873015872,
+            0.014705882352941176,
+            0.0,
+            0.0
+          ],
+          "moyenne_progression": 0.007644724556489262,
+          "echecs_complets": 2,
+          "refus": 0,
+          "phases": {
+            "demarrage_clic": 4,
+            "clic": 296
+          },
+          "entrees": {
+            "click": 300
+          }
+        },
+        "minimal": {
+          "episodes": 4,
+          "graines": [
+            20143,
+            20149
+          ],
+          "scores": [
+            1.0,
+            1.0,
+            0.0,
+            0.0
+          ],
+          "progressions": [
+            0.015873015873015872,
+            0.014705882352941176,
+            0.0,
+            0.0
+          ],
+          "moyenne_progression": 0.007644724556489262,
+          "echecs_complets": 2,
+          "refus": 0,
+          "phases": {
+            "demarrage_clic": 4,
+            "clic": 296
+          },
+          "entrees": {
+            "click": 300
+          }
+        },
+        "expert": {
+          "episodes": 4,
+          "graines": [
+            20143,
+            20149
+          ],
+          "scores": [
+            40.0,
+            68.0,
+            0.0,
+            0.0
+          ],
+          "progressions": [
+            0.6349206349206349,
+            1.0,
+            0.0,
+            0.0
+          ],
+          "moyenne_progression": 0.4087301587301587,
+          "echecs_complets": 2,
+          "refus": 0,
+          "phases": {
+            "cellule_exploree": 9,
+            "cellule_deduite": 29,
+            "grille_sans_proposition": 61
+          },
+          "entrees": {
+            "click": 38
+          }
+        },
+        "expert_marque": {
+          "episodes": 4,
+          "graines": [
+            20143,
+            20149
+          ],
+          "scores": [
+            40.0,
+            68.0,
+            2.0,
+            6.0
+          ],
+          "progressions": [
+            0.6349206349206349,
+            1.0,
+            0.3333333333333333,
+            1.0
+          ],
+          "moyenne_progression": 0.7420634920634921,
+          "echecs_complets": 0,
+          "refus": 0,
+          "phases": {
+            "cellule_exploree": 8,
+            "cellule_deduite": 18,
+            "blocage_deduit": 8
+          },
+          "entrees": {
+            "click": 34
+          }
+        }
+      }
+    }
+  },
+  "bruit": {
+    "05_breakout": {
+      "paires": 4,
+      "graines": 2,
+      "ecarts_aa": [
+        0.033333333333333326,
+        0.008333333333333415,
+        0.09166666666666667,
+        0.008333333333333304
+      ],
+      "ecart_max": 0.09166666666666667,
+      "relectures": 449,
+      "divergences": 0
+    },
+    "10_doodle-jump": {
+      "paires": 2,
+      "graines": 1,
+      "ecarts_aa": [
+        0.0345,
+        0.005700000000000004
+      ],
+      "ecart_max": 0.0345,
+      "relectures": 293,
+      "divergences": 0
+    }
+  },
+  "residu-confiance": {
+    "couverture": 0.6130050505050505,
+    "niveaux_confirmation": 192,
+    "scores": {
+      "reference": 0.7998010623681816,
+      "residu": 0.8124876223807517,
+      "prudent": 0.7963095110274612
+    },
+    "pire_profil": {
+      "reference": 0.7795783878282447,
+      "residu": 0.8019698862472422,
+      "prudent": 0.7885184597213025
+    },
+    "cellules_actives": 3
+  },
+  "moteur": {
+    "developpement_sha256": "d77f3041fcb1a0ec3efb403cefa6f4c98183d6a66ee3d06bd41fe32cbc986f5e",
+    "confirmation_sha256": "3070c552986ef72d381694b5d6b0c84ab9be8c6f021cd5b0f914ad0ad944a8ed",
+    "hypotheses": [
+      {
+        "incident": "clics_repetes_meme_point",
+        "intervention": "grille_revelation",
+        "mecanique": "reveler",
+        "delta_developpement": 0.6551724137931034,
+        "delta_confirmation": 0.3928338001867414,
+        "paires": 10,
+        "taches": [
+          "19_02",
+          "19_03",
+          "19_04",
+          "19_05"
+        ],
+        "graines": 5,
+        "graines_avec_gain": 3,
+        "taches_degradees": [],
+        "nouveaux_echecs": 0,
+        "decision": "retenir_recherche",
+        "promotion_c08": false
+      },
+      {
+        "incident": "attente_sans_demarrage",
+        "intervention": "retroaction_impulsionnelle",
+        "mecanique": "impulsion",
+        "delta_developpement": 1.0,
+        "delta_confirmation": 0.38,
+        "paires": 5,
+        "taches": [
+          "13_02",
+          "13_03",
+          "13_05"
+        ],
+        "graines": 1,
+        "graines_avec_gain": 1,
+        "taches_degradees": [],
+        "nouveaux_echecs": 0,
+        "decision": "conserver_en_experimentation",
+        "promotion_c08": false
+      },
+      {
+        "incident": "cycle_sans_collecte",
+        "intervention": "navigation_graphe_visuel",
+        "mecanique": "collecte",
+        "delta_developpement": 0.16666666666666666,
+        "delta_confirmation": 0.4133333333333333,
+        "paires": 5,
+        "taches": [
+          "15_01",
+          "15_02",
+          "15_05"
+        ],
+        "graines": 1,
+        "graines_avec_gain": 1,
+        "taches_degradees": [],
+        "nouveaux_echecs": 0,
+        "decision": "conserver_en_experimentation",
+        "promotion_c08": false
+      }
+    ],
+    "promotion_c08": false,
+    "entree_immuable": "9e6f8ebbd7a242e1fa64c1a1b9196076e3103640f3e6d13b37037fa5b33793c5.json"
+  },
+  "gpu": {
+    "device": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "mesure": "boucle murale, simulateur original",
+    "pic_vram_gio": 71.861328125,
+    "episodes": 24,
+    "appels_gemma": 97,
+    "conseils_valides": 37,
+    "jeux": {
+      "passages": {
+        "champion": {
+          "scores": [
+            0,
+            0
+          ],
+          "appels_gemma": 7,
+          "plans": 7,
+          "latence_mediane_ms": 0.5623699999546261,
+          "retards": 0
+        },
+        "minimal": {
+          "scores": [
+            0,
+            0
+          ],
+          "appels_gemma": 6,
+          "plans": 6,
+          "latence_mediane_ms": 0.6592450000084682,
+          "retards": 0
+        },
+        "expert": {
+          "scores": [
+            1,
+            1
+          ],
+          "appels_gemma": 0,
+          "plans": 0,
+          "latence_mediane_ms": 3.384884999974247,
+          "retards": 0
+        }
+      },
+      "revelation": {
+        "minimal": {
+          "scores": [
+            1,
+            1
+          ],
+          "appels_gemma": 12,
+          "plans": 12,
+          "latence_mediane_ms": 0.9314900000276793,
+          "retards": 0
+        },
+        "expert": {
+          "scores": [
+            17,
+            24
+          ],
+          "appels_gemma": 0,
+          "plans": 0,
+          "latence_mediane_ms": 4.934950999995635,
+          "retards": 0
+        },
+        "champion": {
+          "scores": [
+            1,
+            1
+          ],
+          "appels_gemma": 12,
+          "plans": 12,
+          "latence_mediane_ms": 0.9166649999770016,
+          "retards": 0
+        }
+      },
+      "collecte": {
+        "expert": {
+          "scores": [
+            5,
+            8
+          ],
+          "appels_gemma": 0,
+          "plans": 0,
+          "latence_mediane_ms": 5.889369499925579,
+          "retards": 0
+        },
+        "champion": {
+          "scores": [
+            0,
+            0
+          ],
+          "appels_gemma": 12,
+          "plans": 0,
+          "latence_mediane_ms": 6.497899500004678,
+          "retards": 0
+        },
+        "minimal": {
+          "scores": [
+            0,
+            0
+          ],
+          "appels_gemma": 12,
+          "plans": 0,
+          "latence_mediane_ms": 6.617454499973974,
+          "retards": 0
+        }
+      },
+      "suivi": {
+        "champion": {
+          "scores": [
+            6,
+            6
+          ],
+          "appels_gemma": 12,
+          "plans": 0,
+          "latence_mediane_ms": 4.510729499941135,
+          "retards": 0
+        },
+        "minimal": {
+          "scores": [
+            6,
+            6
+          ],
+          "appels_gemma": 12,
+          "plans": 0,
+          "latence_mediane_ms": 4.5249904999309365,
+          "retards": 0
+        },
+        "expert": {
+          "scores": [
+            6,
+            6
+          ],
+          "appels_gemma": 12,
+          "plans": 0,
+          "latence_mediane_ms": 4.590924500064375,
+          "retards": 0
+        }
+      }
+    }
+  },
+  "relais": {
+    "parties_reconnues": 32,
+    "actions_refusees": 0,
+    "ok": true,
+    "latence_max_ms": 8.31920001655817
+  },
+  "preuves_sha256": {
+    "phase8e-developpement.json": "d77f3041fcb1a0ec3efb403cefa6f4c98183d6a66ee3d06bd41fe32cbc986f5e",
+    "phase8e-confirmation.json": "b6fc4ae5c3c51da7934a32cffe94824878e905d665a0274c1e005e82e0a42838",
+    "phase8e-transfert.json": "39a68a6b7c37b379e2f1071708bc414d2979eefc2d4416c8e08ac47e3ffd313c",
+    "phase8e-graine-native.json": "b21b9c95cf9bafe1aebe8ef7a708738301ea69c382b8a7d2bb6779ca36c3ff38",
+    "phase8e-marquage.json": "8bebb8538c2dbf7b96fe908eb85045262c79bf3b8560072c09c7f52a32a3b05b",
+    "phase8e-bruit.json": "429871f04e676ed96189fc111294ce7d26557374551faf637f7e821b52a8a9d3",
+    "phase8e-residu-confiance.json": "46dc94d9eee1799f085f2d25ca7ab361893fb8720148eb3a99fa9de721bbb678",
+    "phase8e-moteur.json": "d1c0c07d514bee6bad0cc2991bdd819ec2c61355b9a55c35c983b0694e089795",
+    "phase8e-gpu.json": "80222e5a972a8fdd1f86457e625cccb12a33b3e820d3bd4daec8f27a9f831dc0",
+    "phase8e-relais.json": "f7fe433b48355544fbae01832d152f184d3f10f88ffb01796fdadaf2a4694fe8"
+  }
+}

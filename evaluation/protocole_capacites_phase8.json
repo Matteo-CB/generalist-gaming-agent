@@ -1,0 +1,12 @@
+{
+  "base": "df2d6fb69220a81fc8871b7c4b63577c2874ff5f",
+  "champion": "ee17efc264aadb73717a93617308af862b54ef58",
+  "minimal": "ed22dac46a152daed7b409e2542fa2ca24d0272e",
+  "developpement": [["19_minesweeper","19_01",42,"reveler"],["13_flappy-bird","13_01",42,"impulsion"],["15_google-snake","15_03",42,"collecte"]],
+  "confirmation": [["19_minesweeper","19_02",42,"reveler"],["19_minesweeper","19_03",42,"reveler"],["13_flappy-bird","13_02",42,"impulsion"],["13_flappy-bird","13_03",42,"impulsion"],["15_google-snake","15_01",42,"collecte"],["15_google-snake","15_02",42,"collecte"]],
+  "references": ["champion","minimal","expert"],
+  "repetitions": {"developpement": 1, "confirmation": 2},
+  "budget": {"developpement": 100, "confirmation": 145},
+  "cadence_s": 0.1,
+  "regles": "Banc indépendant, pilote exploratoire. Souris activée pour tous; mêmes observations et budgets. Graine 42 native, les répétitions ne constituent pas des graines indépendantes. Échec et progression natifs, rapport séparé de C08. Les contrôleurs n'utilisent jamais l'état du juge."
+}

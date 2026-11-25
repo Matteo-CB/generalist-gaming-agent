@@ -1,0 +1,14 @@
+{
+  "train": [19709,192],
+  "calibration": [19739,144],
+  "confirmation": [19843,192],
+  "intensites": [0.70,1.05,1.60],
+  "budget_lots": 10,
+  "etiquettes_par_lot": 512,
+  "tours": 44,
+  "risques": [0.12,0.20],
+  "ages": [2,4],
+  "min_cellule": 96,
+  "gain_erreur_min": 0.002,
+  "critere": "Apprendre sur actions et RGB procéduraux, calibrer sur d'autres niveaux, geler et comparer en boucle fermée sur quatre familles. Déconnecter la correction en cas de méfiance. Aucun poids déployé sur GameWorld sans transfert."
+}

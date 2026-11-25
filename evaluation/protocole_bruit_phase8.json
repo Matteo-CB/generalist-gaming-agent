@@ -1,0 +1,8 @@
+{
+  "champion": "ee17efc264aadb73717a93617308af862b54ef58",
+  "jeux": [["05_breakout","05_03",[19973,19979]],["10_doodle-jump","10_05",[42]]],
+  "repetitions": 2,
+  "budget": 110,
+  "cadence_s": 0.2,
+  "mesures": "A/A en temps réel sur la même classe avec ordre contrebalancé. En parallèle logique, rejouer chaque observation au challenger complet et comparer strictement tool, params et meta. Le score d'A/A mesure le bruit chez le champion."
+}

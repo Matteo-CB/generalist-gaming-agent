@@ -1,0 +1,57 @@
+{
+  "base": "df2d6fb69220a81fc8871b7c4b63577c2874ff5f",
+  "champion": "ee17efc264aadb73717a93617308af862b54ef58",
+  "minimal": "ed22dac46a152daed7b409e2542fa2ca24d0272e",
+  "confirmation": [
+    [
+      "19_minesweeper",
+      "19_04",
+      20123,
+      "reveler"
+    ],
+    [
+      "19_minesweeper",
+      "19_04",
+      20129,
+      "reveler"
+    ],
+    [
+      "13_flappy-bird",
+      "13_04",
+      20123,
+      "impulsion"
+    ],
+    [
+      "13_flappy-bird",
+      "13_04",
+      20129,
+      "impulsion"
+    ],
+    [
+      "15_google-snake",
+      "15_04",
+      20123,
+      "collecte"
+    ],
+    [
+      "15_google-snake",
+      "15_04",
+      20129,
+      "collecte"
+    ]
+  ],
+  "references": [
+    "champion",
+    "minimal",
+    "expert"
+  ],
+  "repetitions": {
+    "confirmation": 1
+  },
+  "budget": {
+    "confirmation": 130
+  },
+  "cadence_s": 0.1,
+  "residu": "Ajouter le bras expert_residu uniquement sur l'impulsion. Apprentissage RLS pendant l'épisode et repli si les prévisions passées ne sont pas meilleures.",
+  "regles": "Deux graines nouvelles. Garder l'erreur de réinitialisation si le jeu n'accepte pas la graine. Le score d'un acteur incomplet n'est jamais extrapolé."
+}

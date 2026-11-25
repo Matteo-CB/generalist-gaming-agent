@@ -1,0 +1,13 @@
+{
+  "confirmation": [
+    ["19_minesweeper","19_02",20143,"reveler"],["19_minesweeper","19_03",20149,"reveler"],
+    ["19_minesweeper","19_05",20143,"reveler"],["19_minesweeper","19_05",20149,"reveler"]
+  ],
+  "references": ["champion","minimal","expert","expert_marque"],
+  "repetitions":{"confirmation":1},
+  "cadence_s":0.1,
+  "budget":{"confirmation":75},
+  "objectif_public":true,
+  "marquage":true,
+  "regles":"Objectifs publics transmis à tous les bras. Graines nouvelles. Mesurer les révélations et drapeaux selon la tâche publiée. Aucune information de plateau privilégiée dans les observations."
+}
