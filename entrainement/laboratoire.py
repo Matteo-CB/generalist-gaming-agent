@@ -26,7 +26,7 @@ SOURCES = (
 
 
 def empreintes() -> dict[str, str]:
-    return {f: sha256((RACINE / f).read_bytes()).hexdigest() for f in SOURCES}
+    return {f: sha256((RACINE / f).read_text(encoding="utf-8").encode("utf-8")).hexdigest() for f in SOURCES}
 
 
 def identifiant(politique: Politique) -> str:
