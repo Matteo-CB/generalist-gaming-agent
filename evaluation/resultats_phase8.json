@@ -1,0 +1,726 @@
+{
+  "author": "Matteo Biyikli & Ajwad Daiki",
+  "phase": 8,
+  "etat": "NON VALIDÉ",
+  "qualification_technique": {
+    "challenger": "188e7007f3727b811f03982bc3457ef38046a14b",
+    "strategie": "adaptatif",
+    "relais_parties": 32,
+    "relais_refus": 0,
+    "prive_hors_ligne": true,
+    "tests": true,
+    "nb_tests": 49,
+    "reproductible": true,
+    "agents_complets_muraux": false,
+    "version_notebook": 1,
+    "slug": "matteobiyikli/gga-acgx-phase-8",
+    "sha_notebook": "ffaf0b9f5de943f01981c7e5d78dd3c3079ee970db251a3cd811efe922568e67",
+    "sha_agent": "b6db0f3ff8afe0ddb805ce9ad0c421730410d441e5294322f6223fc64aa63f70",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "pic_gpu_gio": 71.21,
+    "pic_torch_gio": 70.58,
+    "demarrage_s": 118.67,
+    "poids": "google/gemma-4/Other/gemma-4-31b-it-qat-w4a16-ct/2",
+    "docker_image": "gcr.io/kaggle-private-byod/python@sha256:fc720c15545eb096a510e1f085b17fc118387a007599424d953a4f327b71cacf",
+    "score_kaggle_challenger": null,
+    "modele_utilise_en_ligne_hybride_externe": "aucun sur le corpus complet mesuré"
+  },
+  "C07": {
+    "soumission_officielle_phase8": false,
+    "soumissions_visibles": [
+      {
+        "ref": "58876273",
+        "date": "2026-11-25 08:13:38.250000",
+        "status": "SubmissionStatus.COMPLETE",
+        "publicScore": "0.082"
+      },
+      {
+        "ref": "58860322",
+        "date": "2026-11-25 01:46:40.830000",
+        "status": "SubmissionStatus.COMPLETE",
+        "publicScore": "0.077"
+      }
+    ],
+    "derniere_reference": 58876273,
+    "derniere_score_public": 0.082,
+    "motif": "C08 non satisfait. Aucun verrou d'envoi pris."
+  },
+  "C08": {
+    "champion": "ee17efc264aadb73717a93617308af862b54ef58",
+    "challenger": "188e7007f3727b811f03982bc3457ef38046a14b",
+    "active": "ee17efc264aadb73717a93617308af862b54ef58",
+    "qualifie": false,
+    "incomplets": [
+      [
+        "exploration",
+        "blarglike",
+        "officiel/17011/0"
+      ],
+      [
+        "exploration",
+        "blarglike",
+        "officiel/17021/0"
+      ],
+      [
+        "interception",
+        "off_line",
+        "officiel/17011/0"
+      ],
+      [
+        "interception",
+        "off_line",
+        "officiel/17021/0"
+      ],
+      [
+        "raisonnement",
+        "cavebots",
+        "officiel/17011/0"
+      ],
+      [
+        "raisonnement",
+        "cavebots",
+        "officiel/17021/0"
+      ],
+      [
+        "ressources",
+        "asteroid_capitalist",
+        "officiel/17011/0"
+      ],
+      [
+        "ressources",
+        "asteroid_capitalist",
+        "officiel/17021/0"
+      ]
+    ],
+    "imprevus": [],
+    "criteres": {
+      "corpus": false,
+      "technique": true,
+      "reproductible": true,
+      "agents_complets_muraux": false,
+      "gain_relative": false,
+      "borne_positive": false,
+      "plusieurs_jeux": true,
+      "non_regression": false,
+      "echecs_complets": true
+    },
+    "reference": 0.27578827160493824,
+    "candidat_score": 0.2897070987654321,
+    "delta": 0.013918827160493863,
+    "relatif": 0.050469249759947495,
+    "iqm_reference": 0.2234098765432099,
+    "iqm_candidat": 0.24638040123456792,
+    "ic95": [
+      -0.025441666666666665,
+      0.060446296296296304
+    ],
+    "protegees": {
+      "interception": [
+        -0.0638888888888889,
+        -0.21666666666666667
+      ],
+      "evitement": [
+        -0.03198333333333325,
+        -0.11435000000000001
+      ],
+      "puzzle": [
+        0.027000000000000024,
+        0.0
+      ],
+      "plateformes": [
+        0.11006666666666659,
+        -0.014400000000000001
+      ]
+    },
+    "gains_jeux": [
+      "10_doodle-jump",
+      "16_hextris",
+      "23_pacman",
+      "gamedojo_hollowknight",
+      "gamedojo_terraria"
+    ],
+    "protocole_sha256": "7deeb6bdccd0bf2d62c0dd54467f768cb68b385a3a64fa0dadd046b767b706cc",
+    "preuves": {
+      "challenger": "188e7007f3727b811f03982bc3457ef38046a14b",
+      "strategie": "adaptatif",
+      "relais_parties": 32,
+      "relais_refus": 0,
+      "prive_hors_ligne": true,
+      "tests": true,
+      "nb_tests": 49,
+      "reproductible": true,
+      "agents_complets_muraux": false,
+      "version_notebook": 1,
+      "slug": "matteobiyikli/gga-acgx-phase-8",
+      "sha_notebook": "ffaf0b9f5de943f01981c7e5d78dd3c3079ee970db251a3cd811efe922568e67",
+      "sha_agent": "b6db0f3ff8afe0ddb805ce9ad0c421730410d441e5294322f6223fc64aa63f70",
+      "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "pic_gpu_gio": 71.21,
+      "pic_torch_gio": 70.58,
+      "demarrage_s": 118.67,
+      "poids": "google/gemma-4/Other/gemma-4-31b-it-qat-w4a16-ct/2",
+      "docker_image": "gcr.io/kaggle-private-byod/python@sha256:fc720c15545eb096a510e1f085b17fc118387a007599424d953a4f327b71cacf",
+      "score_kaggle_challenger": null,
+      "modele_utilise_en_ligne_hybride_externe": "aucun sur le corpus complet mesuré"
+    },
+    "statut": "NON VALIDÉ",
+    "paires_completes": 35,
+    "paires_attendues": 43
+  },
+  "combat_mural": {
+    "champion": {
+      "n": 12,
+      "moyenne": 0.0,
+      "zeros": 12,
+      "victoires": 0,
+      "refus": 0
+    },
+    "adaptatif": {
+      "n": 12,
+      "moyenne": 0.059075,
+      "zeros": 1,
+      "victoires": 0,
+      "refus": 0
+    },
+    "impulsion": {
+      "n": 12,
+      "moyenne": 0.0833,
+      "zeros": 0,
+      "victoires": 0,
+      "refus": 0
+    },
+    "tir_constant": {
+      "n": 12,
+      "moyenne": 0.053116666666666666,
+      "zeros": 3,
+      "victoires": 0,
+      "refus": 0
+    }
+  },
+  "combat_selection": {
+    "champion": {
+      "moyenne": 0.0,
+      "mediane": 0.0,
+      "victoires": 0,
+      "echecs_complets": 15,
+      "refus": 0
+    },
+    "phase7": {
+      "moyenne": 0.09037999999999999,
+      "mediane": 0.0645,
+      "victoires": 0,
+      "echecs_complets": 1,
+      "refus": 0
+    },
+    "hasard": {
+      "moyenne": 0.035166666666666666,
+      "mediane": 0.0282,
+      "victoires": 0,
+      "echecs_complets": 2,
+      "refus": 0
+    },
+    "tir_constant": {
+      "moyenne": 0.047773333333333334,
+      "mediane": 0.0,
+      "victoires": 0,
+      "echecs_complets": 9,
+      "refus": 0
+    },
+    "impulsion": {
+      "moyenne": 0.09542,
+      "mediane": 0.0857,
+      "victoires": 0,
+      "echecs_complets": 0,
+      "refus": 0
+    },
+    "deterministe": {
+      "moyenne": 0.08460000000000001,
+      "mediane": 0.0792,
+      "victoires": 0,
+      "echecs_complets": 0,
+      "refus": 0
+    },
+    "thompson": {
+      "moyenne": 0.0598,
+      "mediane": 0.0571,
+      "victoires": 0,
+      "echecs_complets": 1,
+      "refus": 0
+    },
+    "ucb": {
+      "moyenne": 0.06858,
+      "mediane": 0.0526,
+      "victoires": 0,
+      "echecs_complets": 3,
+      "refus": 0
+    },
+    "ucb_actualise": {
+      "moyenne": 0.06906,
+      "mediane": 0.0476,
+      "victoires": 0,
+      "echecs_complets": 1,
+      "refus": 0
+    },
+    "conservateur": {
+      "moyenne": 0.092,
+      "mediane": 0.0789,
+      "victoires": 0,
+      "echecs_complets": 0,
+      "refus": 0
+    },
+    "adaptatif": {
+      "moyenne": 0.10644,
+      "mediane": 0.1048,
+      "victoires": 0,
+      "echecs_complets": 0,
+      "refus": 0
+    }
+  },
+  "gameworld": {
+    "05_breakout": {
+      "champion": {
+        "n": 3,
+        "moyenne": 0.13611111111111115,
+        "echecs": 0
+      },
+      "phase7": {
+        "n": 3,
+        "moyenne": 0.04722222222222224,
+        "echecs": 0
+      },
+      "phase8": {
+        "n": 3,
+        "moyenne": 0.07222222222222226,
+        "echecs": 0
+      }
+    },
+    "10_doodle-jump": {
+      "phase8": {
+        "n": 6,
+        "moyenne": 0.5184666666666666,
+        "echecs": 0
+      },
+      "phase7": {
+        "n": 6,
+        "moyenne": 0.3097666666666667,
+        "echecs": 0
+      },
+      "champion": {
+        "n": 6,
+        "moyenne": 0.4084,
+        "echecs": 0
+      }
+    },
+    "09_cubefield": {
+      "phase8": {
+        "n": 3,
+        "moyenne": 0.6005333333333334,
+        "echecs": 0
+      },
+      "phase7": {
+        "n": 3,
+        "moyenne": 0.8381,
+        "echecs": 0
+      },
+      "champion": {
+        "n": 3,
+        "moyenne": 0.6645,
+        "echecs": 0
+      }
+    },
+    "01_2048": {
+      "champion": {
+        "n": 3,
+        "moyenne": 1.0,
+        "echecs": 0
+      },
+      "phase7": {
+        "n": 3,
+        "moyenne": 1.0,
+        "echecs": 0
+      },
+      "phase8": {
+        "n": 3,
+        "moyenne": 1.0,
+        "echecs": 0
+      }
+    },
+    "07_chrome-dino": {
+      "champion": {
+        "n": 2,
+        "moyenne": 0.47,
+        "echecs": 0
+      },
+      "phase8": {
+        "n": 2,
+        "moyenne": 0.47,
+        "echecs": 0
+      }
+    },
+    "13_flappy-bird": {
+      "phase8": {
+        "n": 1,
+        "moyenne": 0.0,
+        "echecs": 1
+      },
+      "champion": {
+        "n": 1,
+        "moyenne": 0.0,
+        "echecs": 1
+      }
+    },
+    "15_google-snake": {
+      "champion": {
+        "n": 1,
+        "moyenne": 0.0,
+        "echecs": 1
+      },
+      "phase8": {
+        "n": 1,
+        "moyenne": 0.0,
+        "echecs": 1
+      }
+    },
+    "16_hextris": {
+      "phase8": {
+        "n": 1,
+        "moyenne": 0.108,
+        "echecs": 0
+      },
+      "champion": {
+        "n": 1,
+        "moyenne": 0.054,
+        "echecs": 0
+      }
+    },
+    "19_minesweeper": {
+      "champion": {
+        "n": 1,
+        "moyenne": 0.0,
+        "echecs": 1
+      },
+      "phase8": {
+        "n": 1,
+        "moyenne": 0.0,
+        "echecs": 1
+      }
+    },
+    "23_pacman": {
+      "phase8": {
+        "n": 1,
+        "moyenne": 0.26666666666666666,
+        "echecs": 0
+      },
+      "champion": {
+        "n": 1,
+        "moyenne": 0.21666666666666667,
+        "echecs": 0
+      }
+    },
+    "11_edge-surf": {
+      "champion": {
+        "n": 1,
+        "moyenne": 1.0,
+        "echecs": 0
+      },
+      "phase8": {
+        "n": 1,
+        "moyenne": 1.0,
+        "echecs": 0
+      }
+    }
+  },
+  "relecture": {
+    "decisions": 181,
+    "divergences": 0
+  },
+  "causal_rgb": {
+    "phase6": 36,
+    "phase8": 36,
+    "n": 36
+  },
+  "gemma_modeles_complets": {
+    "31B_champion": {
+      "correct": 6,
+      "n": 6,
+      "p50_ms": 1313.4061365000207,
+      "pic_gio": 71.634765625,
+      "octets_par_dtype": {
+        "torch.bfloat16": 64376593504,
+        "torch.int64": 6560
+      }
+    },
+    "31B_sans_dequantification_explicite": {
+      "correct": 6,
+      "n": 6,
+      "p50_ms": 1314.057236000025,
+      "pic_gio": 72.095703125,
+      "octets_par_dtype": {
+        "torch.bfloat16": 5803138144,
+        "torch.int32": 14643363840,
+        "torch.int64": 6560
+      }
+    },
+    "E2B_bf16": {
+      "correct": 0,
+      "n": 6,
+      "p50_ms": 551.4405204999662,
+      "pic_gio": 9.625,
+      "octets_par_dtype": {
+        "torch.bfloat16": 10208595008
+      }
+    }
+  },
+  "profile_disponibilite": {
+    "vllm": false,
+    "sglang": false,
+    "llmcompressor": false,
+    "compressed_tensors": true
+  },
+  "profil_31b": [
+    {
+      "configuration": "31B_champion",
+      "erreur": null,
+      "exemples_kernels": 7
+    },
+    {
+      "configuration": "31B_sans_dequantification_explicite",
+      "erreur": null,
+      "exemples_kernels": 7
+    }
+  ],
+  "modeles_locaux": {
+    "Game2Player-4B": {
+      "acgx3": {
+        "score": 0.87665,
+        "n": 4,
+        "perimes": 0
+      },
+      "modele_seul": {
+        "score": 0.75,
+        "n": 4,
+        "perimes": 0
+      },
+      "modele_acgx": {
+        "score": 0.8066,
+        "n": 4,
+        "perimes": 0
+      }
+    },
+    "Player-1-9B": {
+      "acgx3": {
+        "score": 0.697375,
+        "n": 4,
+        "perimes": 0
+      },
+      "modele_seul": {
+        "score": 0.53125,
+        "n": 4,
+        "perimes": 24
+      },
+      "modele_acgx": {
+        "score": 0.954225,
+        "n": 4,
+        "perimes": 0
+      }
+    }
+  },
+  "dagger": {
+    "imitation": 190,
+    "dagger": 316,
+    "enseignant": 320
+  },
+  "xland": {
+    "dependances_rgb_degrade": {
+      "moyenne": 0.4707500010728836,
+      "reussites": 10,
+      "n": 20
+    },
+    "dependances_rgb_degrade_augmentee": {
+      "moyenne": 0.7292031303048134,
+      "reussites": 17,
+      "n": 20
+    }
+  },
+  "interception_dosee": {
+    "champion": {
+      "moyenne": 0.07638888888888888,
+      "scores": [
+        0.033333333333333326,
+        0.04166666666666663,
+        0.15833333333333333,
+        0.09999999999999998,
+        0.05833333333333335,
+        0.06666666666666665
+      ],
+      "n": 6
+    },
+    "dose": {
+      "moyenne": 0.1861111111111111,
+      "scores": [
+        0.04166666666666663,
+        0.09166666666666667,
+        0.29166666666666663,
+        0.275,
+        0.30833333333333335,
+        0.10833333333333328
+      ],
+      "n": 6
+    }
+  },
+  "trajectoire_libre": {
+    "champion": {
+      "moyenne": 0.7599166666666667,
+      "scores": [
+        1.0,
+        0.5293,
+        1.0,
+        0.5038,
+        1.0,
+        0.5264
+      ],
+      "n": 6
+    },
+    "inertie": {
+      "moyenne": 1.0,
+      "scores": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "n": 6
+    },
+    "hasard": {
+      "moyenne": 0.38503333333333334,
+      "scores": [
+        0.3881,
+        0.3857,
+        0.3536,
+        0.3743,
+        0.3733,
+        0.4352
+      ],
+      "n": 6
+    }
+  },
+  "comparaison_historique_exploratoire": {
+    "05_breakout": {
+      "12de028": 0.04166666666666663,
+      "phase3": 0.05833333333333335,
+      "phase4": 0.09166666666666667,
+      "phase5": 0.04166666666666663,
+      "champion": 0.125,
+      "phase7": 0.09999999999999998,
+      "phase8": 0.09166666666666667
+    },
+    "01_2048": {
+      "phase8": 1.0,
+      "phase7": 1.0,
+      "champion": 1.0,
+      "phase5": 1.0,
+      "phase4": 1.0,
+      "phase3": 1.0,
+      "12de028": 0.5
+    }
+  },
+  "challenger_v2": {
+    "technique": {
+      "challenger": "f239db1551e78daafea49a3aecd8b82af992101d",
+      "strategie": "adaptatif",
+      "relais_parties": 32,
+      "relais_refus": 0,
+      "prive_hors_ligne": true,
+      "tests": true,
+      "nb_tests": 50,
+      "reproductible": true,
+      "agents_complets_muraux": false,
+      "version_notebook": 2,
+      "slug": "matteobiyikli/gga-acgx-phase-8",
+      "sha_notebook": "d9fe4871833d5a458c5e9dfa8004ba1b46364a973a39511d86ea9b7b28f28d2c",
+      "sha_agent": "32b661551156c9354fb7a8b950ea1e15c1fe42cb95af91eab948f5262852244f",
+      "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "pic_gpu_gio": 71.42,
+      "pic_torch_gio": 70.78,
+      "demarrage_s": 130.462,
+      "poids": "google/gemma-4/Other/gemma-4-31b-it-qat-w4a16-ct/2",
+      "docker_image": "gcr.io/kaggle-private-byod/python@sha256:fc720c15545eb096a510e1f085b17fc118387a007599424d953a4f327b71cacf",
+      "score_kaggle_challenger": null,
+      "modele_utilise_en_ligne_hybride_externe": "aucun sur le corpus complet mesuré"
+    },
+    "protection": {
+      "interception": {
+        "champion": {
+          "n": 4,
+          "moyenne": 0.12291666666666665,
+          "echecs_complets": 0
+        },
+        "phase8": {
+          "n": 4,
+          "moyenne": 0.09791666666666665,
+          "echecs_complets": 0
+        }
+      },
+      "plateformes": {
+        "champion": {
+          "n": 6,
+          "moyenne": 0.40258333333333335,
+          "echecs_complets": 0
+        },
+        "phase8": {
+          "n": 6,
+          "moyenne": 0.36488333333333334,
+          "echecs_complets": 0
+        }
+      },
+      "evitement": {
+        "champion": {
+          "n": 4,
+          "moyenne": 1.0,
+          "echecs_complets": 0
+        },
+        "phase8": {
+          "n": 4,
+          "moyenne": 1.0,
+          "echecs_complets": 0
+        }
+      },
+      "puzzle": {
+        "phase8": {
+          "n": 2,
+          "moyenne": 1.0,
+          "echecs_complets": 0
+        },
+        "champion": {
+          "n": 2,
+          "moyenne": 1.0,
+          "echecs_complets": 0
+        }
+      }
+    },
+    "paires": 16,
+    "ic95_par_famille": {
+      "interception": [
+        -0.14166666666666666,
+        0.0875
+      ],
+      "plateformes": [
+        -0.14980000000000002,
+        0.025250000000000005
+      ],
+      "evitement": [
+        0.0,
+        0.0
+      ],
+      "puzzle": [
+        0.0,
+        0.0
+      ]
+    },
+    "statut_c08": "NON VALIDÉ",
+    "protocole_sha256": "809f57ea0d201ea5bb8c238d0b6d55edac8a1864f06a09cc3e352b3381301131",
+    "raison": "Baisse observée en interception et plateformes. Le lot complet d'agents avec modèles et les scores publics restent indisponibles."
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "author": "Matteo Biyikli & Ajwad Daiki",
+  "revision_active": "ee17efc264aadb73717a93617308af862b54ef58",
+  "configuration": {
+    "candidat": true,
+    "vision_reactive": true,
+    "navigation_visuelle": true,
+    "phase6": true
+  },
+  "phase": 6,
+  "notebook_prive": "matteobiyikli/gga-acgx-phase-6",
+  "version_notebook": 2,
+  "derniere_reference_officielle": 58876273,
+  "dernier_score_public": 0.082,
+  "challengers_non_valides": ["188e7007f3727b811f03982bc3457ef38046a14b", "f239db1551e78daafea49a3aecd8b82af992101d"]
+}
