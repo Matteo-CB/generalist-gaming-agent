@@ -13,6 +13,7 @@ MODELES10 = {
     "e2": "google/gemma-4/Other/gemma-4-e2b-it-qat-w4a16-ct/2",
     "e4": "google/gemma-4/Other/gemma-4-e4b-it-qat-w4a16-ct/2",
     "e2bf": "google/gemma-4/Transformers/gemma-4-e2b-it/1",
+    "e2fast": "google/gemma-4/Transformers/gemma-4-e2b-it/1",
     "e4bf": "google/gemma-4/Transformers/gemma-4-e4b-it/1",
     "31": "google/gemma-4/Other/gemma-4-31b-it-qat-w4a16-ct/2",
     "qwen": "dfranzen/intel-qwen3.8-flash-next-w4a16-autoround/Transformers/default/1",
@@ -73,6 +74,8 @@ def preparer_phase10(source, sortie, slug, moteur, type_run, *, revision=None, n
             variation=MODELES10[moteur].split("/")[3]
             moteur_code += f"os.environ['GGA_PHASE10_MODELE'] = modele_monte10({variation!r})\n"
             moteur_code += "os.environ['GGA_PHASE10_BACKEND'] = 'gemma'\n"
+        if moteur=="e2fast":
+            moteur_code += "os.environ.update(GGA_PHASE10_LOOKUP='0', GGA_PHASE10_TOKENS='36', GGA_PHASE10_VISION='70')\n"
     n["cells"].append(cellule("gga-phase10-backend", moteur_code))
     code=assembler_phase10()
     if type_run=="qualification":
@@ -104,7 +107,7 @@ def main():
     p.add_argument("--source",type=Path,required=True)
     p.add_argument("--destination",type=Path,required=True)
     p.add_argument("--slug",required=True)
-    p.add_argument("--moteur",choices=("e2","e4","e2bf","e4bf","31","qwen","gemma_compare"),required=True)
+    p.add_argument("--moteur",choices=("e2","e4","e2bf","e2fast","e4bf","31","qwen","gemma_compare"),required=True)
     p.add_argument("--type",choices=("banc","qualification"),required=True)
     p.add_argument("--revision")
     p.add_argument("--navigateur",action="store_true")

@@ -123,7 +123,10 @@ def charger_backend10():
     if moteur == "sglang":
         return SGLangVLM10(os.environ.get("GGA_PHASE10_URL", "http://127.0.0.1:19010"))
     if moteur == "gemma":
-        return GemmaVLM10(Path(os.environ["GGA_PHASE10_MODELE"]))
+        return GemmaVLM10(Path(os.environ["GGA_PHASE10_MODELE"]),
+                          lookup=int(os.environ.get("GGA_PHASE10_LOOKUP", "12")),
+                          tokens=int(os.environ.get("GGA_PHASE10_TOKENS", "48")),
+                          vision=int(os.environ.get("GGA_PHASE10_VISION", "140")))
     if moteur == "relais":
         return lambda image, prompt, prefill: '{"plan":["A4","A4","A4","A4"]}'
     if moteur:

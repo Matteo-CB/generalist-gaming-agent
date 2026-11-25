@@ -133,10 +133,15 @@ def prompt_vlm10(description, controles, cap, historique, bloque, restantes):
     pointeur = ""
     if cap.souris:
         commandes = []
-        if "move" in cap.souris: commandes.append('m500,500 hover')
-        if "click" in cap.souris: commandes.append('c500,500 click left, r500,500 click right if declared')
-        if "drag" in cap.souris: commandes.append('d500,500 hold/move left')
-        pointeur = f' Pointer grid 0..999 is on NOW. Mouse ops: {", ".join(commandes)}.'
+        if "move" in cap.souris: commandes.append('m')
+        if "click" in cap.souris: commandes.append('c')
+        if "click" in cap.souris and re.search(r"right[- ]click|clic droit", controles, re.I):
+            commandes.append('r')
+        if "drag" in cap.souris: commandes.append('d')
+        pointeur = (
+            f' For a pointer step use only the letter ({", ".join(commandes)}) then X,Y, no words. '
+            "The NOW grid gives 0..999. m moves, c left-clicks, r right-clicks, d drags."
+        )
         if not cap.cles and "click" in cap.souris:
             exemples = '"c500,500","wait","wait","wait"'
     contexte = " | ".join(historique) or "first observation"

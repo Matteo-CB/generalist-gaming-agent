@@ -37,7 +37,7 @@ def essai_public10(spec, backend, secondes=24):
     fenetres = 0
     pic = vram10()
     try:
-        game.initialize({"minutes": secondes/60})
+        game.initialize({"minutes": secondes/60, "wall_s": secondes+70})
         outils = game.tools()
         while not game.is_terminal():
             o = game.get_observation()
