@@ -1,0 +1,16 @@
+{
+  "mode": "Diagnostic GameWorld, RGB et commandes publiques, temps réel mural CPU.",
+  "acteurs": ["phase9", "roles", "roles_sans_camera", "roles_flux", "roles_actifs"],
+  "budget_decisions": 90,
+  "cadence_s": 0.16,
+  "repetitions": 1,
+  "isoler_acteurs": true,
+  "cas": [
+    ["03_astray", "03_03", 42, "navigation_3d"],
+    ["03_astray", "03_03", 34763, "navigation_3d_autre_graine"],
+    ["05_breakout", "05_03", 15527, "interception_protegee"],
+    ["06_captaincallisto", "06_01", 34763, "plateforme_et_collecte"]
+  ],
+  "criteres": "Mesurer couverture des rôles, propositions, actions appliquées, progression appariée, refus. Les sondes sont un bras isolé. Un bras sans contribution appliquée ne peut obtenir de crédit causal.",
+  "selection": "Conserver la référence techniquement qualifiée si les nouveaux bras n'apportent aucun bénéfice externe attribuable. Ce lot CPU de diagnostic ne vaut pas confirmation C08."
+}

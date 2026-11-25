@@ -1,0 +1,1610 @@
+{
+  "author": "Matteo Biyikli & Ajwad Daiki",
+  "phase": "9 — reprise et transfert généraliste",
+  "base_scientifique": "d3344db890f19b7774f1c96e42bab3b7b7202281",
+  "champion": "ee17efc264aadb73717a93617308af862b54ef58",
+  "statut_C08": "Pas de promotion compétitive sur ce lot.",
+  "C07": {
+    "reference_precedente": 58901724,
+    "statut": "PENDING",
+    "score_public": null,
+    "controle_utc": "2026-11-25T22:14:42.328996+00:00",
+    "candidat_technique": "d3344db",
+    "notebook": "https://www.kaggle.com/code/matteobiyikli/gga-phase-9-d3344db",
+    "version_notebook": 1,
+    "nouvelle_reference": null
+  },
+  "roles_gameworld": {
+    "mode": "Diagnostic GameWorld, RGB et commandes publiques, temps réel mural CPU.",
+    "validation": [
+      {
+        "jeu": "03_astray",
+        "tache": "03_03",
+        "repetition": 0,
+        "erreurs": null,
+        "episodes": [
+          {
+            "politique": "phase9",
+            "graine": 42,
+            "progression": 0.0,
+            "refus": 0,
+            "phases": {
+              "navigation": 17,
+              "acgx_sonde": 73
+            },
+            "substitutions": 0,
+            "couverture_partage": {
+              "observe": 90,
+              "propositions": 0
+            },
+            "sondes": 0,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 90,
+              "p50": 117.8608,
+              "p95": 147.3355,
+              "p99": 162.7859
+            }
+          },
+          {
+            "politique": "roles",
+            "graine": 42,
+            "progression": 0.021739130434782608,
+            "refus": 0,
+            "phases": {
+              "navigation": 52,
+              "acgx_sonde": 38
+            },
+            "substitutions": 0,
+            "couverture_partage": {
+              "observe": 90,
+              "propositions": 0
+            },
+            "sondes": 0,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 90,
+              "p50": 115.8137,
+              "p95": 144.5975,
+              "p99": 169.4224
+            }
+          },
+          {
+            "politique": "roles_sans_camera",
+            "graine": 42,
+            "progression": 0.0,
+            "refus": 0,
+            "phases": {
+              "navigation": 32,
+              "acgx_sonde": 58
+            },
+            "substitutions": 0,
+            "couverture_partage": {
+              "observe": 90,
+              "propositions": 0
+            },
+            "sondes": 0,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 90,
+              "p50": 117.4809,
+              "p95": 136.4185,
+              "p99": 165.3646
+            }
+          },
+          {
+            "politique": "roles_flux",
+            "graine": 42,
+            "progression": 0.0,
+            "refus": 0,
+            "phases": {
+              "navigation": 55,
+              "acgx_sonde": 35
+            },
+            "substitutions": 0,
+            "couverture_partage": {
+              "observe": 90,
+              "propositions": 0,
+              "joueur_identifie": 8
+            },
+            "sondes": 0,
+            "identification": 16,
+            "capture_vers_entree_ms": {
+              "n": 90,
+              "p50": 118.5851,
+              "p95": 145.7505,
+              "p99": 166.8702
+            }
+          },
+          {
+            "politique": "roles_actifs",
+            "graine": 42,
+            "progression": 0.021739130434782608,
+            "refus": 0,
+            "phases": {
+              "navigation": 50,
+              "acgx9_sonde": 6,
+              "acgx_sonde": 34
+            },
+            "substitutions": 6,
+            "couverture_partage": {
+              "observe": 90,
+              "propositions": 0
+            },
+            "sondes": 6,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 90,
+              "p50": 117.4507,
+              "p95": 142.7687,
+              "p99": 173.3076
+            }
+          }
+        ]
+      },
+      {
+        "jeu": "03_astray",
+        "tache": "03_03",
+        "repetition": 0,
+        "erreurs": {
+          "roles_actifs": "Graine de l'épisode non confirmée.",
+          "roles_flux": "Graine de l'épisode non confirmée.",
+          "roles_sans_camera": "Graine de l'épisode non confirmée.",
+          "roles": "Graine de l'épisode non confirmée.",
+          "phase9": "Graine de l'épisode non confirmée."
+        },
+        "episodes": []
+      },
+      {
+        "jeu": "05_breakout",
+        "tache": "05_03",
+        "repetition": 0,
+        "erreurs": null,
+        "episodes": [
+          {
+            "politique": "phase9",
+            "graine": 15527,
+            "progression": 0.04166666666666663,
+            "refus": 0,
+            "phases": {
+              "demarrage_espace": 1,
+              "commande_repli": 13,
+              "navigation": 11,
+              "interception_reflexe": 26,
+              "relance": 5
+            },
+            "substitutions": 0,
+            "couverture_partage": {},
+            "sondes": 0,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 56,
+              "p50": 55.8087,
+              "p95": 68.9904,
+              "p99": 71.563
+            }
+          },
+          {
+            "politique": "roles",
+            "graine": 15527,
+            "progression": 0.05833333333333335,
+            "refus": 0,
+            "phases": {
+              "demarrage_espace": 1,
+              "commande_repli": 18,
+              "interception_reflexe": 31,
+              "relance": 6,
+              "navigation": 14
+            },
+            "substitutions": 0,
+            "couverture_partage": {},
+            "sondes": 0,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 70,
+              "p50": 56.6138,
+              "p95": 69.3401,
+              "p99": 71.8552
+            }
+          },
+          {
+            "politique": "roles_sans_camera",
+            "graine": 15527,
+            "progression": 0.050000000000000044,
+            "refus": 0,
+            "phases": {
+              "demarrage_espace": 1,
+              "commande_repli": 15,
+              "interception_reflexe": 27,
+              "relance": 5,
+              "navigation": 14
+            },
+            "substitutions": 0,
+            "couverture_partage": {},
+            "sondes": 0,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 62,
+              "p50": 50.7556,
+              "p95": 61.2142,
+              "p99": 64.7659
+            }
+          },
+          {
+            "politique": "roles_flux",
+            "graine": 15527,
+            "progression": 0.10833333333333328,
+            "refus": 0,
+            "phases": {
+              "demarrage_espace": 1,
+              "commande_repli": 27,
+              "interception_reflexe": 33,
+              "relance": 8,
+              "navigation": 21
+            },
+            "substitutions": 0,
+            "couverture_partage": {},
+            "sondes": 0,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 90,
+              "p50": 51.1276,
+              "p95": 64.0373,
+              "p99": 67.6113
+            }
+          },
+          {
+            "politique": "roles_actifs",
+            "graine": 15527,
+            "progression": 0.1166666666666667,
+            "refus": 0,
+            "phases": {
+              "demarrage_espace": 1,
+              "commande_repli": 13,
+              "navigation": 10,
+              "interception_reflexe": 59,
+              "relance": 7
+            },
+            "substitutions": 0,
+            "couverture_partage": {},
+            "sondes": 0,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 90,
+              "p50": 52.5381,
+              "p95": 64.0612,
+              "p99": 74.9869
+            }
+          }
+        ]
+      },
+      {
+        "jeu": "06_captaincallisto",
+        "tache": "06_01",
+        "repetition": 0,
+        "erreurs": null,
+        "episodes": [
+          {
+            "politique": "roles_actifs",
+            "graine": 34763,
+            "progression": 0.0,
+            "refus": 0,
+            "phases": {
+              "navigation": 8
+            },
+            "substitutions": 0,
+            "couverture_partage": {},
+            "sondes": 0,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 8,
+              "p50": 1340.6038,
+              "p95": 2180.1849,
+              "p99": 2180.1849
+            }
+          },
+          {
+            "politique": "roles_flux",
+            "graine": 34763,
+            "progression": 0.0,
+            "refus": 0,
+            "phases": {
+              "navigation": 8
+            },
+            "substitutions": 0,
+            "couverture_partage": {},
+            "sondes": 0,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 8,
+              "p50": 1950.8708,
+              "p95": 2288.4214,
+              "p99": 2288.4214
+            }
+          },
+          {
+            "politique": "roles_sans_camera",
+            "graine": 34763,
+            "progression": 0.0,
+            "refus": 0,
+            "phases": {
+              "navigation": 7
+            },
+            "substitutions": 0,
+            "couverture_partage": {},
+            "sondes": 0,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 7,
+              "p50": 2055.1421,
+              "p95": 3071.8366,
+              "p99": 3071.8366
+            }
+          },
+          {
+            "politique": "roles",
+            "graine": 34763,
+            "progression": 0.0,
+            "refus": 0,
+            "phases": {
+              "navigation": 7
+            },
+            "substitutions": 0,
+            "couverture_partage": {},
+            "sondes": 0,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 7,
+              "p50": 1936.9811,
+              "p95": 2206.5499,
+              "p99": 2206.5499
+            }
+          },
+          {
+            "politique": "phase9",
+            "graine": 34763,
+            "progression": 0.0,
+            "refus": 0,
+            "phases": {
+              "navigation": 7
+            },
+            "substitutions": 0,
+            "couverture_partage": {},
+            "sondes": 0,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 7,
+              "p50": 1981.6924,
+              "p95": 2789.5618,
+              "p99": 2789.5618
+            }
+          }
+        ]
+      }
+    ],
+    "recap": {
+      "phase9": {
+        "episodes": 3,
+        "moyenne": 0.013888888888888876,
+        "mediane": 0.0,
+        "echecs_complets": 2,
+        "iqm_par_cas": 0.006944444444444438,
+        "par_cas": [
+          0.0,
+          0.04166666666666663,
+          0.0
+        ]
+      },
+      "roles": {
+        "episodes": 3,
+        "moyenne": 0.026690821256038652,
+        "mediane": 0.021739130434782608,
+        "echecs_complets": 1,
+        "iqm_par_cas": 0.02421497584541063,
+        "par_cas": [
+          0.021739130434782608,
+          0.05833333333333335,
+          0.0
+        ]
+      },
+      "roles_sans_camera": {
+        "episodes": 3,
+        "moyenne": 0.01666666666666668,
+        "mediane": 0.0,
+        "echecs_complets": 2,
+        "iqm_par_cas": 0.00833333333333334,
+        "par_cas": [
+          0.0,
+          0.050000000000000044,
+          0.0
+        ]
+      },
+      "roles_flux": {
+        "episodes": 3,
+        "moyenne": 0.036111111111111094,
+        "mediane": 0.0,
+        "echecs_complets": 2,
+        "iqm_par_cas": 0.018055555555555547,
+        "par_cas": [
+          0.0,
+          0.10833333333333328,
+          0.0
+        ]
+      },
+      "roles_actifs": {
+        "episodes": 3,
+        "moyenne": 0.0461352657004831,
+        "mediane": 0.021739130434782608,
+        "echecs_complets": 1,
+        "iqm_par_cas": 0.03393719806763285,
+        "par_cas": [
+          0.021739130434782608,
+          0.1166666666666667,
+          0.0
+        ]
+      }
+    }
+  },
+  "exploration_gameworld": {
+    "mode": "Diagnostic temps réel CPU du déplacement exploratoire à partir des pixels.",
+    "validation": [
+      {
+        "jeu": "03_astray",
+        "tache": "03_03",
+        "repetition": 0,
+        "erreurs": null,
+        "episodes": [
+          {
+            "politique": "roles_flux",
+            "graine": 42,
+            "progression": 0.021739130434782608,
+            "refus": 0,
+            "phases": {
+              "navigation": 113,
+              "acgx_sonde": 22
+            },
+            "substitutions": 0,
+            "couverture_partage": {
+              "observe": 135,
+              "propositions": 0
+            },
+            "sondes": 0,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 135,
+              "p50": 120.5657,
+              "p95": 142.2061,
+              "p99": 151.7357
+            }
+          },
+          {
+            "politique": "roles_exploration",
+            "graine": 42,
+            "progression": 0.021739130434782608,
+            "refus": 0,
+            "phases": {
+              "navigation": 82,
+              "acgx_sonde": 49,
+              "acgx_predire": 4
+            },
+            "substitutions": 0,
+            "couverture_partage": {
+              "camera_exploitable": 134,
+              "observe": 135,
+              "propositions": 0
+            },
+            "sondes": 0,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 135,
+              "p50": 118.0022,
+              "p95": 138.043,
+              "p99": 168.7533
+            }
+          }
+        ]
+      },
+      {
+        "jeu": "03_astray",
+        "tache": "03_03",
+        "repetition": 1,
+        "erreurs": null,
+        "episodes": [
+          {
+            "politique": "roles_exploration",
+            "graine": 42,
+            "progression": 0.0,
+            "refus": 0,
+            "phases": {
+              "navigation": 90,
+              "acgx_sonde": 45
+            },
+            "substitutions": 0,
+            "couverture_partage": {
+              "camera_exploitable": 134,
+              "observe": 135,
+              "propositions": 0,
+              "joueur_identifie": 8
+            },
+            "sondes": 0,
+            "identification": 104,
+            "capture_vers_entree_ms": {
+              "n": 135,
+              "p50": 114.3722,
+              "p95": 148.0736,
+              "p99": 174.2103
+            }
+          },
+          {
+            "politique": "roles_flux",
+            "graine": 42,
+            "progression": 0.021739130434782608,
+            "refus": 0,
+            "phases": {
+              "navigation": 100,
+              "acgx_sonde": 35
+            },
+            "substitutions": 0,
+            "couverture_partage": {
+              "observe": 135,
+              "propositions": 0
+            },
+            "sondes": 0,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 135,
+              "p50": 119.0094,
+              "p95": 134.0455,
+              "p99": 154.0587
+            }
+          }
+        ]
+      },
+      {
+        "jeu": "03_astray",
+        "tache": "03_02",
+        "repetition": 0,
+        "erreurs": null,
+        "episodes": [
+          {
+            "politique": "roles_exploration",
+            "graine": 42,
+            "progression": 0.017241379310344827,
+            "refus": 0,
+            "phases": {
+              "navigation": 108,
+              "acgx_sonde": 27
+            },
+            "substitutions": 0,
+            "couverture_partage": {
+              "camera_exploitable": 134,
+              "observe": 135,
+              "propositions": 0
+            },
+            "sondes": 0,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 135,
+              "p50": 119.7297,
+              "p95": 145.78,
+              "p99": 170.478
+            }
+          },
+          {
+            "politique": "roles_flux",
+            "graine": 42,
+            "progression": 0.017241379310344827,
+            "refus": 0,
+            "phases": {
+              "navigation": 81,
+              "acgx_sonde": 54
+            },
+            "substitutions": 0,
+            "couverture_partage": {
+              "observe": 135,
+              "propositions": 0
+            },
+            "sondes": 0,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 135,
+              "p50": 122.8747,
+              "p95": 149.6353,
+              "p99": 178.492
+            }
+          }
+        ]
+      },
+      {
+        "jeu": "03_astray",
+        "tache": "03_02",
+        "repetition": 1,
+        "erreurs": null,
+        "episodes": [
+          {
+            "politique": "roles_flux",
+            "graine": 42,
+            "progression": 0.0,
+            "refus": 0,
+            "phases": {
+              "navigation": 52,
+              "acgx_sonde": 83
+            },
+            "substitutions": 0,
+            "couverture_partage": {
+              "observe": 135,
+              "propositions": 0,
+              "joueur_identifie": 11
+            },
+            "sondes": 0,
+            "identification": 28,
+            "capture_vers_entree_ms": {
+              "n": 135,
+              "p50": 125.7628,
+              "p95": 169.27,
+              "p99": 177.7532
+            }
+          },
+          {
+            "politique": "roles_exploration",
+            "graine": 42,
+            "progression": 0.017241379310344827,
+            "refus": 0,
+            "phases": {
+              "navigation": 96,
+              "acgx_sonde": 39
+            },
+            "substitutions": 0,
+            "couverture_partage": {
+              "camera_exploitable": 134,
+              "observe": 135,
+              "propositions": 0
+            },
+            "sondes": 0,
+            "identification": null,
+            "capture_vers_entree_ms": {
+              "n": 135,
+              "p50": 125.1757,
+              "p95": 152.7109,
+              "p99": 189.709
+            }
+          }
+        ]
+      }
+    ],
+    "recap": {
+      "roles_flux": {
+        "episodes": 4,
+        "moyenne": 0.015179910044977511,
+        "mediane": 0.019490254872563718,
+        "echecs_complets": 1,
+        "iqm_par_cas": 0.019490254872563718,
+        "par_cas": [
+          0.021739130434782608,
+          0.021739130434782608,
+          0.017241379310344827,
+          0.0
+        ]
+      },
+      "roles_exploration": {
+        "episodes": 4,
+        "moyenne": 0.014055472263868066,
+        "mediane": 0.017241379310344827,
+        "echecs_complets": 1,
+        "iqm_par_cas": 0.017241379310344827,
+        "par_cas": [
+          0.021739130434782608,
+          0.0,
+          0.017241379310344827,
+          0.017241379310344827
+        ]
+      }
+    }
+  },
+  "semantique_gemma": {
+    "notebook": "https://www.kaggle.com/code/matteobiyikli/gga-phase-9-roles-gpu",
+    "v1": {
+      "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "cadence_s": 0.18,
+      "episodes": [
+        {
+          "acteur": "d3344db",
+          "graine": 9751,
+          "distance_min": 0.27249766815196924,
+          "distance_fin": 0.30130935859773167,
+          "phases": {
+            "navigation": 63,
+            "coach": 3
+          },
+          "couverture": {
+            "observe": 66,
+            "propositions": 0
+          },
+          "conseils": {},
+          "latence_ms": [
+            4.705064999825481,
+            6.742123250205623,
+            32.17846049999446
+          ]
+        },
+        {
+          "acteur": "probabiliste",
+          "graine": 9751,
+          "distance_min": 0.3407047558980459,
+          "distance_fin": 0.3777853426453447,
+          "phases": {
+            "navigation": 62,
+            "coach": 4
+          },
+          "couverture": {
+            "observe": 66,
+            "propositions": 0,
+            "joueur_identifie": 51
+          },
+          "conseils": {},
+          "latence_ms": [
+            5.18771499991999,
+            6.121534999920186,
+            7.297665000032785
+          ]
+        },
+        {
+          "acteur": "gemma_semantique",
+          "graine": 9751,
+          "distance_min": 0.3407047558980459,
+          "distance_fin": 0.3777853426453447,
+          "phases": {
+            "navigation": 62,
+            "coach": 4
+          },
+          "couverture": {
+            "observe": 66,
+            "propositions": 0,
+            "joueur_identifie": 51
+          },
+          "conseils": {},
+          "latence_ms": [
+            5.147739999983969,
+            6.006275749882661,
+            6.5618131500741566
+          ]
+        },
+        {
+          "acteur": "gemma_semantique",
+          "graine": 9767,
+          "distance_min": 0.3525571613753096,
+          "distance_fin": 0.407703439733232,
+          "phases": {
+            "navigation": 62,
+            "coach": 4
+          },
+          "couverture": {
+            "observe": 66,
+            "propositions": 0,
+            "joueur_identifie": 51
+          },
+          "conseils": {},
+          "latence_ms": [
+            5.147750000105589,
+            5.954319250008666,
+            9.528390500031477
+          ]
+        },
+        {
+          "acteur": "probabiliste",
+          "graine": 9767,
+          "distance_min": 0.3525571613753096,
+          "distance_fin": 0.407703439733232,
+          "phases": {
+            "navigation": 62,
+            "coach": 4
+          },
+          "couverture": {
+            "observe": 66,
+            "propositions": 0,
+            "joueur_identifie": 51
+          },
+          "conseils": {},
+          "latence_ms": [
+            5.142280000200117,
+            6.313950000162549,
+            8.983280499796813
+          ]
+        },
+        {
+          "acteur": "d3344db",
+          "graine": 9767,
+          "distance_min": 0.3525571613753096,
+          "distance_fin": 0.407703439733232,
+          "phases": {
+            "navigation": 62,
+            "coach": 4
+          },
+          "couverture": {
+            "observe": 66,
+            "propositions": 0
+          },
+          "conseils": {},
+          "latence_ms": [
+            4.778395000357705,
+            6.1204824997957985,
+            7.966995499714351
+          ]
+        },
+        {
+          "acteur": "d3344db",
+          "graine": 9811,
+          "distance_min": 0.3514989902288662,
+          "distance_fin": 0.40612513317490584,
+          "phases": {
+            "navigation": 62,
+            "coach": 4
+          },
+          "couverture": {
+            "observe": 66,
+            "propositions": 0
+          },
+          "conseils": {},
+          "latence_ms": [
+            4.751569999825733,
+            5.514398500054085,
+            7.700750499975566
+          ]
+        },
+        {
+          "acteur": "probabiliste",
+          "graine": 9811,
+          "distance_min": 0.3514989902288662,
+          "distance_fin": 0.40612513317490584,
+          "phases": {
+            "navigation": 62,
+            "coach": 4
+          },
+          "couverture": {
+            "observe": 66,
+            "propositions": 0,
+            "joueur_identifie": 51
+          },
+          "conseils": {},
+          "latence_ms": [
+            5.200905000037892,
+            5.675644999996621,
+            7.454185850087908
+          ]
+        },
+        {
+          "acteur": "gemma_semantique",
+          "graine": 9811,
+          "distance_min": 0.3514989902288662,
+          "distance_fin": 0.40612513317490584,
+          "phases": {
+            "navigation": 62,
+            "coach": 4
+          },
+          "couverture": {
+            "observe": 66,
+            "propositions": 0,
+            "joueur_identifie": 51
+          },
+          "conseils": {},
+          "latence_ms": [
+            5.175369499966109,
+            5.861447499910355,
+            7.657969499769021
+          ]
+        }
+      ],
+      "pic_vram_gio": 71.1015625,
+      "version": 1,
+      "source_cellule_sha256": "46934031c6c63973970cabaf62308688e8e15c354ae666f9d714527febb45c87",
+      "externe": false,
+      "role": "Diagnostic privé hors ligne, RTX PRO 6000. Simulations originales, acteurs complets.",
+      "moyenne_distance_min": {
+        "d3344db": 0.325517939918715,
+        "probabiliste": 0.3482536358340739,
+        "gemma_semantique": 0.3482536358340739
+      }
+    },
+    "v2": {
+      "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "cadence_s": 0.18,
+      "episodes": [
+        {
+          "acteur": "d3344db",
+          "graine": 9751,
+          "distance_min": 0.3183285266340394,
+          "distance_fin": 0.33830083185786836,
+          "phases": {
+            "navigation": 66
+          },
+          "couverture": {
+            "observe": 66,
+            "propositions": 0
+          },
+          "conseils": {},
+          "latence_ms": [
+            5.009439500014423,
+            5.6314149999678875,
+            43.153524849992394
+          ]
+        },
+        {
+          "acteur": "probabiliste",
+          "graine": 9751,
+          "distance_min": 0.3407047558980459,
+          "distance_fin": 0.3777853426453447,
+          "phases": {
+            "navigation": 62,
+            "coach": 4
+          },
+          "couverture": {
+            "observe": 66,
+            "propositions": 0,
+            "joueur_identifie": 51
+          },
+          "conseils": {},
+          "latence_ms": [
+            5.5497449999961646,
+            5.919782250018102,
+            6.365390000004816
+          ]
+        },
+        {
+          "acteur": "gemma_semantique",
+          "graine": 9751,
+          "distance_min": 0.02620969710195338,
+          "distance_fin": 0.04278395468550633,
+          "phases": {
+            "navigation": 58,
+            "coach": 2,
+            "acgx9_plan": 6
+          },
+          "couverture": {
+            "observe": 66,
+            "propositions": 7,
+            "conseil_demande": 3,
+            "conseil_recu": 1,
+            "joueur_identifie": 51,
+            "cible_identifiee": 10,
+            "conseil_perime": 1
+          },
+          "conseils": {
+            "J_cadres": 13,
+            "J_corrects": 13,
+            "O_cadres": 13,
+            "O_corrects": 0
+          },
+          "latence_ms": [
+            5.56079000000409,
+            6.109607499951153,
+            8.22307599993905
+          ]
+        },
+        {
+          "acteur": "gemma_semantique",
+          "graine": 9767,
+          "distance_min": 0.32434417451209285,
+          "distance_fin": 0.35971357906317997,
+          "phases": {
+            "navigation": 64,
+            "coach": 2
+          },
+          "couverture": {
+            "observe": 66,
+            "propositions": 0,
+            "conseil_demande": 3,
+            "joueur_identifie": 51,
+            "conseil_perime": 1
+          },
+          "conseils": {},
+          "latence_ms": [
+            5.529931000012311,
+            5.903333500071994,
+            6.397512999944864
+          ]
+        },
+        {
+          "acteur": "probabiliste",
+          "graine": 9767,
+          "distance_min": 0.3525571613753096,
+          "distance_fin": 0.407703439733232,
+          "phases": {
+            "navigation": 62,
+            "coach": 4
+          },
+          "couverture": {
+            "observe": 66,
+            "propositions": 0,
+            "joueur_identifie": 51
+          },
+          "conseils": {},
+          "latence_ms": [
+            5.50216049998653,
+            5.978770000041322,
+            6.337431500020324
+          ]
+        },
+        {
+          "acteur": "d3344db",
+          "graine": 9767,
+          "distance_min": 0.3525571613753096,
+          "distance_fin": 0.407703439733232,
+          "phases": {
+            "navigation": 62,
+            "coach": 4
+          },
+          "couverture": {
+            "observe": 66,
+            "propositions": 0
+          },
+          "conseils": {},
+          "latence_ms": [
+            5.110924999996769,
+            5.522360749949939,
+            5.8615251500668775
+          ]
+        },
+        {
+          "acteur": "d3344db",
+          "graine": 9811,
+          "distance_min": 0.3514989902288662,
+          "distance_fin": 0.40612513317490584,
+          "phases": {
+            "navigation": 62,
+            "coach": 4
+          },
+          "couverture": {
+            "observe": 66,
+            "propositions": 0
+          },
+          "conseils": {},
+          "latence_ms": [
+            5.086989999938396,
+            5.593130250048262,
+            6.092910149976658
+          ]
+        },
+        {
+          "acteur": "probabiliste",
+          "graine": 9811,
+          "distance_min": 0.3514989902288662,
+          "distance_fin": 0.40612513317490584,
+          "phases": {
+            "navigation": 62,
+            "coach": 4
+          },
+          "couverture": {
+            "observe": 66,
+            "propositions": 0,
+            "joueur_identifie": 51
+          },
+          "conseils": {},
+          "latence_ms": [
+            5.479390499999681,
+            5.958767750001925,
+            6.321402650047498
+          ]
+        },
+        {
+          "acteur": "gemma_semantique",
+          "graine": 9811,
+          "distance_min": 0.09879320308457586,
+          "distance_fin": 0.12441142210800746,
+          "phases": {
+            "navigation": 60,
+            "coach": 2,
+            "acgx9_plan": 4
+          },
+          "couverture": {
+            "observe": 66,
+            "propositions": 7,
+            "conseil_demande": 3,
+            "conseil_recu": 1,
+            "joueur_identifie": 51,
+            "cible_identifiee": 10,
+            "conseil_perime": 1
+          },
+          "conseils": {
+            "J_cadres": 13,
+            "J_corrects": 13,
+            "O_cadres": 13,
+            "O_corrects": 0
+          },
+          "latence_ms": [
+            5.536930499999926,
+            5.952535250031588,
+            6.702951349950576
+          ]
+        }
+      ],
+      "pic_vram_gio": 70.998046875,
+      "version": 2,
+      "source_cellule_sha256": "fe76b3ed4e6f249cdcafa4d79a750a773f23bdd8d26e1f5c8cbe85453cae51b5",
+      "externe": false,
+      "role": "Diagnostic privé hors ligne, RTX PRO 6000. Simulations originales, acteurs complets.",
+      "moyenne_distance_min": {
+        "d3344db": 0.3407948927460717,
+        "probabiliste": 0.3482536358340739,
+        "gemma_semantique": 0.14978235823287403
+      }
+    },
+    "diagnostic": "La file pouvait affamer le superviseur dans v1. En v2, sur les conseils mesurables, le joueur est correctement désigné sur 26 captures, la cible sur zéro. Les rapprochements simulés ne justifient pas un transfert en production."
+  },
+  "composition": {
+    "synthese": {
+      "hasard": {
+        "succes": 13,
+        "echecs_vision": 0,
+        "decisions": 49.1875,
+        "succes_par_famille": {
+          "ordre_et_consommation": 4,
+          "branche_convergence": 5,
+          "inhibition_et_branche": 4
+        }
+      },
+      "rejeu_exact": {
+        "succes": 13,
+        "echecs_vision": 0,
+        "decisions": 46.541666666666664,
+        "succes_par_famille": {
+          "ordre_et_consommation": 3,
+          "branche_convergence": 7,
+          "inhibition_et_branche": 3
+        }
+      },
+      "conditions_apprises": {
+        "succes": 41,
+        "echecs_vision": 0,
+        "decisions": 37.833333333333336,
+        "succes_par_famille": {
+          "ordre_et_consommation": 14,
+          "branche_convergence": 14,
+          "inhibition_et_branche": 13
+        }
+      }
+    },
+    "xland": {
+      "reference": {
+        "succes": 7,
+        "moyenne": 0.5484114587306976,
+        "diagnostic": {
+          "objectif_infirme": 4,
+          "acquisition_cle": 34,
+          "passage_ouvert": 151,
+          "depot_cle_sans_coupure": 14,
+          "actions_frontiere": 160,
+          "degagement": 586
+        }
+      },
+      "effets_appris": {
+        "succes": 7,
+        "moyenne": 0.5484114587306976,
+        "diagnostic": {
+          "objectif_infirme": 4,
+          "effets_appris": 38,
+          "acquisition_cle": 34,
+          "passage_ouvert": 151,
+          "depot_cle_sans_coupure": 14,
+          "actions_frontiere": 160,
+          "degagement": 586
+        }
+      }
+    },
+    "limite": "Règles exécutables et vérifiables depuis les événements visibles. Le transfert XLand n'a déclenché aucune compétence apprise supplémentaire."
+  },
+  "entrainement_vectorise": {
+    "appels_decision_environnement": 702464,
+    "premier_lot": {
+      "protocole": {
+        "environnement": "JAXtari 0.2.0, pack alternatif documenté, 4 pas natifs par décision",
+        "apprentissage": [
+          "pong"
+        ],
+        "validation": [
+          "pong",
+          "freeway",
+          "asterix"
+        ],
+        "familles_reservees": {
+          "freeway": "traversée avec risques mobiles",
+          "asterix": "collecte et évitement"
+        },
+        "graines_apprentissage": [
+          8369
+        ],
+        "graines_validation": [
+          9521,
+          9539,
+          9547,
+          9551,
+          9587,
+          9601,
+          9613,
+          9623
+        ],
+        "variantes": [
+          "hasard",
+          "dagger",
+          "ppo",
+          "residu",
+          "distillation"
+        ],
+        "budget_decisions_par_bras": 100352,
+        "environnements_vectorises": 32,
+        "horizon_rollout": 64,
+        "evaluation_decisions": 640,
+        "regles": "L'élève ne reçoit que RGB, action précédente, récompense passée et masque public légal. L'enseignant d'entraînement Pong utilise l'état natif publié du simulateur. Le résidu réutilise DAgger gelé, dont le coût est déclaré. Distillation pilote sur trajectoires ordonnées par qualité de l'expert. Bloquer l'échelle supérieure sans gain en jeu fermé sur les sorties réservées."
+      },
+      "materiel": "[CpuDevice(id=0)]",
+      "versions": {
+        "jaxtari": "0.2.0",
+        "jax": "0.12.1",
+        "optax": "0.2.9"
+      },
+      "moyennes": {
+        "hasard": {
+          "pong": -11.25,
+          "freeway": 0.0,
+          "asterix": 50.0
+        },
+        "dagger": {
+          "pong": -12.25,
+          "freeway": 0.0,
+          "asterix": 56.25
+        },
+        "ppo": {
+          "pong": -11.0,
+          "freeway": 0.0,
+          "asterix": 37.5
+        },
+        "residu": {
+          "pong": -13.25,
+          "freeway": 0.0,
+          "asterix": 81.25
+        },
+        "distillation": {
+          "pong": -11.125,
+          "freeway": 0.0,
+          "asterix": 37.5
+        }
+      },
+      "lots": {
+        "hasard": {
+          "pong": {
+            "episodes": 8,
+            "zeros": 0
+          },
+          "freeway": {
+            "episodes": 8,
+            "zeros": 8
+          },
+          "asterix": {
+            "episodes": 8,
+            "zeros": 2
+          }
+        },
+        "dagger": {
+          "pong": {
+            "episodes": 8,
+            "zeros": 0
+          },
+          "freeway": {
+            "episodes": 8,
+            "zeros": 8
+          },
+          "asterix": {
+            "episodes": 8,
+            "zeros": 1
+          }
+        },
+        "ppo": {
+          "pong": {
+            "episodes": 8,
+            "zeros": 0
+          },
+          "freeway": {
+            "episodes": 8,
+            "zeros": 8
+          },
+          "asterix": {
+            "episodes": 8,
+            "zeros": 2
+          }
+        },
+        "residu": {
+          "pong": {
+            "episodes": 8,
+            "zeros": 0
+          },
+          "freeway": {
+            "episodes": 8,
+            "zeros": 8
+          },
+          "asterix": {
+            "episodes": 8,
+            "zeros": 1
+          }
+        },
+        "distillation": {
+          "pong": {
+            "episodes": 8,
+            "zeros": 0
+          },
+          "freeway": {
+            "episodes": 8,
+            "zeros": 8
+          },
+          "asterix": {
+            "episodes": 8,
+            "zeros": 2
+          }
+        }
+      }
+    },
+    "confirmation": {
+      "protocole": {
+        "environnement": "JAXtari 0.2.0, pack de sprites de remplacement, 4 pas natifs par décision",
+        "apprentissage": [
+          "pong"
+        ],
+        "validation": [
+          "asterix",
+          "spaceinvaders"
+        ],
+        "familles_reservees": {
+          "asterix": "collecte/évitement, réplication sur nouvelles graines",
+          "spaceinvaders": "combat à distance, nouvelle famille"
+        },
+        "graines_apprentissage": [
+          8563
+        ],
+        "graines_validation": [
+          10357,
+          10369,
+          10391,
+          10427,
+          10429,
+          10433,
+          10453,
+          10457,
+          10459,
+          10463,
+          10477,
+          10487,
+          10499,
+          10501,
+          10513,
+          10529
+        ],
+        "variantes": [
+          "hasard",
+          "dagger",
+          "residu"
+        ],
+        "budget_decisions_par_bras": 100352,
+        "environnements_vectorises": 32,
+        "horizon_rollout": 64,
+        "evaluation_decisions": 960,
+        "regles": "Lot prospectif après le pilote. Nouveau seed de collecte et seize paires. Gain résiduel requis sur les deux familles par rapport au hasard et à DAgger. Informer sans promotion Kaggle."
+      },
+      "materiel": "[CpuDevice(id=0)]",
+      "versions": {
+        "jaxtari": "0.2.0",
+        "jax": "0.12.1",
+        "optax": "0.2.9"
+      },
+      "moyennes": {
+        "hasard": {
+          "asterix": 50.0,
+          "spaceinvaders": 170.0
+        },
+        "dagger": {
+          "asterix": 40.625,
+          "spaceinvaders": 243.125
+        },
+        "residu": {
+          "asterix": 46.875,
+          "spaceinvaders": 205.625
+        }
+      },
+      "lots": {
+        "hasard": {
+          "asterix": {
+            "episodes": 16,
+            "zeros": 1
+          },
+          "spaceinvaders": {
+            "episodes": 16,
+            "zeros": 0
+          }
+        },
+        "dagger": {
+          "asterix": {
+            "episodes": 16,
+            "zeros": 5
+          },
+          "spaceinvaders": {
+            "episodes": 16,
+            "zeros": 0
+          }
+        },
+        "residu": {
+          "asterix": {
+            "episodes": 16,
+            "zeros": 5
+          },
+          "spaceinvaders": {
+            "episodes": 16,
+            "zeros": 0
+          }
+        }
+      }
+    },
+    "intervalles_confirmation": {
+      "asterix": {
+        "residu": {
+          "delta": -3.125,
+          "ic95_apparie": [
+            -28.125,
+            21.875
+          ]
+        },
+        "dagger": {
+          "delta": -9.375,
+          "ic95_apparie": [
+            -28.125,
+            9.375
+          ]
+        }
+      },
+      "spaceinvaders": {
+        "residu": {
+          "delta": 35.625,
+          "ic95_apparie": [
+            -14.375,
+            87.8125
+          ]
+        },
+        "dagger": {
+          "delta": 73.125,
+          "ic95_apparie": [
+            -7.8125,
+            163.7578124999999
+          ]
+        }
+      }
+    },
+    "distillation_chronologique": {
+      "journal_transitions": 100352,
+      "moyennes_par_tentative": {
+        "pong": {
+          "hasard": [
+            -8.5,
+            -8.5,
+            -8.5
+          ],
+          "enseignant": [
+            -8.5,
+            -8.5,
+            -8.5
+          ],
+          "eleve_reinitialise": [
+            -8.875,
+            -8.875,
+            -8.875
+          ],
+          "eleve_memoire": [
+            -8.875,
+            -8.875,
+            -8.875
+          ]
+        },
+        "freeway": {
+          "hasard": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "enseignant": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "eleve_reinitialise": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "eleve_memoire": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "asterix": {
+          "hasard": [
+            43.75,
+            37.5,
+            37.5
+          ],
+          "enseignant": [
+            43.75,
+            50.0,
+            56.25
+          ],
+          "eleve_reinitialise": [
+            43.75,
+            37.5,
+            31.25
+          ],
+          "eleve_memoire": [
+            43.75,
+            37.5,
+            31.25
+          ]
+        }
+      },
+      "portee": "Trois réinitialisations au sein de chaque jeu. Plusieurs tâches partagent une graine native fixe.",
+      "effet_memoire_observe": false
+    },
+    "limite": "Un jeu d'entraînement. Le résidu réutilise le modèle DAgger gelé et son coût de collecte. Seuls des budgets pilotes ont été engagés, faute de gain reproduit entre familles."
+  },
+  "qualification_relais_experimentale": {
+    "parties": 32,
+    "refus": 0,
+    "latence_max_ms": 8.13089997973293
+  },
+  "tests_reussis": 74,
+  "references": [
+    {
+      "source": "https://arxiv.org/abs/2610.28197",
+      "usage": "Relations joueur-objet plutôt que coordonnées absolues."
+    },
+    {
+      "source": "https://arxiv.org/abs/2504.03024",
+      "usage": "Motivation pour filtrer les objets non pertinents, sans reprise de poids."
+    },
+    {
+      "source": "https://segdac.github.io/",
+      "usage": "Motivation pour des objets de cardinalité variable, modules de segmentation lourds laissés hors pilote."
+    },
+    {
+      "source": "https://proceedings.mlr.press/v205/silver23a.html",
+      "usage": "Préconditions, effets et vérification à l'exécution, adaptés aux pixels."
+    },
+    {
+      "source": "https://arxiv.org/abs/2210.14215",
+      "usage": "Distillation d'un historique d'apprentissage. Modèle récurrent compact à la place d'un transformer."
+    },
+    {
+      "source": "https://github.com/k4ntz/JAXtari",
+      "usage": "Environnements indépendants avec sprites de remplacement publiés par le projet."
+    },
+    {
+      "source": "https://github.com/wwwtyro/Astray",
+      "usage": "Vérification de la caméra suiveuse et du fait que la sortie peut être hors champ. Le code du jeu ne constitue pas un capteur de l'acteur."
+    }
+  ],
+  "archive_drive": "https://drive.google.com/drive/folders/1qQ0th4BtaHm4QUMz9AKQhHpQoUVfMMNx",
+  "preuves_sha256": {
+    "phase9-roles-gameworld.json": "38c3f08b844ac48b654ff2d29ee56a1be1508ebc615abcef7a155c0d4142e276",
+    "phase9-jaxtari.json": "cc888bb5914992bd9f56a9c953910d53adef193d2d9c6a8a7ba8f878bdcc5940",
+    "phase9-jaxtari-confirmation.json": "bdc406ccde75a1d21cced43053b9fe52906b8e6c358e00b017b3a70b93d80666",
+    "phase9-distillation-chronologique.json": "b0e1f3c84e7abecf6cea6d0c1eee6493c6b7fffc3e1226746725d1a51672a0a5",
+    "phase9-xland-effets.json": "8eeecfae33b36cdeed05b86001176b0135fceec001981d1ae2f4c3b4bbea83a7",
+    "phase9-composition-reprise.json": "d5a3ee7d91f4e3d1cf346921196e02b19559144f750d65d8525f3c2359c55a96",
+    "phase9-roles-relais.json": "45bc947bdaf2a9ae314a8047c3081174c985f3652a9fe41786324dd2f3c6602d",
+    "v1-gga-phase-9-roles-gpu.ipynb": "309fb442f1fef90f2a996da60647a03bf6ca2c1a3c01b9ac1fc7d673e1d6e2dd",
+    "v1-kernel-metadata.json": "6d38e830940c2376c78047fab5a6e0dc3ab10ba27e4285a3a87d54afa58a7ccb",
+    "v1-phase9-roles-gpu.json": "8711f8b023e368fa37fb268b0aca064b99a28314d0af6df43c068b515e6676bd",
+    "v1-gga-phase-9-roles-gpu.log": "3f0abce976463d6346504f4b89c3e8ee743a36a0d7ceb736f01648f3351851ca",
+    "v2-gga-phase-9-roles-gpu.ipynb": "e139408ce04f69e34760238ac356086d9cf8981f5e258d82e8aebd6e7d7e31c0",
+    "v2-kernel-metadata.json": "6d38e830940c2376c78047fab5a6e0dc3ab10ba27e4285a3a87d54afa58a7ccb",
+    "v2-phase9-roles-gpu.json": "67e7e3fb74220bb1f1b1898b3443b39d1a1fd2923ca1d4f7e6344e8ba6725f34",
+    "v2-gga-phase-9-roles-gpu.log": "7fb165148ad3ed6a4fa15d8447e8b5d08f07df9dcd299e311ece21d1ac205975",
+    "phase9-exploration-gameworld.json": "b4044303e5b65114402cd869dd6fe13ce6373b2d07b80feb6745592ec4967afc",
+    "phase9-transfert-etat-officiel.csv": "3ddc6cd9fb818083d08367e44476799535bbef34b884159bc76ed0f8ed942d4f",
+    "v2-notebook-kaggle-confirme.ipynb": "1bfe0551bd66af1c2ed95f3980fff384e70eddc00771d43835a10f56d65dbb7e",
+    "v2-metadata-kaggle-confirmee.json": "e47ffbfae56fb9acf669080cf6d51dcc755ca27fbb85f459ffa900346293e98a"
+  }
+}

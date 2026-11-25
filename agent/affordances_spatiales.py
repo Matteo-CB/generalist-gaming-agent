@@ -6,6 +6,7 @@ from heapq import heappop, heappush
 
 from agent.competences_spatiales import AgentSpatial
 from agent.competences_visuelles import NORD_EST_SUD_OUEST, RAMASSABLE, TRAVERSABLE, ajouter
+from agent.memoire_evenements import MemoireConditionnelle
 
 
 PASSAGES = {"fermee", "verrouillee"}
@@ -208,3 +209,58 @@ class AgentAffordances(AgentSpatial):
             return executer(positif if conditions[signe] else negatif)
 
         return executer(self.selection)
+
+
+class AgentAffordancesApprises(AgentAffordances):
+    """Apprend les effets vérifiables d'une interaction adjacente sur la vue RGB."""
+
+    def __init__(self, arbre):
+        super().__init__(arbre)
+        self.memoire_conditionnelle = MemoireConditionnelle((3, 4, 5), 7)
+        self.derniere_interaction = None
+
+    def _predicats_visibles(self, position):
+        devant = self.carte.get(position)
+        if devant is None:
+            return None
+        nature, attribut = devant
+        occupe = self.poche[0] != "vide"
+        return (int(occupe) | (int(occupe and self.poche[1] == attribut) << 1)
+                | (int(nature in MOBILES) << 2) | (int(nature == "verrouillee") << 3)
+                | (int(nature == "fermee") << 4) | (int(nature == "ouverte") << 5)
+                | (int(nature == "sol") << 6))
+
+    def _observer(self, vue):
+        super()._observer(vue)
+        if self.derniere_interaction is None:
+            return
+        position, avant, action, competence = self.derniere_interaction
+        self.derniere_interaction = None
+        apres = self._predicats_visibles(position)
+        if apres is None:
+            return
+        self.memoire_conditionnelle.observer_effet(avant, action, apres)
+        self.diagnostics["effets_appris"] += avant != apres
+        if competence is not None:
+            succes = competence.verifie(avant, apres)
+            self.diagnostics["competences_confirmees"] += succes
+            self.diagnostics["competences_contredites"] += not succes
+
+    def _executer(self, n):
+        reference = super()._executer(n)
+        position = ajouter(self.etat)
+        avant = self._predicats_visibles(position)
+        if avant is None:
+            return reference
+        competence = None
+        if (reference in (None, 1, 2) and self.vues[self.etat] >= 3 and avant & (8 | 16)
+                and self.sous_but in {"but", "ramasser"}):
+            options = [r for r in self.memoire_conditionnelle.competences_applicables(avant, 32)
+                       if r.commande == 5 and r.soutien >= 2]
+            if options:
+                competence = max(options, key=lambda r: r.soutien)
+                self.diagnostics["competences_appliquees"] += 1
+                reference = competence.commande
+        if reference in (3, 4, 5):
+            self.derniere_interaction = position, avant, reference, competence
+        return reference

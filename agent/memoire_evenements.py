@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict, deque
+from dataclasses import dataclass
 
 
 class MemoireEvenements:
@@ -69,6 +70,28 @@ class MemoireEvenements:
         self.precedent = etat, action
         return action
 
+@dataclass(frozen=True)
+class CompetenceConditionnelle:
+    commande: int
+    requis: int
+    exclus: int
+    efface: int
+    produit: int
+    soutien: int
+
+    @property
+    def conditions(self):
+        return self.requis, self.exclus, self.efface, self.produit
+
+    def predit(self, etat):
+        if (etat & self.requis) == self.requis and not etat & self.exclus:
+            return (etat & ~self.efface) | self.produit
+        return None
+
+    def verifie(self, avant, apres):
+        return self.predit(avant) == apres
+
+
 class MemoireConditionnelle:
     """Infère des préconditions binaires depuis des événements répétés et leurs contre-exemples."""
 
@@ -115,7 +138,7 @@ class MemoireConditionnelle:
                     exclus |= bit
                 echecs = filtres
             if not echecs:
-                hypotheses.append((requis, exclus, efface, produit, n))
+                hypotheses.append(CompetenceConditionnelle(a, requis, exclus, efface, produit, n))
         return tuple(hypotheses)
 
     def _predire(self, e, a):
@@ -123,18 +146,27 @@ class MemoireConditionnelle:
         if connus:
             v, n = connus.most_common(1)[0]
             return v if n * 2 > connus.total() else None
-        candidats = {(e & ~r) | s for p, q, r, s, _ in self.regles[a] if e & p == p and not (e & q)}
+        candidats = {v for regle in self.regles[a] if (v := regle.predit(e)) is not None}
         return next(iter(candidats)) if len(candidats) == 1 else None
+
+    def observer_effet(self, avant, action, apres):
+        self.exact[avant, action][apres] += 1
+        self.effectif[action] += 1
+        self.observations[action].append((avant, apres))
+        precedent = self.regles[action]
+        self.regles[action] = self._induire(action)
+        self.revisions += (tuple(r.conditions for r in precedent) !=
+                           tuple(r.conditions for r in self.regles[action]))
+
+    def competences_applicables(self, etat, objectif):
+        return tuple(r for regles in self.regles.values() for r in regles
+                     if (apres := r.predit(etat)) is not None and (apres & objectif) == objectif
+                     and self._predire(etat, r.commande) == apres)
 
     def choisir(self, etat, cible):
         if self.precedent is not None:
             avant, a = self.precedent
-            self.exact[avant, a][etat] += 1
-            self.effectif[a] += 1
-            self.observations[a].append((avant, etat))
-            precedent = self.regles[a]
-            self.regles[a] = self._induire(a)
-            self.revisions += (tuple(r[:4] for r in precedent) != tuple(r[:4] for r in self.regles[a]))
+            self.observer_effet(avant, a, etat)
         file = deque([(etat, None, 0)])
         vus = {etat}
         explorations = []

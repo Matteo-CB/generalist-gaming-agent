@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass
 from math import hypot, isfinite
 import re
@@ -15,6 +15,9 @@ from agent.dynamiques_causales import BanqueCausale
 from agent.interception_visuelle import ObjetVisuel, objets_visuels
 from agent.planification_terrain import couts_terrain
 from agent.protocole import Action
+from agent.roles_causaux import (EstimationIntervention, ExplorationCamera, FluxCamera, indice_spatial,
+                                probabilites_joueur, probabilites_objectif)
+from agent.roles_scene import decrire_scene
 from agent.vision_locale import _miniature_rgb
 
 try:
@@ -68,22 +71,27 @@ class ObjetPartage:
 
 
 class SuiviPartage:
-    def __init__(self, detecter=composantes_contraste):
+    def __init__(self, detecter=composantes_contraste, *, camera="mediane"):
         self.detecter = detecter
         self.pistes = {}
         self.reserve = {}
         self.prochain = 0
         self.camera = (0., 0.)
+        self.mode_camera = camera
+        self.flux = FluxCamera() if camera == "flux" else None
 
     def observer(self, image):
+        if self.flux is not None:
+            self.flux.observer(image)
         objets = self.detecter(image)[:28]
         couples = []
         for i, p in self.reserve.items():
+            cdx, cdy = self.flux.decalage(p.objet.x, p.objet.y) if self.flux is not None else (0., 0.)
             for j, o in enumerate(objets):
                 e = p.objet
                 if not .47 < o.taille / e.taille < 2.12:
                     continue
-                d = hypot(o.x - e.x - .45 * p.dx, o.y - e.y - .45 * p.dy)
+                d = hypot(o.x - e.x - .45 * p.dx - .65 * cdx, o.y - e.y - .45 * p.dy - .65 * cdy)
                 d += .85 * (abs(o.largeur - e.largeur) + abs(o.hauteur - e.hauteur))
                 if d <= .115:
                     couples.append((d + .014 * p.absent, i, j))
@@ -99,7 +107,7 @@ class SuiviPartage:
             pris.add(j)
         mouvements = [(p.dx, p.dy) for p in visibles.values() if p.observations >= 2]
         self.camera = (0., 0.)
-        if len(mouvements) >= 3:
+        if self.mode_camera != "aucune" and len(mouvements) >= 3:
             xy = np.asarray(mouvements)
             m = np.median(xy, axis=0)
             if np.mean(np.linalg.norm(xy - m, axis=1) <= .012) > .60:
@@ -114,6 +122,9 @@ class SuiviPartage:
         self.reserve = {**visibles, **absents}
 
     def deltas(self, piste):
+        if self.flux is not None and self.flux.affine is not None:
+            dx, dy = self.flux.decalage(piste.objet.x - piste.dx, piste.objet.y - piste.dy)
+            return piste.dx - dx, piste.dy - dy
         return piste.dx - self.camera[0], piste.dy - self.camera[1]
 
 
@@ -147,9 +158,24 @@ def objectif_spatial_public(texte):
 
 
 class EtatPartage:
-    def __init__(self, *, segmentation="contraste", mode="robuste", memoire=True):
-        self.suivi = SuiviPartage(objets_visuels if segmentation == "historique" else composantes_contraste)
-        self.banque = BanqueCausale(inertie=mode != "direct", retard=mode != "direct")
+    def __init__(self, *, segmentation="contraste", mode="robuste", memoire=True,
+                 methode_roles="probabiliste", camera="mediane", causal_actif=False, exploration=False):
+        self.suivi = SuiviPartage(objets_visuels if segmentation == "historique" else composantes_contraste,
+                                 camera=camera)
+        historique = methode_roles == "historique"
+        options = {} if historique else {"estimation": EstimationIntervention}
+        self.banque = BanqueCausale(inertie=mode != "direct", retard=mode != "direct", **options)
+        self.methode_roles = methode_roles
+        self.causal_actif = causal_actif
+        self.exploration = ExplorationCamera() if exploration else None
+        self.sondes = 0
+        self.couverture = Counter()
+        self.hypotheses_roles = {}
+        self.roles_conseilles = {}
+        self.conseil_jusqua = -1.
+        self.interactions = Counter()
+        self.indice = (0, 0)
+        self.cache_roles = None
         self.mode = mode
         self.memoire = memoire
         self.historique = deque(maxlen=16)
@@ -183,14 +209,69 @@ class EtatPartage:
                   reponse.get("tool", precedent.tool) == precedent.tool and
                   precedent.tool in {"press_key", "wait"})
         cle = precedent.params.get("key") if valide else None
+        precedentes = self.suivi.pistes
         self.suivi.observer(image)
+        if self.exploration is not None:
+            explore = precedent is not None and precedent.meta.get("phase") == "acgx9_exploration"
+            self.exploration.observer(self.suivi.flux, VECTEURS.get(cle, (0, 0)), valide=valide, explore=explore)
+            self.couverture["camera_exploitable"] += self.suivi.flux is not None and self.suivi.flux.affine is not None
+        if valide and self.methode_roles != "historique":
+            self.noter_interactions(precedentes)
         self.banque.ajouter(self.suivi, VECTEURS.get(cle, (0, 0)), contigu=valide)
         self.tours += 1
         self.temps = obs.elapsed_s
         self.historique.append((obs.elapsed_s, cle, tuple(self.suivi.pistes), valide))
         return True
 
+    def noter_interactions(self, precedentes):
+        intervenants = [i for i, r in self.roles.items() if r.get("contrôlé", 0.) > .7]
+        if not intervenants:
+            return
+        joueur = self.suivi.pistes.get(intervenants[0])
+        if joueur is None:
+            return
+        for i, p in precedentes.items():
+            if i not in self.suivi.pistes and hypot(p.objet.x - joueur.objet.x, p.objet.y - joueur.objet.y) < .07:
+                self.interactions[i] += 1
+        self.interactions = Counter({i: n for i, n in self.interactions.items() if i in self.suivi.reserve})
+
     def identifier_roles(self):
+        if self.methode_roles == "historique":
+            return self.identifier_roles_historiques()
+        if self.cache_roles is None or self.cache_roles[0] != self.tours:
+            self.cache_roles = self.tours, self.identifier_roles_probabilistes()
+        return self.cache_roles[1]
+
+    def identifier_roles_probabilistes(self):
+        pistes = self.suivi.pistes
+        indices = self.roles_conseilles if self.temps is not None and self.temps <= self.conseil_jusqua else {}
+        indices = {role: i for role, i in indices.items() if i in pistes and pistes[i].observations >= 2}
+        controle, modeles = probabilites_joueur(pistes, self.banque.candidats, indices)
+        self.hypotheses_roles = {"contrôlé": controle}
+        self.roles = {i: {"contrôlé": p} for i, p in controle.items() if i is not None}
+        i = max(controle, key=controle.get)
+        if i is None or controle[i] < .71:
+            self.cible = None
+            return None
+        if self.identification is None:
+            self.identification = self.tours
+            self.evenements.append(("commande_identifiee", self.tours, i))
+        self.couverture["joueur_identifie"] += 1
+        joueur = pistes[i]
+        objectifs = probabilites_objectif(pistes, joueur, indices, self.indice, self.interactions)
+        self.hypotheses_roles["objectif"] = objectifs
+        for j, p in objectifs.items():
+            if j is not None:
+                self.roles.setdefault(j, {})["objectif"] = p
+        j = max(objectifs, key=objectifs.get)
+        if j is None or objectifs[j] < .72:
+            self.cible = None
+            return None
+        self.couverture["cible_identifiee"] += 1
+        self.cible = j
+        return joueur, pistes[j], *modeles[i]
+
+    def identifier_roles_historiques(self):
         principal = self.banque.identifier()
         if principal is None:
             return None
@@ -244,8 +325,10 @@ class EtatPartage:
                            and (q := m.qualite()) is not None and q[1] <= 1.20 * erreur + .002
                            and q[0] > .0018 and q[2] > .006)
         vitesse = np.array(self.suivi.deltas(joueur))
-        couts = np.asarray([couts_terrain((m,), plans, vecteurs, delta, vitesse, self.banque.commandes)
-                            for m in modeles])
+        mouvement_cible = (None if self.methode_roles == "historique" else
+                           np.clip(self.suivi.deltas(cible), -.07, .07))
+        couts = np.asarray([couts_terrain((m,), plans, vecteurs, delta, vitesse, self.banque.commandes,
+                                        vitesse_cible=mouvement_cible) for m in modeles])
         couts = np.minimum(*np.split(couts, 2, axis=1))
         reference_i = commandes.index(cle)
         if reference.tool == "press_key" and not 120 <= reference.params.get("hold_ms", 160) <= 230:
@@ -263,6 +346,40 @@ class EtatPartage:
             risque += self.risque.get((joueur.identifiant, commandes[imin]), 0.)
         return PropositionPartagee(commandes[imin], float(gains[:, imin].mean()), incertitude, risque)
 
+    def proposer_sonde(self, reference, profil, outils):
+        if (not self.causal_actif or self.sondes >= 6 or self.identification is not None
+                or not 5 <= self.tours <= 30 or self.tours % 3 or len(self.suivi.pistes) < 2
+                or reference.meta.get("phase") not in {"navigation", "attente", "acgx_sonde"}):
+            return reference
+        comptes = Counter(cle for _, cle, _, valide in self.historique if valide)
+        touches = [c for c in profil.directions if profil.permet(c)]
+        if not touches:
+            return reference
+        touche = min(touches, key=lambda c: (comptes[c], c))
+        if comptes[touche] >= 2 or touche == reference.params.get("key"):
+            return reference
+        action = profil.action((touche,), outils, duree=130, phase="acgx9_sonde")
+        if profil.verifier(action, outils):
+            self.sondes += 1
+            return action
+        return reference
+
+    def explorer_hors_champ(self, reference, profil, outils):
+        if self.exploration is None or self.cible is not None or reference.meta.get("phase") not in {
+            "navigation", "attente", "acgx_sonde"
+        }:
+            return reference
+        commandes = {c: VECTEURS[c] for c in profil.directions if c in VECTEURS and profil.permet(c)}
+        commandes[None] = (0, 0)
+        touche = self.exploration.commande(commandes, reference.params.get("key"))
+        if touche is None:
+            return reference
+        action = profil.action((touche,), outils, duree=160, phase="acgx9_exploration")
+        if not profil.verifier(action, outils):
+            return reference
+        self.exploration.tentatives += 1
+        return action
+
     def verifier_effet(self, action):
         if not self.memoire or self.derniere is None or self.derniere.meta.get("phase") != "acgx9_plan":
             return
@@ -274,19 +391,62 @@ class EtatPartage:
             self.risque[jeton] *= .8
 
 
-def candidat_partage_phase9(base, *, segmentation="contraste", mode="robuste", memoire=True):
+def candidat_partage_phase9(base, *, segmentation="contraste", mode="robuste", memoire=True,
+                            methode_roles="probabiliste", camera="mediane", causal_actif=False,
+                            superviseur=True, exploration=False):
     class CandidatPartage(base):
         def reinitialiser_vision(self):
+            ancienne = getattr(self, "demande_partage", None)
+            if ancienne is not None:
+                ancienne[1].cancel()
             super().reinitialiser_vision()
-            self.etat_partage = EtatPartage(segmentation=segmentation, mode=mode, memoire=memoire)
+            self.etat_partage = EtatPartage(segmentation=segmentation, mode=mode, memoire=memoire,
+                                           methode_roles=methode_roles, camera=camera, causal_actif=causal_actif,
+                                           exploration=exploration)
             self.texte_partage = None
             self.profil_partage = None
+            self.demande_partage = None
+            self.prochain_conseil_partage = 0.
+
+        def _conseiller_partage(self, obs, brief, controles, etat):
+            if not superviseur or methode_roles == "historique" or self.executant is None or not hasattr(self.coach, "modele"):
+                return
+            if self.demande_partage is not None:
+                origine, futur = self.demande_partage
+                if not futur.done():
+                    return
+                self.demande_partage = None
+                if 0 <= obs.elapsed_s - origine <= 2.8:
+                    try:
+                        roles = futur.result()
+                    except (OSError, RuntimeError, TypeError, ValueError):
+                        roles = {}
+                    if roles:
+                        etat.roles_conseilles = roles
+                        etat.conseil_jusqua = origine + 3.5
+                        etat.couverture["conseil_recu"] += 1
+                else:
+                    etat.couverture["conseil_perime"] += 1
+            if obs.elapsed_s < self.prochain_conseil_partage or len(etat.suivi.pistes) < 2 or etat.tours < 6:
+                return
+            pistes = sorted(etat.suivi.pistes.values(), key=lambda p: (-p.observations, p.identifiant))[:18]
+            positions = [[p.identifiant, round(p.objet.x, 3), round(p.objet.y, 3),
+                          round(p.dx, 3), round(p.dy, 3)] for p in pistes]
+            # Le même exécuteur garde un seul appel GPU à la fois. Une demande de
+            # rôles en attente peut ainsi passer après le conseil déjà lancé.
+            futur = self.executant.submit(decrire_scene, self.coach, obs.image, brief, controles, positions,
+                                          "Identified tracks mark visible objects only. O is the location to reach.",
+                                          annoter=True)
+            self.demande_partage = obs.elapsed_s, futur
+            self.prochain_conseil_partage = obs.elapsed_s + 4.
+            etat.couverture["conseil_demande"] += 1
 
         def _choisir_action(self, obs, outils_disponibles, doit_demarrer):
             reference = super()._choisir_action(obs, outils_disponibles, doit_demarrer)
             etat = self.etat_partage
+            brief = str(obs.info.get("description", ""))
             if (doit_demarrer or obs.program_left_s > 0 or not {"press_key", "wait"} <= outils_disponibles
-                    or not objectif_spatial_public(str(obs.info.get("description", "")))):
+                    or not objectif_spatial_public(brief)):
                 etat.invalider()
                 return reference
             texte = str(obs.info.get("controls", ""))
@@ -297,11 +457,23 @@ def candidat_partage_phase9(base, *, segmentation="contraste", mode="robuste", m
             if len(profil.directions) < 2 or not etat.observer(obs):
                 etat.invalider()
                 return reference
+            etat.indice = indice_spatial(brief) if methode_roles != "historique" else (0, 0)
+            self._conseiller_partage(obs, brief, texte, etat)
+            etat.couverture["observe"] += 1
             if (etat.memoire and etat.historique[-1][-1] and etat.cible is not None
                     and (identites := etat.identifier_roles()) is not None and not identites[2].retard):
                 etat.verifier_effet(identites)
             proposition = etat.proposer(profil, reference)
+            if methode_roles != "historique" and reference.meta.get("phase") not in {
+                "navigation", "attente", "repli", "acgx_sonde", "commande_repli"
+            }:
+                proposition = None
             action = arbitrer_partage(proposition, reference, profil, outils_disponibles)
+            etat.couverture["propositions"] += proposition is not None
+            if action is reference:
+                action = etat.explorer_hors_champ(reference, profil, outils_disponibles)
+            if action is reference:
+                action = etat.proposer_sonde(reference, profil, outils_disponibles)
             etat.appliquees += action is not reference
             etat.compter(action)
             return action

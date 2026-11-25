@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 
-def couts_terrain(modeles, plans, commandes, erreur, vitesse, precedentes):
+def couts_terrain(modeles, plans, commandes, erreur, vitesse, precedentes, *, vitesse_cible=None):
     couts = []
     for modele in modeles:
         p = np.zeros((len(plans), 2))
@@ -18,7 +18,8 @@ def couts_terrain(modeles, plans, commandes, erreur, vitesse, precedentes):
             x = np.column_stack((np.ones(len(plans)), u, v * 12)) if modele.inertiel else np.column_stack((np.ones(len(plans)), u))
             v = np.clip(x @ modele.poids, -.16, .16)
             p += v
-            distance = np.linalg.norm(erreur - p, axis=1)
+            erreur_relative = erreur if vitesse_cible is None else erreur + (tour + 1) * vitesse_cible
+            distance = np.linalg.norm(erreur_relative - p, axis=1)
             cout_min = np.minimum(cout_min, distance)
         couts.append(.30 * cout_min + .70 * distance + .52 * np.linalg.norm(v, axis=1))
     resultats = np.asarray(couts)

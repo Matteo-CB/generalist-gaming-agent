@@ -129,9 +129,11 @@ def main():
     base = phase8_exportee()
     champion, empreinte = revision_phase8("champion")
     acteurs = {
-        "champion": champion, "phase8": base, "historique": candidat_partage_phase9(base, segmentation="historique"),
-        "direct": candidat_partage_phase9(base, mode="direct"),
-        "sans_memoire": candidat_partage_phase9(base, memoire=False), "robuste": candidat_partage_phase9(base),
+        "champion": champion, "phase8": base,
+        "historique": candidat_partage_phase9(base, segmentation="historique", methode_roles="historique"),
+        "direct": candidat_partage_phase9(base, mode="direct", methode_roles="historique"),
+        "sans_memoire": candidat_partage_phase9(base, memoire=False, methode_roles="historique"),
+        "robuste": candidat_partage_phase9(base, methode_roles="historique"),
     }
     resultats = []
     for famille in lot["familles"]:

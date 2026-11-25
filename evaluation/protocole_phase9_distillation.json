@@ -1,0 +1,12 @@
+{
+ "entrainement": "Pong JAXtari 0.2.0. Trajectoires chronologiques d'un PPO pendant l'apprentissage. Compression des observations RGB en octets pour réutilisation.",
+ "graines_apprentissage": [8369],
+ "budget_decisions_par_bras": 100352,
+ "environnements_vectorises": 32,
+ "horizon_rollout": 64,
+ "validation": ["pong", "freeway", "asterix"],
+ "graines_validation": [11113, 11117, 11119, 11131, 11149, 11159, 11161, 11171],
+ "tentatives": 3,
+ "evaluation_decisions": 512,
+ "regles": "Comparer PPO professeur, élève avec contexte remis à zéro, élève à contexte conservé entre tentatives du même environnement et hasard. Familles Freeway et Asterix jamais fournies à l'entraînement. Ne pas conclure sur la mémoire entre des jeux différents."
+}

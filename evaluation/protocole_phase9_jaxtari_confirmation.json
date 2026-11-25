@@ -1,0 +1,14 @@
+{
+ "environnement": "JAXtari 0.2.0, pack de sprites de remplacement, 4 pas natifs par décision",
+ "apprentissage": ["pong"],
+ "validation": ["asterix", "spaceinvaders"],
+ "familles_reservees": {"asterix": "collecte/évitement, réplication sur nouvelles graines", "spaceinvaders": "combat à distance, nouvelle famille"},
+ "graines_apprentissage": [8563],
+ "graines_validation": [10357, 10369, 10391, 10427, 10429, 10433, 10453, 10457, 10459, 10463, 10477, 10487, 10499, 10501, 10513, 10529],
+ "variantes": ["hasard", "dagger", "residu"],
+ "budget_decisions_par_bras": 100352,
+ "environnements_vectorises": 32,
+ "horizon_rollout": 64,
+ "evaluation_decisions": 960,
+ "regles": "Lot prospectif après le pilote. Nouveau seed de collecte et seize paires. Gain résiduel requis sur les deux familles par rapport au hasard et à DAgger. Informer sans promotion Kaggle."
+}

@@ -1,0 +1,14 @@
+{
+ "environnement": "JAXtari 0.2.0, pack alternatif documenté, 4 pas natifs par décision",
+ "apprentissage": ["pong"],
+ "validation": ["pong", "freeway", "asterix"],
+ "familles_reservees": {"freeway": "traversée avec risques mobiles", "asterix": "collecte et évitement"},
+ "graines_apprentissage": [8369],
+ "graines_validation": [9521, 9539, 9547, 9551, 9587, 9601, 9613, 9623],
+ "variantes": ["hasard", "dagger", "ppo", "residu", "distillation"],
+ "budget_decisions_par_bras": 100352,
+ "environnements_vectorises": 32,
+ "horizon_rollout": 64,
+ "evaluation_decisions": 640,
+ "regles": "L'élève ne reçoit que RGB, action précédente, récompense passée et masque public légal. L'enseignant d'entraînement Pong utilise l'état natif publié du simulateur. Le résidu réutilise DAgger gelé, dont le coût est déclaré. Distillation pilote sur trajectoires ordonnées par qualité de l'expert. Bloquer l'échelle supérieure sans gain en jeu fermé sur les sorties réservées."
+}

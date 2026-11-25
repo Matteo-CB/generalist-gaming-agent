@@ -86,13 +86,15 @@ def degrader(image, bruit):
         return np.asarray(jpeg.resize((dimension, dimension), Image.Resampling.BILINEAR).convert("RGB"))
 
 
-def episode(nom, but, graine, budget, variante, decodeur):
+def episode(nom, but, graine, budget, variante, decodeur, *, fabrique=None):
     import jax
 
     rgb = variante != "natif"
     params, reset, step = creer(nom, budget, rgb)
     t = reset(params, jax.random.key(graine))
-    agent = AgentSpatial(AMORCE) if variante == "memoire_rgb" else AgentAffordances(AMORCE)
+    if fabrique is None:
+        fabrique = AgentSpatial if variante == "memoire_rgb" else AgentAffordances
+    agent = fabrique(AMORCE)
     rng = Random(graine)
     bruit = (np.array([rng.uniform(.85, 1.08) for _ in range(3)]), rng.choice((196, 224, 280)), rng.randint(75, 91))
     latences, score = [], 0.

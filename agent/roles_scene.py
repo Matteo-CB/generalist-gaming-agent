@@ -4,7 +4,7 @@ from __future__ import annotations
 import io
 import json
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROLES_SCENE = {"J": "joueur", "O": "objectif", "D": "danger", "R": "ressource", "I": "interaction"}
 
@@ -28,10 +28,16 @@ def lire_roles_scene(texte, identifiants):
     return roles
 
 
-def decrire_scene(coach, jpeg, brief, controles, pistes, contexte):
+def decrire_scene(coach, jpeg, brief, controles, pistes, contexte, *, annoter=False):
     with Image.open(io.BytesIO(jpeg)) as image:
         mini = image.convert("RGB")
     mini.thumbnail((448, 300))
+    if annoter:
+        desen = ImageDraw.Draw(mini)
+        for i, x, y, _, _ in pistes:
+            px, py = round(x * mini.width), round(y * mini.height)
+            desen.ellipse((px-3, py-3, px+3, py+3), outline="white", width=1)
+            desen.text((px+4, py-7), str(i), fill="white", stroke_width=1, stroke_fill="black")
     consigne = (
         'Return compact JSON array [[id,"O"],[id,"D"]], no prose. Identify the most relevant tracks. '
         'J controlled avatar, O immediate objective or combat opponent, D hazard or projectile, '

@@ -49,13 +49,14 @@ class EstimationCausale:
 
 
 class BanqueCausale:
-    def __init__(self, *, inertie=True, retard=True):
+    def __init__(self, *, inertie=True, retard=True, estimation=EstimationCausale):
         self.candidats = {}
         self.vitesses = {}
         self.commandes = deque([(0., 0.)] * 3, maxlen=3)
         self.instant = 0
         self.inertie = inertie
         self.retard = retard
+        self.estimation = estimation
         self.transitions = deque(maxlen=160)
 
     def ajouter(self, suivi, commande, *, contigu):
@@ -70,7 +71,7 @@ class BanqueCausale:
                     continue
                 if i not in self.candidats:
                     self.candidats[i] = [
-                        EstimationCausale(inertiel, retard)
+                        self.estimation(inertiel, retard)
                         for inertiel in ((False, True) if self.inertie else (False,))
                         for retard in range(3 if self.retard else 1)
                     ]

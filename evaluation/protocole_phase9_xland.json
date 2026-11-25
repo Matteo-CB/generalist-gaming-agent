@@ -1,0 +1,13 @@
+{
+  "mode": "XLand-MiniGrid indépendant, décisions accélérées, agent CPU RGB",
+  "familles": [
+    ["MiniGrid-BlockedUnlockPickUp", "ramasser"],
+    ["MiniGrid-UnlockPickUp", "ramasser"],
+    ["MiniGrid-LockedRoom", "but"]
+  ],
+  "graines": [37223, 37243, 37253, 37273],
+  "budget": 320,
+  "variantes": ["reference", "effets_appris"],
+  "critere": "Comparer succès et score appariés et vérifier chaque intervention. Une décision sans soutien ou une hypothèse contredite conserve le retour au planificateur existant.",
+  "portee": "Transfert du modèle d'effets à un vrai environnement de benchmark. Décodage avec prototypes du rendu public. Pas de mesure Gemma ou Kaggle."
+}

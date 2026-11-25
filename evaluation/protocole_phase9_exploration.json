@@ -1,0 +1,14 @@
+{
+  "mode": "Diagnostic temps réel CPU du déplacement exploratoire à partir des pixels.",
+  "acteurs": ["roles_flux", "roles_exploration"],
+  "budget_decisions": 135,
+  "cadence_s": 0.18,
+  "repetitions": 2,
+  "isoler_acteurs": true,
+  "cas": [
+    ["03_astray", "03_03", 42, "navigation_et_sortie_hors_champ"],
+    ["03_astray", "03_02", 42, "variante_de_niveau"]
+  ],
+  "criteres": "Un modèle de mouvement appris doit autoriser des décisions légales et produire un meilleur progrès apparié. Les deux niveaux documentent l'effet local, avec graines natives uniquement. Aucune conclusion sur une famille indépendante ou C08.",
+  "activation": "Photométrie stable, réponse aux commandes supérieure au modèle passif, zone future moins visitée. Retour à la référence si les observations contredisent la prédiction."
+}
