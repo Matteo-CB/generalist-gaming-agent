@@ -171,7 +171,7 @@ def downward_drift16(clusters, samples):
         shifts=b-a[0]
         dx,dy=shifts[np.linalg.norm(shifts,axis=1).argmin()]
         motions.append(dy>=1. and abs(dx)<=max(1.,dy*.5))
-    return len(motions)>=3 and sum(motions)>=.75*len(motions)
+    return bool(len(motions)>=3 and sum(motions)>=.75*len(motions))
 
 
 class Pilot16:

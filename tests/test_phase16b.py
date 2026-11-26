@@ -1,5 +1,6 @@
 from concurrent.futures import Future
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -7,7 +8,7 @@ import pytest
 
 from gga.protocol import Observation, tools, validate
 from agent.autopilot15 import Geometrie15
-from agent.phase16a import capacites16a
+from agent.phase16a import capacites16a, downward_drift16
 from agent.phase16b import (
     AgentPhase16B, Decision16B, Pilot16B, compile_pilot16b, directions16b, read16b, schema16b, to_grid16b,
 )
@@ -191,3 +192,11 @@ def test_gate_coach_requires_zero_errors():
     assert gates16b(r)["seuil_envoi"]
     rows[0]["stats"]["compteurs"]["coach_erreurs"]=1
     assert not gates16b(r)["seuil_envoi"]
+
+
+def test_scene_features_serialize_numpy_motion_votes():
+    cluster=replace(table()[0],causal_motion=.5)
+    before=frame()
+    after=np.roll(before,3,axis=0)
+    feature=downward_drift16((cluster,),[(before,None,after)]*3)
+    assert json.dumps({"falling":feature})=='{"falling": true}'
