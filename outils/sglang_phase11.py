@@ -20,13 +20,16 @@ from outils.sglang_phase10 import SGLangLocal10
 
 
 class SGLangLocal11(SGLangLocal10):
-    def __init__(self, *, delai=360, mtp=True, roues_locales=True, poids_locaux=True):
+    def __init__(self, *, delai=360, mtp=True, roues_locales=True, poids_locaux=True, fp8ple=False):
         super().__init__(delai=delai)
         self.log = self.log.with_name("phase11-sglang.log")
         self.origine = time.monotonic()
         self.mtp = mtp
         self.roues_locales = roues_locales
         self.poids_locaux = poids_locaux
+        self.fp8ple = fp8ple
+        self.roues_pretes = threading.Event()
+        self.arret_prefetch = threading.Event()
         self.opener = build_opener(ProxyHandler({}))
         self.verrous_log = threading.Lock()
 
@@ -107,6 +110,7 @@ class SGLangLocal11(SGLangLocal10):
         uv.write_bytes(uv_bin)
         uv.chmod(0o755)
         python = self.dossier/"python/bin/python3.12"
+        self.roues_pretes.set()
         self._commande([uv,"venv","--python",python,venv], "uv-venv", env, echeance)
         (sgl,) = roues.glob("sglang-*.whl")
         self._commande([uv,"pip","install","--python",venv/"bin/python","--no-index",
@@ -163,7 +167,8 @@ class SGLangLocal11(SGLangLocal10):
         self._trace("poids", f"copie parallèle de {len(fichiers)} shards ({total/2**30:.1f} Gio)")
         def copier(item):
             origine,dest,taille=item
-            shutil.copyfile(origine,dest)
+            with origine.open("rb") as src, dest.open("xb") as dst:
+                shutil.copyfileobj(src,dst,length=8*2**20)
             if dest.stat().st_size!=taille:
                 raise IOError(f"Transfert incomplet de {origine.name}")
             return taille
@@ -178,6 +183,24 @@ class SGLangLocal11(SGLangLocal10):
                     self._trace("poids", f"{courant/2**30:.1f}/{total/2**30:.1f} Gio")
         self._trace("poids", f"copie terminée en {time.monotonic()-t0:.1f} s")
         return tuple(vues)
+
+    def _prechauffer(self, modele, fin):
+        if not self.roues_pretes.wait(timeout=max(0,fin-time.monotonic())):
+            return
+        index=json.loads((modele/"model.safetensors.index.json").read_text())
+        noms=sorted(set(index["weight_map"].values()))
+        self._trace("poids",f"lecture anticipée de {len(noms)} shards du montage")
+        def lire(nom):
+            try:
+                buffer=bytearray(16*2**20)
+                with (modele/nom).open("rb",buffering=0) as f:
+                    while not self.arret_prefetch.is_set() and time.monotonic()<fin and f.readinto(buffer):
+                        pass
+            except OSError as e:
+                self._trace("poids",f"lecture anticipée {nom}: {e}")
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for _ in pool.map(lire,noms):
+                pass
 
     def arreter(self):
         proc = self.processus
@@ -223,10 +246,12 @@ class SGLangLocal11(SGLangLocal10):
                    UV_PYTHON_DOWNLOADS="never", PYTHONNOUSERSITE="1", HF_HUB_OFFLINE="1",
                    TRANSFORMERS_OFFLINE="1", HF_DATASETS_OFFLINE="1", NO_PROXY="127.0.0.1,localhost",
                    PYTHONUNBUFFERED="1", UV_CONCURRENT_DOWNLOADS="12", UV_CONCURRENT_INSTALLS="8")
-        cible, brouillon = self._modeles(mtp=False)
+        slug=("albucino-qwen3.8-flash-next-w4a16-fp8ple" if self.fp8ple else
+              "intel-qwen3.8-flash-next-w4a16-autoround")
+        cible, brouillon = self._modeles(mtp=False,cible_slug=slug)
         if self.mtp:
             try:
-                _, brouillon=self._modeles(mtp=True)
+                _, brouillon=self._modeles(mtp=True,cible_slug=slug)
             except (OSError,RuntimeError,ValueError,KeyError) as e:
                 self._trace("repli", f"drafter indisponible avant chargement ({e})")
         copie=None
@@ -234,6 +259,8 @@ class SGLangLocal11(SGLangLocal10):
         if self.poids_locaux:
             pool=ThreadPoolExecutor(max_workers=1)
             copie=pool.submit(self._copier_poids,(cible,brouillon))
+        else:
+            threading.Thread(target=self._prechauffer,args=(cible,fin),daemon=True).start()
         try:
             venv = self._paquets(env, fin)
             if copie is not None:
@@ -251,7 +278,9 @@ class SGLangLocal11(SGLangLocal10):
         self._cuda(venv,env)
         if brouillon is not None:
             try:
-                return self._serveur(self._arguments(venv,cible,brouillon),env,fin,"mtp")
+                serveur=self._serveur(self._arguments(venv,cible,brouillon),env,fin,"mtp")
+                self.arret_prefetch.set()
+                return serveur
             except (OSError,RuntimeError,ValueError,KeyError) as e:
                 self._trace("repli", f"MTP indisponible ({e}), relance sans drafter")
                 self.arreter()
@@ -260,3 +289,5 @@ class SGLangLocal11(SGLangLocal10):
         except (OSError,RuntimeError):
             self.arreter()
             raise
+        finally:
+            self.arret_prefetch.set()

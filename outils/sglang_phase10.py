@@ -97,8 +97,8 @@ class SGLangLocal10:
                    SGLANG_MAMBA_CONV_DTYPE="bfloat16",SGLANG_NUMA_BIND_V2="false",
                    SGLANG_MM_PREPROCESS_DEVICE="cpu",NUMPY_MADVISE_HUGEPAGE="0")
 
-    def _modeles(self, mtp=True):
-        cible=self._fichier("model.safetensors.index.json","intel-qwen3.8-flash-next-w4a16-autoround").parent
+    def _modeles(self, mtp=True, *, cible_slug="intel-qwen3.8-flash-next-w4a16-autoround"):
+        cible=self._fichier("model.safetensors.index.json",cible_slug).parent
         q=json.loads((cible/"config.json").read_text())["quantization_config"]
         if q.get("quant_method") != "auto-round" or q.get("bits") != 4:
             raise ValueError("Qwen doit être en AutoRound quatre bits.")

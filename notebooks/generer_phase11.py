@@ -12,6 +12,7 @@ from notebooks.generer_phase10 import assembler_phase10, DATASETS10, MODELES10, 
 
 
 RACINE11 = Path(__file__).resolve().parents[1]
+FP8PLE11 = "dfranzen/albucino-qwen3.8-flash-next-w4a16-fp8ple/Transformers/default/1"
 
 
 def corps11(chemin, imports=()):
@@ -31,7 +32,7 @@ def agent_phase11_code():
     return resultat
 
 
-def preparer11(source, sortie, slug, type_run, *, sans_mtp=False, montage_direct=False, revision=None):
+def preparer11(source, sortie, slug, type_run, *, sans_mtp=False, montage_direct=False, fp8ple=False, revision=None):
     metadata = json.loads((source/"kernel-metadata.json").read_bytes())
     notebook = json.loads((source/metadata["code_file"]).read_bytes())
     originales = {c["id"]: c for c in notebook["cells"]}
@@ -40,7 +41,8 @@ def preparer11(source, sortie, slug, type_run, *, sans_mtp=False, montage_direct
     nom=slug.split("/",1)[1]
     metadata.update(id=slug,title=nom.replace("-"," "),code_file=nom+".ipynb",
                     dataset_sources=[*DATASETS10, *(NAVIGATEUR10 if type_run=="banc" else ())],
-                    model_sources=[MODELES10["qwen"], *([MODELES10["draft"]] if not sans_mtp else [])])
+                    model_sources=[FP8PLE11 if fp8ple else MODELES10["qwen"],
+                                   *([MODELES10["draft"]] if not sans_mtp else [])])
 
     def cellule(identifiant, code):
         compile(code, identifiant+".py","exec")
@@ -49,7 +51,7 @@ def preparer11(source, sortie, slug, type_run, *, sans_mtp=False, montage_direct
     notebook["cells"]=[originales["gga-setup"]]
     serveur=(RACINE11/"outils/sglang_phase10.py").read_text(encoding="utf-8")
     serveur+="\n"+corps11("outils/sglang_phase11.py",("from outils.",))
-    serveur+=f"\nserveur11 = SGLangLocal11(mtp={not sans_mtp!r}, roues_locales={not montage_direct!r}, poids_locaux={not montage_direct!r}).demarrer()\n"
+    serveur+=f"\nserveur11 = SGLangLocal11(mtp={not sans_mtp!r}, poids_locaux={not montage_direct!r}, fp8ple={fp8ple!r}).demarrer()\n"
     serveur+="os.environ['GGA_PHASE11_BACKEND']='sglang'\n"
     notebook["cells"].append(cellule("gga-phase11-sglang",serveur))
     code=None
@@ -66,7 +68,7 @@ def preparer11(source, sortie, slug, type_run, *, sans_mtp=False, montage_direct
     for c in notebook["cells"]:
         c.update(execution_count=None,outputs=[])
     sortie.mkdir(parents=True,exist_ok=True)
-    preuve={"revision":revision,"type":type_run,"mtp":not sans_mtp,"roues_locales":not montage_direct,
+    preuve={"revision":revision,"type":type_run,"mtp":not sans_mtp,"poids_locaux":not montage_direct,"fp8ple":fp8ple,
             "agent_sha256":hashlib.sha256(code.encode()).hexdigest() if code else None,
             "modeles":metadata["model_sources"]}
     for n, valeur in ((metadata["code_file"],notebook),("kernel-metadata.json",metadata)):
@@ -85,10 +87,12 @@ def main():
     p.add_argument("--type",choices=("probe","banc","qualification"),required=True)
     p.add_argument("--sans-mtp",action="store_true")
     p.add_argument("--montage-direct",action="store_true")
+    p.add_argument("--fp8ple",action="store_true")
     p.add_argument("--revision")
     a=p.parse_args()
     print(json.dumps(preparer11(a.source,a.destination,a.slug,a.type,
-                                sans_mtp=a.sans_mtp,montage_direct=a.montage_direct,revision=a.revision)))
+                                sans_mtp=a.sans_mtp,montage_direct=a.montage_direct,
+                                fp8ple=a.fp8ple,revision=a.revision)))
 
 
 if __name__=="__main__":
