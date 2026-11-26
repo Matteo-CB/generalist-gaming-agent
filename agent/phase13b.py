@@ -83,7 +83,7 @@ def syntaxe13b(cap, ops):
     return "^(?:"+"|".join(formes or ["wait"])+")$"
 
 
-def schema13b(cap, ops):
+def schema13b(cap, ops, *, voir_max=96):
     syntaxe = syntaxe13b(cap, ops)
     action = {"type":"string", "pattern":syntaxe}
     singleton = {"type":"array", "minItems":1, "maxItems":1,
@@ -91,7 +91,7 @@ def schema13b(cap, ops):
     ordre = {"type":"array", "minItems":2, "maxItems":4, "items":action}
     return {"type":"json_schema","json_schema":{"name":"plan_legal","strict":True,"schema":{
         "type":"object","additionalProperties":False,"required":["see","plan"],
-        "properties":{"see":{"type":"string","maxLength":96},"plan":{"anyOf":[singleton,ordre]}}}}}
+        "properties":{"see":{"type":"string","maxLength":voir_max},"plan":{"anyOf":[singleton,ordre]}}}}}
 
 
 def intention13b(texte, touches, ops):
@@ -116,7 +116,7 @@ def intention13b(texte, touches, ops):
     return cles,cible
 
 
-def compiler13b(plan, cap, ops, w, h, held=()):
+def compiler13b(plan, cap, ops, w, h, held=(), *, tenir_final=False):
     if not plan or len(plan)>4:
         return None
     if plan==["continue"]:
@@ -141,7 +141,7 @@ def compiler13b(plan, cap, ops, w, h, held=()):
         xy = {"x":position[0],"y":position[1]} if position is not None else {}
         pas.append({"keys":cles,"buttons":boutons,"duration_ms":ms,**xy})
 
-    for cles,pointeur in intentions:
+    for i,(cles,pointeur) in enumerate(intentions):
         if not unique and precedentes.intersection(cles):
             ajouter([],[],RELACHE13B)
         op, positions = pointeur or ("", (None,))
@@ -157,9 +157,12 @@ def compiler13b(plan, cap, ops, w, h, held=()):
             ajouter(cles,["right" if op=="r" else "left"],CLIC13B,xy)
             ajouter(tenue,[],HORIZON13B-130 if unique else RELACHE13B,xy)
         else:
-            ajouter(cles,["left"] if op=="h" else [],HORIZON13B if unique else TAP13B,xy)
+            duree=HORIZON13B if unique else TAP13B
+            if tenir_final and not unique and op=="h" and i==len(intentions)-1:
+                duree=max(TAP13B,HORIZON13B-sum(p["duration_ms"] for p in pas))
+            ajouter(cles,["left"] if op=="h" else [],duree,xy)
         precedentes=set(pas[-1]["keys"])
-    if not unique:
+    if not unique and not (tenir_final and intentions[-1][1] and intentions[-1][1][0]=="h"):
         ajouter([],[],0)
     action=Action("sequence",grille_vers_pixels({"steps":pas},w,h),{"phase":"vlm13b"})
     return cap.verifier(action,w,h)
@@ -240,10 +243,13 @@ class Effet13B:
 
 
 class ClientQwen13B(ClientQwen12):
+    tokens_acteur=76
+    tokens_coach=88
+
     def __call__(self, image, dyn, *, systeme, stable, schema=None, coach=False):
         buf=io.BytesIO()
         image.save(buf,format="JPEG",quality=83)
-        data={"model":"phase11-qwen","temperature":0,"max_tokens":88 if coach else 76,
+        data={"model":"phase11-qwen","temperature":0,"max_tokens":self.tokens_coach if coach else self.tokens_acteur,
               "chat_template_kwargs":{"enable_thinking":False},
               "messages":[{"role":"system","content":systeme},{"role":"user","content":[
                   {"type":"text","text":stable+"\n"+dyn},
@@ -269,10 +275,14 @@ def relais13b(image,dyn,*,systeme,stable,schema=None,coach=False):
 
 
 class AgentPhase13B(AgentPhase12):
+    prompt_acteur13b=ACTEUR13B
+    construire_schema13b=staticmethod(schema13b)
+    client13b=ClientQwen13B
+
     def __init__(self, backend=None):
         if backend is None:
             mode=os.environ.get("GGA_PHASE13B_BACKEND") or os.environ.get("GGA_PHASE11_BACKEND")
-            backend=relais13b if mode=="relais" else ClientQwen13B()
+            backend=relais13b if mode=="relais" else self.client13b()
         super().__init__(backend)
         self.etat13b()
 
@@ -320,13 +330,13 @@ class AgentPhase13B(AgentPhase12):
         but=str(obs.info.get("description",""))
         controles=str(obs.info.get("controls",""))
         self.cap,self.ops12=capacites13b(controles,but,tools)
-        self.schema13b=schema13b(self.cap,self.ops12)
+        self.schema13b=self.construire_schema13b(self.cap,self.ops12)
         self.grammaire13b=re.compile(syntaxe13b(self.cap,self.ops12))
         cles=", ".join(self.cap.cles.values()) or "none"
         formats={"m":"m500,500","c":"c500,500","r":"r500,500","h":"h500,500","d":"d200,500>700,500"}
         souris=", ".join(f"{formats[k]} {v}" for k,v in self.ops12.items()) or "none"
         commun=f"Goal: {compact_brief10(but,600)}\nControls: {compact_brief10(controles,620)}\nLegal keys: {cles}\nPointer ops (grid 0..999): {souris}"
-        self.systeme12=ACTEUR13B+"\n"+commun
+        self.systeme12=self.prompt_acteur13b+"\n"+commun
         self.systeme_coach13b=COACH13B+"\n"+commun
         autorisees={k.casefold():k for k in self.cap.cles.values()}
         self.relance13b=tuple(dict.fromkeys(k for m in KEY_START13B.finditer(controles)
@@ -374,6 +384,12 @@ class AgentPhase13B(AgentPhase12):
         self.statistiques["coach_demandes"]+=1
         return True
 
+    def _lire_plan_acteur13b(self, texte, fin):
+        return lire_plan12(texte)
+
+    def _compiler_plan_acteur13b(self, plan, w, h, held):
+        return plan,compiler13b(plan,self.cap,self.ops12,w,h,held)
+
     def _plan13b(self, obs, t, maintenant, w, h):
         if self.a_venir is None or not self.a_venir[-1].done():
             return
@@ -389,12 +405,15 @@ class AgentPhase13B(AgentPhase12):
             self.statistiques["acteur_tronques"]+=stop=="length"
             self.latences_inference_ms.append(ms)
             self.cache_acteur.append(cache)
-            see,plan=lire_plan12(texte)
+            see,plan=self._lire_plan_acteur13b(texte,stop)
             if see:
                 self.see_exemples.append({"t_s":origine_t,"see":see,"plan":plan})
             conforme=plan and (plan in (["wait"],["continue"]) or
                                all(p not in {"wait","continue"} and self.grammaire13b.fullmatch(p) for p in plan))
-            action=compiler13b(plan,self.cap,self.ops12,w,h,(obs.held or {}).get("keys") or ()) if conforme else None
+            if conforme:
+                plan,action=self._compiler_plan_acteur13b(plan,w,h,(obs.held or {}).get("keys") or ())
+            else:
+                action=None
             if action is None:
                 self.reponses_invalides.append(texte[:240])
                 return
