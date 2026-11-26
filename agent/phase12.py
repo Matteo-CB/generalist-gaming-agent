@@ -36,7 +36,7 @@ COACH12 = (
     'and a failure to avoid. Output four short lines STATE: MENU|PLAYING|GAME_OVER, MECHANICS:, STRATEGY:, AVOID:.'
 )
 POINTEUR12 = re.compile(r"([mchrd])\s*([0-9]{1,3})(?:\s*,\s*|\s+)([0-9]{1,3})", re.I)
-SEPARATEUR_POINTEUR12 = re.compile(r"(?<=[0-9])(?:\s*->\s*|\s+)(?=[mchrd]\s*[0-9])", re.I)
+SEPARATEUR_INTENTIONS12 = re.compile(r"\s*->\s*|(?<=[0-9])\s+(?=[mchrd]\s*[0-9])", re.I)
 TOUCHE_IMPERATIVE12 = re.compile(r"press\s+([a-z0-9]+)(?:\s+to\s+(?:start|restart|continue|resume)(?:\s+(?:the\s+)?game)?)?", re.I)
 CLIC_DROIT12 = re.compile(r"\bright[- ]click\b|\bright mouse button\b|\bclic droit\b", re.I)
 MAINTIEN12 = re.compile(
@@ -92,8 +92,8 @@ def compiler_plan12(plan, cap, ops, largeur, hauteur, horizon):
     if not plan or "sequence" not in cap.outils:
         return None, ()
     touches = {t.casefold(): t for t in cap.cles.values()}
-    segments = [s for texte in plan for s in SEPARATEUR_POINTEUR12.split(texte)]
-    if len(segments) > 4:
+    segments = [s for texte in plan for s in SEPARATEUR_INTENTIONS12.split(texte)]
+    if len(segments) > 8:
         return None, ()
     intentions = []
     for texte in segments:
@@ -104,8 +104,9 @@ def compiler_plan12(plan, cap, ops, largeur, hauteur, horizon):
         if s.casefold() != "wait":
             for partie in s.split("+"):
                 terme = partie.strip().casefold()
-                if terme in touches and touches[terme] not in cles:
-                    cles.append(touches[terme])
+                if terme in touches:
+                    if touches[terme] not in cles:
+                        cles.append(touches[terme])
                 elif (m := POINTEUR12.fullmatch(terme)) and pointeur is None and m[1] in ops:
                     pointeur = m[1], int(m[2]), int(m[3])
                 else:

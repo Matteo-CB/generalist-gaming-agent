@@ -44,6 +44,12 @@ class TestPhase12(unittest.TestCase):
         separes, _ = compiler_plan12(["m350,400 -> c450,400"], cap, ops, 1000, 1000, 600)
         self.assertEqual(separes.params["steps"][0]["x"], 350)
         self.assertEqual(separes.params["steps"][1]["buttons"], ["left"])
+        transitions, _ = compiler_plan12(["h500,400 -> w", "h500,400 -> s", "d+d+d"], cap, ops,
+                                           1000, 1000, 600)
+        self.assertEqual(transitions.params["steps"][0]["buttons"], ["left"])
+        self.assertEqual(transitions.params["steps"][1]["keys"], ["w"])
+        self.assertEqual(transitions.params["steps"][-2]["keys"], ["d"])
+        self.assertIsNone(compiler_plan12(["h500,400 -> Delete"], cap, ops, 1000, 1000, 600)[0])
 
     def test_reprise_vue_avec_seulement_les_commandes_declarees(self):
         c = "Arrow keys scroll the view. Click on targets."
