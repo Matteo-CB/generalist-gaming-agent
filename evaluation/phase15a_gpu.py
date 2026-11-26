@@ -8,6 +8,7 @@ import signal
 import subprocess
 import tarfile
 import tempfile
+import threading
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -36,6 +37,17 @@ def mesurer_vram15():
     return {"nom":nom, "utilisee_mio":int(utilise), "totale_mio":int(total)}
 
 
+def rendre_pilote_visible15(dossier, env):
+    """Let the offline compiler link to the installed NVIDIA driver SONAME."""
+    catalogue = subprocess.check_output(["ldconfig", "-p"], text=True, timeout=8)
+    pilote = next((Path(l.rsplit("=>", 1)[1].strip()) for l in catalogue.splitlines()
+                   if l.lstrip().startswith("libcuda.so.1 ") and "x86-64" in l and "=>" in l), None)
+    if pilote is None or not pilote.is_file():
+        raise RuntimeError("Pilote libcuda.so.1 introuvable sur l’image")
+    (dossier/"libcuda.so").symlink_to(pilote.resolve())
+    env["LIBRARY_PATH"] = os.pathsep.join(filter(None, (str(dossier), env.get("LIBRARY_PATH"))))
+
+
 def runtime15(dossier, racine, sortie):
     portable = next(racine.rglob("cpython-3.12.*-x86_64-linux-gnu-install_only.tgz.bin"))
     import hashlib
@@ -55,7 +67,8 @@ def runtime15(dossier, racine, sortie):
     lien = next(racine.rglob("vllm-0.32.0-*.whl")).parent
     env = {**os.environ, "UV_CACHE_DIR":str(dossier/"uv-cache"),"UV_LINK_MODE":"copy",
            "HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1","VLLM_NO_USAGE_STATS":"1",
-           "DO_NOT_TRACK":"1","TOKENIZERS_PARALLELISM":"false"}
+           "DO_NOT_TRACK":"1","TOKENIZERS_PARALLELISM":"false","VLLM_USE_FLASHINFER_SAMPLER":"0"}
+    rendre_pilote_visible15(dossier, env)
     python=venv/"bin/python"
     with (sortie/"phase15a-uv.log").open("w", encoding="utf8") as f:
         subprocess.run([uv,"venv","--python",dossier/"python/bin/python3.12",venv],
@@ -77,11 +90,13 @@ def servir15(venv, env, racine, sortie):
     base = [venv/"bin/vllm","serve",str(poids.parent),"--host","127.0.0.1","--port","19010",
             "--served-model-name","phase11-qwen","--gpu-memory-utilization",".52","--max-model-len","4096",
             "--max-num-seqs","1","--cpu-offload-gb","0","--limit-mm-per-prompt",'{"image":4,"video":0}',
-            "--cudagraph-capture-sizes","1","--enable-prefix-caching"]
+            "--linear-backend","cutlass","--attention-backend","TRITON_ATTN","--gdn-prefill-backend","triton",
+            "--kernel-config",'{"enable_flashinfer_autotune":false}',"--enable-prefix-caching",
+            "--compilation-config",'{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[1,2]}']
     opener = build_opener(ProxyHandler({}))
     erreurs=[]
     for mode in ("mtp","sans-mtp"):
-        args = base + (["--speculative-config",'{"method":"mtp","num_speculative_tokens":2}'] if mode=="mtp" else [])
+        args = base + (["--speculative-config",'{"method":"mtp","num_speculative_tokens":1}'] if mode=="mtp" else [])
         debut=time.monotonic()
         with (sortie/f"phase15a-vllm-{mode}.log").open("w",encoding="utf8") as f:
             p=subprocess.Popen(args,env=env,stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
@@ -100,8 +115,24 @@ def servir15(venv, env, racine, sortie):
                     erreurs.append({"mode":mode,"timeout":True})
                 if erreurs and erreurs[-1]["mode"] == mode:
                     continue
-                yield {"mode":mode,"sante_s":time.monotonic()-debut,"vram":mesurer_vram15(),
+                infos={"mode":mode,"sante_s":time.monotonic()-debut,"vram":mesurer_vram15(),
+                       "backend_lineaire":"cutlass","cpu_offload_gb":0,
                        "erreurs_tentatives":erreurs,"quantification_config":quant}
+                infos["pic_vram_mio"]=infos["vram"]["utilisee_mio"]
+                arret=threading.Event()
+                def suivre():
+                    while not arret.wait(2.):
+                        try:
+                            infos["pic_vram_mio"]=max(infos["pic_vram_mio"],mesurer_vram15()["utilisee_mio"])
+                        except (OSError, subprocess.SubprocessError):
+                            return
+                surveillance=threading.Thread(target=suivre,daemon=True)
+                surveillance.start()
+                try:
+                    yield infos
+                finally:
+                    arret.set()
+                    surveillance.join(timeout=3)
                 return
             finally:
                 if p.poll() is None:
@@ -139,7 +170,7 @@ def replays15(racine, sortie):
     return r
 
 
-def detacher15(revision, hashes, codes, pins, sortie, *, relecture_seule=False, rappel_seul=False, origine=None):
+def detacher15(revision, hashes, codes, pins, sortie, *, relecture_seule=False, origine=None):
     origine=time.monotonic() if origine is None else origine
     racine=Path("/kaggle/input")
     sortie=Path(sortie)

@@ -5,6 +5,7 @@ from time import perf_counter
 import numpy as np
 import pytest
 from PIL import Image
+pytest.importorskip("gga.protocol")
 from gga.protocol import tools, validate
 
 from agent.autopilot15 import (
@@ -127,3 +128,17 @@ def test_programme_rejette_inventions_et_repare():
     assert programme and len(executions)==2 and executions[-1]["valide"]
     assert executions[-1]["ancrages"]==7 and executions[-1]["actions_distinctes"]>=2
     assert appels[1][0] and appels[1][1]==mauvais
+
+
+def test_lien_cuda_vers_le_pilote_reel(tmp_path, monkeypatch):
+    from evaluation import phase15a_gpu as gpu
+    pilote = tmp_path/"libcuda.so.1"
+    pilote.write_bytes(b"pilote")
+    monkeypatch.setattr(gpu.subprocess, "check_output", lambda *a, **k:
+                        f"\tlibcuda.so.1 (libc6,x86-64) => {pilote}\n")
+    liens = []
+    monkeypatch.setattr(type(tmp_path), "symlink_to", lambda chemin, cible: liens.append((chemin,cible)))
+    env = {}
+    gpu.rendre_pilote_visible15(tmp_path, env)
+    assert liens == [(tmp_path/"libcuda.so", pilote.resolve())]
+    assert env["LIBRARY_PATH"] == str(tmp_path)
