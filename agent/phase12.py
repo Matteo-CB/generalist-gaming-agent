@@ -7,13 +7,15 @@ import json
 import os
 import re
 from collections import deque
+from dataclasses import replace
 from statistics import median
 from time import perf_counter
 from urllib.request import Request
 
 from PIL import ImageChops
 
-from agent.phase10 import capacites_vlm10, compact_brief10, macro_active10
+from agent.commandes_phase7 import PAT_TOUCHE, canonique_commande
+from agent.phase10 import TOUCHES10, capacites_vlm10, compact_brief10, macro_active10
 from agent.phase11 import AgentPhase11, ClientQwen11, _curseur11, vision_acteur11, vision_coach11
 from agent.protocole import Action, grille_vers_pixels
 
@@ -37,7 +39,8 @@ COACH12 = (
 )
 POINTEUR12 = re.compile(r"([mchrd])\s*([0-9]{1,3})(?:\s*,\s*|\s+)([0-9]{1,3})", re.I)
 SEPARATEUR_INTENTIONS12 = re.compile(r"\s*->\s*|(?<=[0-9])\s+(?=[mchrd]\s*[0-9])", re.I)
-TOUCHE_IMPERATIVE12 = re.compile(r"press\s+([a-z0-9]+)(?:\s+to\s+(?:start|restart|continue|resume)(?:\s+(?:the\s+)?game)?)?", re.I)
+TOUCHE_IMPERATIVE12 = re.compile(r"press\s+['\"‘’]?(\w+)['\"‘’]?(?:\s+to\s+(?:start|restart|continue|resume)(?:\s+(?:the\s+)?game)?)?", re.I)
+TOUCHE_BRIEF12 = re.compile(rf"\b(?:press|tap)\s+['\"‘’]?({PAT_TOUCHE})['\"‘’]?(?=\W|$)", re.I)
 DUREE12 = re.compile(r"(.+?)\s*>\s*(50|100|150|200)\s*ms", re.I)
 DEMARRER_TOUCHE12 = re.compile(r"\b(?:press\s+)?any key to (?:start|begin|continue|resume)(?: the game)?\b", re.I)
 CLIC_DROIT12 = re.compile(r"\bright[- ]click\b|\bright mouse button\b|\bclic droit\b", re.I)
@@ -79,6 +82,20 @@ def pointeurs12(cap, controles):
     if "c" in ops and MAINTIEN12.search(controles):
         ops["h"] = "hold left at target"
     return ops
+
+
+def capacites_acteur12(controles, description, outils):
+    cap = capacites_vlm10(controles, description, outils)
+    touches = dict.fromkeys(cap.cles.values())
+    enum = {
+        cle for outil in outils or () if outil.name in {"press_key", "key_down", "key_up"}
+        for cle in (outil.parameters.get("properties", {}).get("key", {}).get("enum") or ())
+    }
+    for m in TOUCHE_BRIEF12.finditer(controles):
+        cle = canonique_commande(m[1])
+        if cle and cap.profil.permet(cle) and (not enum or cle in enum):
+            touches[cle] = None
+    return replace(cap, cles=dict(zip(TOUCHES10, touches)))
 
 
 def systeme_acteur12(description, controles, cap, ops):
@@ -352,7 +369,7 @@ class AgentPhase12(AgentPhase11):
         origine = perf_counter()
         image = vision_coach11(list(jauge)) if coach else vision_acteur11(*jauge)
         if not coach:
-            limite = 384 if "Cadence: fast" in texte else 448
+            limite = 352 if "Cadence: fast" in texte else 448
             image.thumbnail((limite, 380))
         rep, cache, tokens, fin = self.vlm(image, texte, systeme=systeme, coach=coach)
         return rep, cache, tokens, fin, 1000*(perf_counter()-origine)
@@ -408,9 +425,11 @@ class AgentPhase12(AgentPhase11):
         alerte = "\nSTUCK: find a visible start or a different useful input." if self.immo >= 5 else ""
         if self.loop12:
             alerte += "\nLOOP_DETECTED: choose a new region or direction; stop retrying the failed target."
-        cadence = "fast" if self.mouvement12 >= .020 else "regular"
-        return (f"Plan for {horizon} ms. Cadence: {cadence}. Use 1 to 3 distinct intents. "
-                "Keep see to 4 to 7 words. Use compact JSON."
+        rapide = self.mouvement12 >= .020
+        rythme = ("Cadence: fast. See: avatar and nearest hazard in 4 to 6 words. "
+                 "Prefer one sustained compact combined intent if possible."
+                 if rapide else "Cadence: regular. Use 1 to 3 distinct intents and 4 to 7 words in see.")
+        return (f"Plan for {horizon} ms. {rythme} Use compact JSON."
                 f"\nVERIFIED_CONTROLS: {', '.join(effets[:5]) or 'unknown'}"
                 f"\nTried: {' | '.join(self.actions_vlm12) or 'none'}"
                 f"\nRecent: {' | '.join(list(self.recent12)[-4:]) or 'start'}"
@@ -491,7 +510,7 @@ class AgentPhase12(AgentPhase11):
         largeur, hauteur = int(obs.info.get("width", 1600)), int(obs.info.get("height", 1000))
         description, controles = str(obs.info.get("description", "")), str(obs.info.get("controls", ""))
         if self.cap is None:
-            self.cap = capacites_vlm10(controles, description, tools)
+            self.cap = capacites_acteur12(controles, description, tools)
             self.ops12 = pointeurs12(self.cap, controles)
             self.touches_vue12 = touches_vue12(controles, self.cap.cles.values())
             self.demarrage_libre12 = DEMARRER_TOUCHE12.search(controles) is not None
@@ -522,7 +541,7 @@ class AgentPhase12(AgentPhase11):
             if age > self.age_max:
                 self.statistiques["macros_expirees_en_file"] += 1
                 self.macro_prete = None
-            elif reste <= (.28 if horizon <= 600 else .22):
+            elif reste <= (.42 if self.mouvement12 >= .020 else .28 if horizon <= 600 else .22):
                 self.ages_application_ms.append(1000*age)
                 self.horizons_ms.append(horizon)
                 self.plans12.append(signature)
@@ -534,7 +553,7 @@ class AgentPhase12(AgentPhase11):
                 self.statistiques["reprises_vue_appliquees"] += reprise
                 self.prolonger_vue12 = (action.params["steps"][-2]["keys"][0], t+horizon/1000+.4) if reprise else None
                 self.transition12 = None
-                if horizon <= 600 and not reprise:
+                if (horizon <= 600 or self.mouvement12 >= .020) and not reprise:
                     transition = prolongation_courte12(action, signature, self.cap, largeur, hauteur)
                     if transition:
                         self.transition12 = (transition, t+horizon/1000+.2)

@@ -7,7 +7,7 @@ from unittest.mock import Mock
 from PIL import Image
 
 from agent.phase10 import capacites_vlm10
-from agent.phase12 import (AgentPhase12, ClientQwen12, compiler_plan12, couvrir_vue12, fraction_mouvement12,
+from agent.phase12 import (AgentPhase12, ClientQwen12, capacites_acteur12, compiler_plan12, couvrir_vue12, fraction_mouvement12,
                           fusion_playbook12, lire_plan12, oscillation12, pointeurs12,
                           prolongation_courte12, touches_vue12)
 from agent.protocole import Observation
@@ -86,6 +86,12 @@ class TestPhase12(unittest.TestCase):
         self.assertEqual(passage.params["steps"][-1]["duration_ms"], 0)
         clic, sig = compiler_plan12(["c400,400"], cap, ops, 1000, 1000, 600)
         self.assertIsNone(prolongation_courte12(clic, sig, cap, 1000, 1000))
+
+    def test_presser_une_touche_explicite_du_brief(self):
+        cap = capacites_acteur12("Arrow keys to steer. After game over, press 'R' to restart.", "", [])
+        action, _ = compiler_plan12(["Press R to restart"], cap, {}, 1000, 1000, 1000)
+        self.assertEqual(action.params["steps"][0]["keys"], ["r"])
+        self.assertIsNone(compiler_plan12(["Press P to restart"], cap, {}, 1000, 1000, 1000)[0])
 
     def test_oscillation_conditionnee_a_un_retour_visuel(self):
         noire = Image.new("L", (64,40))
