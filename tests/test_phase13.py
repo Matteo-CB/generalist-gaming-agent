@@ -1,5 +1,6 @@
 import io
 import json
+import re
 from concurrent.futures import Future
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -10,7 +11,7 @@ from PIL import Image
 pytest.importorskip("gga.protocol")
 from gga.protocol import Observation, ToolSpec, tools, validate
 
-from agent.phase13 import (AgentPhase13,BENIGN13,HOSTILE13,TURN13,ClientQwen13,Regime13,Vies13,
+from agent.phase13 import (AgentPhase13,BENIGN13,HOSTILE13,TURN13,ClientQwen13,Regime13,Vies13,SYNTAXE_PLAN13,
                            boucle13,capacites13,compiler13,vision13)
 from evaluation.score_public_phase13 import ScoreCave13
 from notebooks.generer_phase13 import agent_phase13_code
@@ -61,6 +62,7 @@ def test_client_thinking_et_prefixe_et_deux_images():
     assert contenu["chat_template_kwargs"]["enable_thinking"] is True
     assert contenu["max_tokens"]==160
     assert contenu["custom_params"]=={"thinking_budget":32}
+    assert contenu["response_format"]["type"]=="json_schema"
     assert contenu["messages"][0]["content"]=="fixed"
     aspects=contenu["messages"][1]["content"]
     assert aspects[0]["text"].startswith("VERIFIED_CONTROLS\nPlaybook\nIN_FLIGHT:")
@@ -79,6 +81,7 @@ def test_acteur_choisit_le_budget_du_regime():
         assert initial[-2:]==(False,76)
         a.a_venir=None
         a.regime13.regime=TURN13
+        a.etat_semantique="PLAYING"
         a._step10(Observation(img.getvalue(),.2,info={"width":80,"height":50,"controls":"Use Tab."}),tools(80,50),.2)
         nouveau=a.executant.submit.call_args.args
         assert nouveau[-2:]==(True,160)
@@ -96,12 +99,29 @@ def test_continuite_sans_repetition_clic():
     assert not boucle13([()]*4)
 
 
+def test_actions_nommees_restent_strictement_legales():
+    cap=capacites13("Press R to restart and use the mouse.",tools(1000,1000))
+    action,_=compiler13(["Press R to restart", "left-click (650,400)"],cap,1000,1000,TURN13,600)
+    assert action.params["steps"][0]["keys"]==["r"]
+    assert {"left"}==set(action.params["steps"][-2]["buttons"])
+    assert action.params["steps"][-2]["x"]==650
+    assert compiler13(["launch helper"],cap,1000,1000,TURN13,400)[0] is None
+    assert re.fullmatch(SYNTAXE_PLAN13,"w+d100,200>900,700 > 250ms")
+    assert not re.fullmatch(SYNTAXE_PLAN13,"Click Play button")
+    libre=capacites13("Press any key to begin. Use arrow keys to move.",tools(1000,1000))
+    a,_=compiler13(["Press a key to start the game", "Move down to the stairs"],libre,1000,1000,TURN13,600)
+    assert a.params["steps"][2]["keys"]==["ArrowDown"]
+
+
 def test_images_nettes_aux_dimensions_attendues():
     buf=io.BytesIO()
     Image.new("RGB",(800,450),(40,40,40)).save(buf,format="JPEG")
-    a,b=vision13(buf.getvalue(),buf.getvalue(),512,None)
+    precedent=io.BytesIO()
+    Image.new("RGB",(800,450),(20,20,20)).save(precedent,format="JPEG")
+    a,b=vision13(buf.getvalue(),precedent.getvalue(),512,None)
     assert a.size==b.size==(512,288)
     assert b.getpixel((222,123))==(40,40,40)
+    assert len(vision13(buf.getvalue(),buf.getvalue(),512,None))==1
 
 
 def test_rollback_apres_deux_vies_courtes():

@@ -24,12 +24,20 @@ from gga.protocol import NAMED_KEYS, normalize_key, valid_key, validate
 HOSTILE13, BENIGN13, TURN13 = "HOSTILE_REALTIME", "BENIGN_REALTIME", "TURN_BASED"
 POINTEUR13 = re.compile(r"([mcrhd])\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*>\s*(\d{1,3})\s*,\s*(\d{1,3}))?", re.I)
 DUREE13 = re.compile(r"(.+?)\s*>\s*(\d{2,3})\s*ms", re.I)
+CLE_PHRASE13 = re.compile(r"(?:press|tap|hold)\s+['\"]?([\w-]+)['\"]?(?:\s+to\s+(?:start|restart|continue|resume)(?:\s+the game)?)?",re.I)
+POINTEUR_PHRASE13 = re.compile(r"(left[- ]click|right[- ]click|click|move|hover)\s*\(?\s*(\d{1,3})[ ,]+(\d{1,3})\s*\)?",re.I)
+REPRISE13 = re.compile(r"\b(?:press|tap)\s+['\"]?([\w-]+|any key)['\"]?\s+to\s+(?:start|begin|restart|resume|play again)\b",re.I)
+REPRISE_CLIC13 = re.compile(r"\b(?:click|select)\b[^.!?;\n]{0,28}\b(?:play|start|retry|restart|resume)\b",re.I)
+TOUCHE_LIBRE13 = re.compile(r"\b(?:any|a) key\s+to\s+(?:start|begin|restart|resume)\b",re.I)
+IMPULSION_LIBRE13 = re.compile(r"(?:press|tap)\s+(?:any|a) key(?:\s+to\s+.*)?",re.I)
+DIRECTION_PHRASE13 = re.compile(r"(?:move|go|walk|steer|fly)\s+(up|down|left|right)(?:\s+(?:to|toward)\s+.*)?",re.I)
 SOURIS13 = re.compile(r"\b(?:mouse|pointer|cursor|click|hover|drag|souris|clic)\b", re.I)
 ETAT13 = re.compile(r"\b(game[ -]over|defeat|you lost|restart screen|main menu|title screen|menu)\b", re.I)
 ACTEUR13 = (
     'Play the unknown game toward the public goal using the current screen. Output a compact JSON object '
     '{"see":"avatar, objective or nearest danger in 3-6 words","plan":["intent"]}. Read NOW first and use '
     'EARLIER to infer movement and danger. Use visible button positions instead of guessing menu inputs. '
+    'Every plan item must be executable. Example output: {"see":"menu, start centered","plan":["c500,500"]}. '
     'Use the exact key or simultaneous keys joined by +. Mouse grid 0..999: "m500,500" move, '
     '"c500,500" left click, "r500,500" right click, "h500,500" hold left, '
     '"d200,500>700,500" drag from start to end. Keyboard and mouse can share an intent: "w+c500,500". '
@@ -45,6 +53,14 @@ COACH13 = (
     "tactic that can be tried in the next life. Reply with four short lines: STATE: MENU|PLAYING|GAME_OVER, "
     "MECHANICS:, STRATEGY:, AVOID:. Use unknown for uncertain evidence."
 )
+PARTIE_PLAN13 = (r"(?:[mcrh][0-9]{1,3},[0-9]{1,3}|d[0-9]{1,3},[0-9]{1,3}>[0-9]{1,3},[0-9]{1,3}"
+                 r"|[A-Za-z][A-Za-z0-9]{1,18}|[A-Za-z0-9/_.=,\[\]!-])")
+SYNTAXE_PLAN13 = rf"^{PARTIE_PLAN13}(\+{PARTIE_PLAN13}){{0,4}}( *> *[0-9]{{2,3}}ms)?$"
+SCHEMA_ACTEUR13 = {
+    "type":"json_schema", "json_schema":{"name":"action_plan","strict":True,"schema":{
+        "type":"object","additionalProperties":False,"required":["see","plan"],
+        "properties":{"see":{"type":"string","maxLength":96},"plan":{"type":"array","minItems":1,
+            "maxItems":4,"items":{"type":"string","minLength":1,"maxLength":64,"pattern":SYNTAXE_PLAN13}}}}}}
 
 
 @dataclass
@@ -53,6 +69,7 @@ class Capacites13:
     touches: tuple
     enum: frozenset | None
     pointeur: bool
+    demarrage_libre: bool
 
     def cle(self, cle):
         if self.enum is not None:
@@ -90,7 +107,7 @@ def capacites13(controles, outils):
     else:
         touches = sorted(enum)
     pointeur = bool(noms & {"click","move","drag"} and SOURIS13.search(controles))
-    return Capacites13(noms, tuple(touches), enum, pointeur)
+    return Capacites13(noms, tuple(touches), enum, pointeur, bool(TOUCHE_LIBRE13.search(controles)))
 
 
 def compiler13(plan, cap, w, h, regime, horizon):
@@ -102,9 +119,21 @@ def compiler13(plan, cap, w, h, regime, horizon):
         ms = None
         if duree := DUREE13.fullmatch(texte):
             texte, ms = duree[1], min(800,max(50,int(duree[2])))
+        if cap.demarrage_libre and IMPULSION_LIBRE13.fullmatch(texte):
+            texte = next(iter(cap.touches),"Space")
+        if nom := CLE_PHRASE13.fullmatch(texte):
+            texte = nom[1]
+        if direction := DIRECTION_PHRASE13.fullmatch(texte):
+            touche = "Arrow"+direction[1].capitalize()
+            if touche in cap.touches:
+                texte=touche
         cles, point = [], None
         if texte.casefold() not in {"wait", "continue"}:
             for terme in (x.strip() for x in texte.split("+")):
+                if courte := POINTEUR_PHRASE13.fullmatch(terme):
+                    verbe= courte[1].casefold()
+                    code = "r" if verbe.startswith("right") else "m" if verbe in {"move","hover"} else "c"
+                    terme = f"{code}{courte[2]},{courte[3]}"
                 if (p := POINTEUR13.fullmatch(terme)) and point is None:
                     op = p[1].lower()
                     if {"d":"drag","m":"move","h":"click","c":"click","r":"click"}[op] not in cap.outils:
@@ -149,7 +178,7 @@ def compiler13(plan, cap, w, h, regime, horizon):
         if op == "d":
             etapes += [pas(cles,[],50,xy),pas(cles,["left"],100,xy),
                        pas(cles,["left"],100,fin),pas([] if discret else cles,[],max(50,dt-250),fin)]
-        elif op in ("c","r"):
+        elif op in ("c","r") or (op=="h" and discret):
             if p not in clics:
                 clics.add(p)
                 etapes += [pas(cles,[],50,xy), pas(cles,["left" if op=="c" else "right"],90,xy),
@@ -212,7 +241,10 @@ def distant13(jpeg, taille, pointeur=None):
 
 
 def vision13(courante, ancienne, taille, pointeur):
-    return (distant13(ancienne,taille,pointeur and ()),distant13(courante,taille,pointeur)) if ancienne else (distant13(courante,taille,pointeur),)
+    actuelle=distant13(courante,taille,pointeur)
+    if not ancienne or ancienne==courante:
+        return (actuelle,)
+    return distant13(ancienne,taille,() if pointeur is not None else None), actuelle
 
 
 def vision_coach13(frames):
@@ -276,6 +308,8 @@ class ClientQwen13(ClientQwen12):
                 "messages":[{"role":"system","content":systeme},{"role":"user","content":pieces}]}
         if thinking:
             data["custom_params"] = {"thinking_budget": 44 if coach else 32}
+        if not coach:
+            data["response_format"] = SCHEMA_ACTEUR13
         req = Request(self.url,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
         with self.opener.open(req,timeout=7 if thinking else 5) as rep:
             reponse=json.load(rep)
@@ -316,6 +350,9 @@ class AgentPhase13(AgentPhase12):
         self.alerte_cible13 = False
         self.dernier_coach = -20.
         self.demain13 = 0.
+        self.rejets13 = 0
+        self.relances13 = ()
+        self.derniere_relance13 = -20.
 
     def reinitialiser_partie(self, obs):
         super().reinitialiser_partie(obs)
@@ -399,26 +436,30 @@ class AgentPhase13(AgentPhase12):
             see,plan=lire_plan12(texte)
             if see:
                 self.see_exemples.append({"t_s":origine_t,"see":see,"plan":plan,"regime":regime})
+            perime=max(t-origine_t,maintenant-origine) > (1.1 if regime==HOSTILE13 else 1.85)
+            m=ETAT13.search(see)
+            if not perime and m and (self.etat_semantique!="PLAYING" or t-self.transition_visuelle13<1.7 or self.immo>=5):
+                etat="MENU" if "menu" in m[0].lower() or "title" in m[0].lower() else "GAME_OVER"
+                self._etat_visuel13(etat,t)
             action,sig=compiler13(plan,self.cap,w,h,regime,horizon)
             if action is None:
                 self.reponses_invalides.append(texte[:240])
+                self.rejets13 += 1
                 return
+            self.rejets13 = 0
             self.statistiques["macros_strictes"]+=1
             self.statistiques["macros_compilees"]+=1
             self.reponses_valides.append(texte[:240])
-            if max(t-origine_t,maintenant-origine) > (1.1 if regime==HOSTILE13 else 1.85):
+            if perime:
                 self.statistiques["conseils_perimes"]+=1
                 return
-            m=ETAT13.search(see)
-            if m and (self.etat_semantique!="PLAYING" or t-self.transition_visuelle13<1.7 or self.immo>=5):
-                etat="MENU" if "menu" in m[0].lower() or "title" in m[0].lower() else "GAME_OVER"
-                self._etat_visuel13(etat,t)
-            elif see and not m and (self.etat_semantique=="UNKNOWN" or t-self.transition_visuelle13<1.7):
+            if see and not m and (self.etat_semantique=="UNKNOWN" or t-self.transition_visuelle13<1.7):
                 self._etat_visuel13("PLAYING",t)
             self.macro_prete=(action,origine_t,origine,regime,horizon,sig," -> ".join(plan)[:76])
         except ERREURS12 as e:
             self.statistiques["erreurs_inference"]+=1
             self.erreurs_vlm.append(f"{type(e).__name__} {e}"[:240])
+            self.rejets13 += 1
 
     def _prompts13(self,obs,regime,horizon):
         effets = [f"{k}: screen changed {median(x[2] for x in points):.1f}%" for k,points in self.effets.items()
@@ -450,6 +491,12 @@ class AgentPhase13(AgentPhase12):
             but=str(obs.info.get("description",""))
             controles=str(obs.info.get("controls",""))
             self.cap=capacites13(controles,tools)
+            self.relances13 = tuple(dict.fromkeys(
+                cle for match in REPRISE13.finditer(controles)
+                if (cle := (next(iter(self.cap.touches),"Space") if match[1].casefold()=="any key" else match[1]))
+                and self.cap.cle(cle)))
+            if "click" in self.cap.outils and REPRISE_CLIC13.search(controles):
+                self.relances13 += ("c500,500",)
             touches=", ".join(self.cap.touches) or ("none listed; use keys stated in the brief" if self.cap.enum is None else "none")
             ops=", ".join(sorted(self.cap.outils)) or "none"
             self.systeme12=(f"{ACTEUR13}\nGoal: {compact_brief10(but,600)}"
@@ -502,7 +549,10 @@ class AgentPhase13(AgentPhase12):
                 ptr=_curseur11((obs.held or {}).get("pointer"))
                 grille=((round(999*ptr[0]/max(1,w-1)),round(999*ptr[1]/max(1,h-1))) if ptr else ()) if self.cap.pointeur else None
                 vues=(obs.image,ancienne,512 if decision_regime==HOSTILE13 else 640,grille)
-                thinking=decision_regime==TURN13
+                thinking=decision_regime==TURN13 and self.etat_semantique=="PLAYING" and self.rejets13<2
+                if self.rejets13 >= 2:
+                    vues=(obs.image,None,vues[2],grille)
+                    dynamique += "\nReturn one legal compact intent. Use exact names from the controls."
                 futur=self.executant.submit(self._inferer13,vues,dynamique,stable,self.systeme12,
                                             thinking,160 if thinking else 76)
                 self.a_venir=(self.index_partie,t,maintenant,decision_regime,horizon,futur)
@@ -510,4 +560,12 @@ class AgentPhase13(AgentPhase12):
                 self.statistiques["demandes_thinking"]+=thinking
         if obs.image:
             self.frames11.append((t,obs.image))
+        if (reste<=.05 and self.rejets13>=2 and (hors_jeu or self.immo>=6) and self.relances13
+                and self.etat_semantique!="PLAYING" and t-self.derniere_relance13>=5.):
+            indice=self.statistiques["relances_brief"]%len(self.relances13)
+            action,_=compiler13([self.relances13[indice]],self.cap,w,h,TURN13,200)
+            if action:
+                self.derniere_relance13=t
+                self.statistiques["relances_brief"]+=1
+                return self._commander10(action)
         return self._commander10(Action("skip",{},{"phase":"continuite13"}))
