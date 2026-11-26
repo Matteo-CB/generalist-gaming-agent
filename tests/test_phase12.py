@@ -1,0 +1,92 @@
+import io
+import json
+import unittest
+from concurrent.futures import Future
+from unittest.mock import Mock
+
+from PIL import Image
+
+from agent.phase10 import capacites_vlm10
+from agent.phase12 import (AgentPhase12, ClientQwen12, compiler_plan12, fraction_mouvement12,
+                          fusion_playbook12, lire_plan12, oscillation12, pointeurs12)
+from agent.protocole import Observation
+from notebooks.generer_phase11 import agent_phase12_code
+
+
+CONTROLES = "Use WASD to move, mouse to aim, left-click to fire. Hold left mouse button to fire continuously."
+
+
+class TestPhase12(unittest.TestCase):
+    def test_json_grounding_et_fallback(self):
+        see, plan = lire_plan12('JSON: {"see":"avatar left, target above, playing","plan":["w+c500,500"]}}')
+        self.assertEqual(see, "avatar left, target above, playing")
+        self.assertEqual(plan, ["w+c500,500"])
+        self.assertEqual(lire_plan12('{"plan":["w"]}'), ("", ["w"]))
+        self.assertEqual(len(lire_plan12(json.dumps({"see": "word "*22, "plan": ["w"]}))[0].split()), 14)
+        self.assertIsNone(lire_plan12('{"see":23,"plan":["w"]}')[1])
+        self.assertIsNone(lire_plan12('{"see":"playing","plan":["w+c5')[1])
+
+    def test_simultaneite_impulsion_unique_et_axes(self):
+        cap = capacites_vlm10(CONTROLES, "", [])
+        ops = pointeurs12(cap, CONTROLES)
+        action, _ = compiler_plan12(["w+d+c 600,400","w+d+c 600 400","d+m700,300"], cap, ops, 1000, 1000, 600)
+        self.assertIsNotNone(action)
+        pas = action.params["steps"]
+        clics = [e for e in pas if e["buttons"]]
+        self.assertEqual(clics, [{"keys":["w","d"], "buttons":["left"],"x":600,"y":400,"duration_ms":80}])
+        self.assertEqual(pas[1]["keys"], ["w","d"])
+        self.assertEqual((pas[-2]["keys"], pas[-2]["x"], pas[-2]["y"]), (["d"],700,300))
+        self.assertEqual(sum(e["duration_ms"] for e in pas), 600)
+        self.assertIsNone(compiler_plan12(["q+c600,400"], cap, ops, 1000, 1000, 600)[0])
+        self.assertIsNone(compiler_plan12(["r600,400"], cap, ops, 1000, 1000, 600)[0])
+        tenue, _ = compiler_plan12(["w+h600,400"], cap, ops, 1000, 1000, 600)
+        self.assertEqual(tenue.params["steps"][0]["duration_ms"], 600)
+
+    def test_oscillation_conditionnee_a_un_retour_visuel(self):
+        noire = Image.new("L", (64,40))
+        mobile = noire.copy()
+        mobile.paste(255, (0,0,16,40))
+        self.assertAlmostEqual(fraction_mouvement12(noire,mobile), .25)
+        plans = [("gauche",), ("droite",)]*2
+        self.assertTrue(oscillation12(plans, [(0,noire),(3,noire)]))
+        self.assertTrue(oscillation12(plans[:1]*4, [(0,noire),(3,noire)]))
+        self.assertFalse(oscillation12(plans, [(0,noire),(3,mobile)]))
+        self.assertFalse(oscillation12(plans, [(1,noire),(3,noire)]))
+
+    def test_coach_cumule_ses_constats_et_peut_les_corriger(self):
+        a = fusion_playbook12({}, "STATE: PLAYING\nMECHANICS: doors need power\nAVOID: pits")
+        b = fusion_playbook12(a, "STATE: PLAYING\nMECHANICS: switches give power\nSTRATEGY: try the east hall")
+        self.assertEqual(b["MECHANICS"], "doors need power / switches give power")
+        self.assertEqual(b["AVOID"], "pits")
+        c = fusion_playbook12(b, "STATE: MENU\nMECHANICS: corrected: doors need a key")
+        self.assertEqual(c["MECHANICS"], "doors need a key")
+
+    def test_prompt_fixe_pendant_partie_et_96_tokens(self):
+        img = Image.new("RGB", (32,20))
+        f = io.BytesIO()
+        img.save(f, format="JPEG")
+        agent = AgentPhase12(lambda *args, **kwargs: None)
+        executor = Mock()
+        executor.submit.side_effect = lambda *args, **kwargs: Future()
+        agent.executant = executor
+        info = {"description":"Reach the exit","controls":CONTROLES,"width":32,"height":20}
+        agent._step10(Observation(f.getvalue(), 0., info=info), [], 0.)
+        args1 = executor.submit.call_args.args
+        agent.a_venir = None
+        agent.playbook = "Explore toward the exit"
+        agent._step10(Observation(f.getvalue(), .2, info=info), [], .2)
+        args2 = executor.submit.call_args.args
+        self.assertEqual(args1[3], args2[3])
+        self.assertNotEqual(args1[2], args2[2])
+        self.assertIn("Reach the exit", args1[3])
+        self.assertNotIn("Reach the exit", args1[2])
+        client = ClientQwen12()
+        client.opener = Mock()
+        client.opener.open.return_value = io.StringIO(
+            '{"choices":[{"message":{"content":"ok"}}]}')
+        client(img, args2[2], systeme=args2[3])
+        requete = json.loads(client.opener.open.call_args.args[0].data)
+        self.assertEqual(requete["max_tokens"], 96)
+        self.assertEqual(requete["messages"][0]["content"], args1[3])
+        code = agent_phase12_code()
+        self.assertTrue(code.rstrip().endswith("Agent = AgentPhase12"))

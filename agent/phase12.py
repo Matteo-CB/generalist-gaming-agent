@@ -1,0 +1,428 @@
+"""Acteur visuel à horizon adaptatif et coach épisodique."""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import os
+import re
+from collections import deque
+from statistics import median
+from time import perf_counter
+from urllib.request import Request
+
+from PIL import ImageChops
+
+from agent.phase10 import capacites_vlm10, compact_brief10, macro_active10
+from agent.phase11 import AgentPhase11, ClientQwen11, _curseur11, vision_acteur11, vision_coach11
+from agent.protocole import Action, grille_vers_pixels
+
+
+ACTEUR12 = (
+    'Play NOW toward the public goal. Output compact JSON only: {"see":"visible state and positions",'
+    '"plan":["intent"]}. In see use at most 14 words: avatar, target or hazard, and current state. '
+    'Name screen regions when useful. Use exact keys joined by +. Combine keys and one pointer intent '
+    'using + if the brief calls for simultaneous input. Use genuine game actions; wait only deliberately. '
+    'A click is one pulse. Use the visually indicated button in a menu. Change course on a loop.'
+)
+COACH12 = (
+    'Use the four chronological public game images and the previous playbook. Keep confirmed mechanics '
+    'and add or correct them only when observations support it. Give a concrete tactic from the latest image '
+    'and a failure to avoid. Output four short lines STATE: MENU|PLAYING|GAME_OVER, MECHANICS:, STRATEGY:, AVOID:.'
+)
+POINTEUR12 = re.compile(r"([mchrd])\s*([0-9]{1,3})(?:\s*,\s*|\s+)([0-9]{1,3})", re.I)
+CLIC_DROIT12 = re.compile(r"\bright[- ]click\b|\bright mouse button\b|\bclic droit\b", re.I)
+MAINTIEN12 = re.compile(
+    r"\b(?:hold|maintain)\b[^.;\n]{0,48}\b(?:left mouse button|left button|mouse button|left click)\b"
+    r"|\b(?:maintenir|maintenez)\b[^.;\n]{0,48}\bbouton gauche\b", re.I)
+ERREURS12 = (OSError, ValueError, TypeError, RuntimeError, KeyError, IndexError)
+
+
+def lire_plan12(texte):
+    if not isinstance(texte, str):
+        return "", None
+    texte = texte[:1200]
+    debut = texte.find("{")
+    if debut < 0:
+        return "", None
+    try:
+        objet, _ = json.JSONDecoder().raw_decode(texte, debut)
+    except (ValueError, RecursionError):
+        return "", None
+    if type(objet) is not dict or set(objet) not in ({"plan"}, {"see", "plan"}):
+        return "", None
+    see, plan = objet.get("see", ""), objet["plan"]
+    if not isinstance(see, str) or not isinstance(plan, list) or not 1 <= len(plan) <= 4:
+        return "", None
+    if any(type(x) is not str or not x.strip() or len(x) > 100 for x in plan):
+        return "", None
+    return " ".join(compact_brief10(see, 160).split()[:14]), plan
+
+
+def pointeurs12(cap, controles):
+    ops = {code: nom for code, outil, nom in (
+        ("m", "move", "move"), ("c", "click", "left click"), ("d", "drag", "drag while holding left")
+    ) if outil in cap.souris}
+    if "c" in ops and CLIC_DROIT12.search(controles):
+        ops["r"] = "right click"
+    if "c" in ops and MAINTIEN12.search(controles):
+        ops["h"] = "hold left at target"
+    return ops
+
+
+def systeme_acteur12(description, controles, cap, ops):
+    noms = ", ".join(cap.cles.values()) or "none"
+    souris = ", ".join(f"{code}X,Y {nom}" for code, nom in ops.items()) or "none"
+    return (f"{ACTEUR12}\nGoal: {compact_brief10(description, 600)}"
+            f"\nControls: {compact_brief10(controles, 660)}"
+            f"\nLegal keys: {noms}. Pointer ops on grid 0..999: {souris}.")
+
+
+def compiler_plan12(plan, cap, ops, largeur, hauteur, horizon):
+    """Compile 1 à 4 intentions sans répéter un clic pour remplir le temps."""
+    if not plan or "sequence" not in cap.outils:
+        return None, ()
+    touches = {t.casefold(): t for t in cap.cles.values()}
+    intentions = []
+    for texte in plan:
+        s = texte.strip()
+        cles, pointeur = [], None
+        if s.casefold() != "wait":
+            for partie in s.split("+"):
+                terme = partie.strip().casefold()
+                if terme in touches and touches[terme] not in cles:
+                    cles.append(touches[terme])
+                elif (m := POINTEUR12.fullmatch(terme)) and pointeur is None and m[1] in ops:
+                    pointeur = m[1], int(m[2]), int(m[3])
+                else:
+                    return None, ()
+        intentions.append((cles, pointeur))
+
+    # Un déplacement suivi du même clic est déjà inclus dans le clic positionné.
+    compacts = []
+    for cles, p in intentions:
+        if (p and p[0] in ("c", "r", "h") and compacts and compacts[-1][0] == cles
+                and compacts[-1][1] == ("m", *p[1:])):
+            compacts.pop()
+        compacts.append((cles, p))
+
+    duree, supplement = divmod(horizon, len(compacts))
+    etapes = []
+    clics = set()
+    signature = []
+    for i, (cles, p) in enumerate(compacts):
+        ms = duree + (i < supplement)
+        op, x, y = p if p else ("", 0, 0)
+        position = {"x": x, "y": y} if p else {}
+        pas = {"keys": cles, "buttons": [], **position}
+        # Les clics identiques adjacents ou répétés dans le même plan restent un seul appui.
+        if op in ("c", "r") and p not in clics:
+            clics.add(p)
+            impulsion = min(80, ms)
+            etapes.append({**pas, "buttons": ["right" if op == "r" else "left"], "duration_ms": impulsion})
+            if ms > impulsion:
+                etapes.append({**pas, "duration_ms": ms-impulsion})
+        else:
+            etapes.append({**pas, "buttons": ["left"] if op in ("h", "d") else [], "duration_ms": ms})
+        cle = (tuple(sorted(cles)), op, x//80, y//80)
+        if not signature or signature[-1] != cle:
+            signature.append(cle)
+    etapes.append({"keys": [], "buttons": [], "duration_ms": 0})
+    params = grille_vers_pixels({"steps": etapes}, largeur, hauteur)
+    action = cap.verifier(Action("sequence", params, {"phase": "vlm12"}), largeur, hauteur)
+    return action, tuple(signature)
+
+
+def fraction_mouvement12(a, b):
+    if a is None or b is None:
+        return 0.
+    histogramme = ImageChops.difference(a, b).histogram()
+    return sum(histogramme[19:])/(a.width*a.height)
+
+
+def oscillation12(plans, scenes):
+    if len(plans) < 4 or len(scenes) < 2:
+        return False
+    t, image = scenes[-1]
+    avant, ancienne = min(scenes, key=lambda x: abs(t-3-x[0]))
+    if not 2.5 <= t-avant <= 3.6 or fraction_mouvement12(image, ancienne) > .025:
+        return False
+    a, b, c, d = tuple(plans)[-4:]
+    return bool(a and b and a == c and b == d)
+
+
+def fusion_playbook12(ancien, texte):
+    maj = {}
+    for ligne in texte.splitlines()[:8]:
+        nom, delim, valeur = ligne.partition(":")
+        nom = nom.strip().upper()
+        valeur = compact_brief10(valeur, 96)
+        if delim and nom in {"STATE", "MECHANICS", "STRATEGY", "AVOID"} and valeur:
+            maj[nom] = valeur
+    if maj.get("STATE") not in {"MENU", "PLAYING", "GAME_OVER"}:
+        return None
+    fusion = {**ancien, **maj}
+    for nom in ("MECHANICS", "AVOID"):
+        if nom not in maj:
+            continue
+        nouveau = maj[nom]
+        if nouveau.casefold() in {"none", "unknown", "unchanged", "same", "?"}:
+            fusion[nom] = ancien.get(nom, "")
+            continue
+        if nouveau.casefold().startswith("corrected:"):
+            fusion[nom] = nouveau.partition(":")[2].strip()
+            continue
+        memoire = [x for x in ancien.get(nom, "").split(" / ") if x]
+        if nouveau.casefold() not in {x.casefold() for x in memoire}:
+            memoire.append(nouveau)
+        fusion[nom] = " / ".join(memoire[-2:])
+    return fusion
+
+
+class ClientQwen12(ClientQwen11):
+    def __call__(self, image, dynamic, *, systeme, coach=False):
+        mem = io.BytesIO()
+        image.save(mem, format="JPEG", quality=80)
+        data = {
+            "model": "phase11-qwen", "temperature": 0, "max_tokens": 84 if coach else 96,
+            "chat_template_kwargs": {"enable_thinking": False},
+            "messages": [{"role": "system", "content": systeme},
+                         {"role": "user", "content": [{"type": "text", "text": dynamic},
+                          {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,"
+                            + base64.b64encode(mem.getvalue()).decode("ascii")}}]}],
+        }
+        req = Request(self.url, data=json.dumps(data).encode(), headers={"Content-Type": "application/json"})
+        with self.opener.open(req, timeout=5 if not coach else 8) as rep:
+            reponse = json.load(rep)
+        usage = reponse.get("usage") or {}
+        details = usage.get("prompt_tokens_details") or {}
+        choix = reponse["choices"][0]
+        return (choix["message"].get("content") or "", int(details.get("cached_tokens", 0) or 0),
+                int(usage.get("prompt_tokens", 0) or 0), choix.get("finish_reason"))
+
+
+class AgentPhase12(AgentPhase11):
+    def __init__(self, backend=None):
+        mode = os.environ.get("GGA_PHASE12_BACKEND") or os.environ.get("GGA_PHASE11_BACKEND")
+        if backend is None and mode == "sglang":
+            backend = ClientQwen12()
+        if backend is None and mode == "relais":
+            def backend(image, texte, *, systeme, coach=False):
+                if coach:
+                    return "STATE: PLAYING\nMECHANICS: observe motion\nSTRATEGY: explore", 0, 0, "stop"
+                m = re.search(r"Legal keys: (\w+)", systeme)
+                plan = [m[1] if m and m[1] != "none" else "wait"]
+                return json.dumps({"see": "Avatar on left, open path right", "plan": plan}), 0, 0, "stop"
+        super().__init__(backend)
+        self.cache_acteur = deque(maxlen=3000)
+        self.mouvements = deque(maxlen=3000)
+        self.horizons_ms = deque(maxlen=3000)
+        self.ages_application_sdk_ms = deque(maxlen=3000)
+        self.see_exemples = deque(maxlen=12)
+        self.etat12()
+
+    def etat12(self):
+        self.systeme12 = None
+        self.ops12 = {}
+        self.scenes12 = deque(maxlen=25)
+        self.plans12 = deque(maxlen=4)
+        self.recent12 = deque(maxlen=12)
+        self.coach_temps = deque(maxlen=4)
+        self.regles12 = {}
+        self.mouvement12 = 0.
+        self.loop12 = False
+        self.alerte_coach12 = False
+        self.prochain_coach = 6.
+        self.origine_appliquee12 = None
+        self.dernier_pointeur12 = None
+
+    def reinitialiser_partie(self, obs):
+        super().reinitialiser_partie(obs)
+        self.etat12()
+
+    def _quantifier12(self, image, obs, t):
+        avant = self.precedent_visuel
+        self._quantifier(image, obs, t)
+        vue = self.precedent_visuel
+        if vue is None:
+            return
+        delta = fraction_mouvement12(avant, vue)
+        self.mouvements.append(delta)
+        self.mouvement12 = .55*self.mouvement12 + .45*delta
+        self.scenes12.append((t, vue))
+        if image and t-self.derniere_frame_coach >= 1.499:
+            self.frames_coach.append(image)
+            self.coach_temps.append(t)
+            self.derniere_frame_coach = t
+        held = obs.held or {}
+        pointeur = _curseur11(held.get("pointer"))
+        action = list(held.get("keys") or ()) + list(held.get("buttons") or ())
+        if pointeur is not None and self.dernier_pointeur12 not in (None, pointeur):
+            action.append("pointer")
+        self.dernier_pointeur12 = pointeur
+        self.recent12.append(f"{'+'.join(action)[:36] or 'idle'}>{100*delta:.1f}%")
+        boucle = oscillation12(self.plans12, self.scenes12)
+        if boucle and not self.loop12:
+            self.statistiques["boucles_detectees"] += 1
+        self.loop12 = boucle
+
+    def _inferer12(self, jauge, texte, systeme, *, coach=False):
+        origine = perf_counter()
+        image = vision_coach11(list(jauge)) if coach else vision_acteur11(*jauge)
+        rep, cache, tokens, fin = self.vlm(image, texte, systeme=systeme, coach=coach)
+        return rep, cache, tokens, fin, 1000*(perf_counter()-origine)
+
+    def _coach_du12(self, t):
+        alerte = self.immo >= 5 or self.loop12
+        return (len(self.frames_coach) == 4 and (t >= self.prochain_coach
+                or (alerte and not self.alerte_coach12 and t-self.dernier_coach >= 8.)))
+
+    def _recevoir_coach12(self, maintenant):
+        if self.coach_venir is None or not self.coach_venir[-1].done():
+            return
+        partie, origine, futur = self.coach_venir
+        self.coach_venir = None
+        try:
+            texte, cache, _, _, ms = futur.result()
+            self.latences_coach_ms.append(ms)
+            self.statistiques["coach_reponses"] += 1
+            self.statistiques["coach_tokens_cache"] += cache
+            if partie == self.index_partie and maintenant-origine <= 8:
+                nouveau = fusion_playbook12(self.regles12, texte)
+                if nouveau:
+                    self.regles12 = nouveau
+                    self.etat_semantique = nouveau["STATE"]
+                    self.playbook = " | ".join(f"{k}: {v}" for k, v in nouveau.items() if v)
+                    self.statistiques["coach_appliques"] += 1
+                    return
+            self.statistiques["coach_ecartes"] += 1
+        except ERREURS12:
+            self.statistiques["coach_erreurs"] += 1
+
+    def _lancer_coach12(self, t, maintenant, description, controles, horizon):
+        if self.coach_pool is None or self.coach_venir is not None or self.a_venir is not None:
+            return
+        if horizon < 800 or not self._coach_du12(t):
+            return
+        contexte = (f"Goal: {compact_brief10(description, 460)}\nControls: {compact_brief10(controles, 460)}"
+                    f"\nPrevious: {self.playbook or 'none'}"
+                    f"\nRecent inputs and visual changes: {' | '.join(self.recent12)}"
+                    f"\nImage times: {', '.join(f'{v:.1f}s' for v in self.coach_temps)}")
+        self.coach_venir = (self.index_partie, maintenant, self.coach_pool.submit(
+            self._inferer12, tuple(self.frames_coach), contexte, COACH12, coach=True))
+        self.alerte_coach12 = self.immo >= 5 or self.loop12
+        self.dernier_coach, self.prochain_coach = t, t+14.
+        self.statistiques["coach_demandes"] += 1
+
+    def _dynamic12(self, horizon):
+        effets = []
+        for cle, pts in self.effets.items():
+            if len(pts) >= 2:
+                x, y, v = (median(c) for c in zip(*pts))
+                effets.append(f"{cle} at {int(x)},{int(y)} {v:.1f}%")
+        alerte = "\nSTUCK: find a visible start or a different useful input." if self.immo >= 5 else ""
+        if self.loop12:
+            alerte += "\nLOOP_DETECTED: change strategy or direction."
+        return (f"Plan for {horizon} ms. Give at most 3 distinct ordered intents; give one if sustained. "
+                "Pick a visible target and combine useful controls when they must happen together. "
+                "Describe positions in see, then close the plan JSON."
+                f"\nVERIFIED_CONTROLS: {', '.join(effets[:5]) or 'unknown'}"
+                f"\nRecent: {' | '.join(list(self.recent12)[-4:]) or 'start'}"
+                f"\nPlaybook: {self.playbook or 'inspect the scene'}{alerte}")
+
+    def _recevoir_acteur12(self, t, maintenant, largeur, hauteur):
+        if self.a_venir is None or not self.a_venir[-1].done():
+            return
+        partie, origine_t, origine, horizon, futur = self.a_venir
+        self.a_venir = None
+        try:
+            texte, cache, tokens, fin, ms = futur.result()
+            if partie != self.index_partie:
+                return
+            self.latences_inference_ms.append(ms)
+            self.statistiques["reponses"] += 1
+            self.statistiques["acteur_tokens_cache"] += cache
+            self.statistiques["acteur_tokens_prompt"] += tokens
+            self.statistiques["acteur_tronques"] += fin == "length"
+            self.cache_acteur.append(cache)
+            see, plan = lire_plan12(texte)
+            if see:
+                self.statistiques["see_reponses"] += 1
+                self.see_exemples.append({"t_s": round(origine_t, 3), "see": see, "plan": plan})
+            action, signature = compiler_plan12(plan, self.cap, self.ops12, largeur, hauteur, horizon)
+            if action is None:
+                self.reponses_invalides.append(texte[:240])
+                return
+            self.statistiques["macros_strictes"] += 1
+            self.statistiques["macros_compilees"] += 1
+            self.reponses_valides.append(texte[:240])
+            if max(t-origine_t, maintenant-origine) > self.age_max:
+                self.statistiques["conseils_perimes"] += 1
+            elif macro_active10(action):
+                self.macro_prete = (action, origine_t, origine, horizon, signature)
+        except ERREURS12 as e:
+            self.statistiques["erreurs_inference"] += 1
+            self.erreurs_vlm.append(f"{type(e).__name__} {e}"[:240])
+
+    def _step10(self, obs, tools, maintenant):
+        if self.est_nouvelle_partie(obs):
+            self.reinitialiser_partie(obs)
+        self.tour += 1
+        self.dernier_temps = t = float(obs.elapsed_s)
+        largeur, hauteur = int(obs.info.get("width", 1600)), int(obs.info.get("height", 1000))
+        description, controles = str(obs.info.get("description", "")), str(obs.info.get("controls", ""))
+        if self.cap is None:
+            self.cap = capacites_vlm10(controles, description, tools)
+            self.ops12 = pointeurs12(self.cap, controles)
+            self.systeme12 = systeme_acteur12(description, controles, self.cap, self.ops12)
+        held = obs.held or {}
+        reste = max(0., float(obs.program_left_s))
+        self.statistiques["decisions"] += 1
+        self.statistiques["captures_entrees_maintenues"] += bool(held.get("keys") or held.get("buttons"))
+        if self.origine_appliquee12 is not None:
+            ok = obs.last_action.get("ok")
+            self.statistiques["macros_accusees"] += ok is True
+            self.statistiques["refus"] += ok is False
+            if ok is True:
+                self.ages_application_sdk_ms.append(1000*(t-self.origine_appliquee12))
+            self.origine_appliquee12 = None
+        image = obs.image
+        precedent = min(self.frames11, key=lambda x: abs(t-.20-x[0]))[1] if self.frames11 else None
+        if image:
+            self.frames11.append((t, image))
+        self._quantifier12(image, obs, t)
+        if self.immo < 5 and not self.loop12:
+            self.alerte_coach12 = False
+        self._recevoir_coach12(maintenant)
+        self._recevoir_acteur12(t, maintenant, largeur, hauteur)
+        if self.macro_prete:
+            action, origine_t, origine, horizon, signature = self.macro_prete
+            age = max(t-origine_t, maintenant-origine)
+            if age > self.age_max:
+                self.statistiques["macros_expirees_en_file"] += 1
+                self.macro_prete = None
+            elif reste <= (.28 if horizon <= 600 else .22):
+                self.ages_application_ms.append(1000*age)
+                self.horizons_ms.append(horizon)
+                self.plans12.append(signature)
+                self.origine_appliquee12 = origine_t
+                self.macro_prete = None
+                self.statistiques["macros_emises"] += 1
+                self._lancer_coach12(t, maintenant, description, controles, horizon)
+                return self._commander10(action)
+        latence = median(list(self.latences_inference_ms)[-16:])/1000 if self.latences_inference_ms else .35
+        if (self.executant is not None and self.coach_venir is None and self.a_venir is None
+                and self.macro_prete is None and image and reste <= latence+.21):
+            rapide = (latence < .42 and self.mouvement12 >= .009
+                      and not (self.immo >= 3 and self.etat_semantique in {"MENU", "GAME_OVER"})
+                      and not self._coach_du12(t))
+            horizon = 600 if rapide else 1000
+            forme = (image, precedent, self.cap.souris, _curseur11(held.get("pointer")), largeur, hauteur)
+            futur = self.executant.submit(self._inferer12, forme, self._dynamic12(horizon), self.systeme12)
+            self.a_venir = (self.index_partie, t, maintenant, horizon, futur)
+            self.statistiques["demandes"] += 1
+            self.statistiques["demandes_horizon_court"] += rapide
+        if reste <= .05:
+            if action := self._degager11(t, largeur, hauteur, self.cap, controles, description):
+                return self._commander10(action)
+        return self._commander10(Action("skip", {}, {"phase": "continuite12" if reste else "attente12"}))
