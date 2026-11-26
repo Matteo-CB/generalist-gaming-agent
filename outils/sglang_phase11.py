@@ -132,7 +132,7 @@ class SGLangLocal11(SGLangLocal10):
                 "--disable-flashinfer-autotune","--weight-loader-drop-cache-after-load",
                 "--schedule-policy","lpm","--enable-cache-report","--enable-metrics"]
         if not self.poids_locaux:
-            args.append("--weight-loader-prefetch-checkpoints")
+            args.extend(["--weight-loader-prefetch-checkpoints","--weight-loader-prefetch-num-threads","8"])
         if brouillon is not None:
             args += ["--gdn-mtp-cache-mode","none","--speculative-algorithm","NEXTN","--speculative-num-steps","3",
                      "--speculative-eagle-topk","1","--speculative-num-draft-tokens","4",
@@ -260,7 +260,8 @@ class SGLangLocal11(SGLangLocal10):
             pool=ThreadPoolExecutor(max_workers=1)
             copie=pool.submit(self._copier_poids,(cible,brouillon))
         else:
-            threading.Thread(target=self._prechauffer,args=(cible,fin),daemon=True).start()
+            lecture=threading.Thread(target=self._prechauffer,args=(cible,fin),daemon=True)
+            lecture.start()
         try:
             venv = self._paquets(env, fin)
             if copie is not None:
@@ -274,6 +275,10 @@ class SGLangLocal11(SGLangLocal10):
         finally:
             if pool is not None:
                 pool.shutdown(wait=False,cancel_futures=True)
+            if copie is None:
+                self.arret_prefetch.set()
+                lecture.join(timeout=2)
+                self._trace("poids", "prélecture de préparation terminée, priorité au chargeur GPU")
         self._trace("CUDA", "configuration du toolkit et des liens")
         self._cuda(venv,env)
         if brouillon is not None:
