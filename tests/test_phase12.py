@@ -41,6 +41,9 @@ class TestPhase12(unittest.TestCase):
         self.assertIsNone(compiler_plan12(["r600,400"], cap, ops, 1000, 1000, 600)[0])
         tenue, _ = compiler_plan12(["w+h600,400"], cap, ops, 1000, 1000, 600)
         self.assertEqual(tenue.params["steps"][0]["duration_ms"], 600)
+        separes, _ = compiler_plan12(["m350,400 c450,400"], cap, ops, 1000, 1000, 600)
+        self.assertEqual(separes.params["steps"][0]["x"], 350)
+        self.assertEqual(separes.params["steps"][1]["buttons"], ["left"])
 
     def test_oscillation_conditionnee_a_un_retour_visuel(self):
         noire = Image.new("L", (64,40))

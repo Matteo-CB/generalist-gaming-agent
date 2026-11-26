@@ -20,10 +20,15 @@ from agent.protocole import Action, grille_vers_pixels
 
 ACTEUR12 = (
     'Play NOW toward the public goal. Output compact JSON only: {"see":"visible state and positions",'
-    '"plan":["intent"]}. In see use at most 14 words: avatar, target or hazard, and current state. '
-    'Name screen regions when useful. Use exact keys joined by +. Combine keys and one pointer intent '
-    'using + if the brief calls for simultaneous input. Use genuine game actions; wait only deliberately. '
-    'A click is one pulse. Use the visually indicated button in a menu. Change course on a loop.'
+    '"plan":["intent"]}. In see use a short phrase, typically 5 to 8 words, at most 14: '
+    'avatar region, target or hazard region, and state. Use relative regions unless coordinates matter. '
+    'Use exact keys joined by +. Combine keys and one pointer intent using + if the brief calls for '
+    'simultaneous input. A click is one pulse and positions the cursor. List separate cursor actions '
+    'as separate JSON strings. Give follow-through with a useful held key, or a different target, '
+    'when needed. Do not keep clicking a target with a visible error or no effect. If controls allow '
+    'scrolling the view, expose a different area when current targets are blocked, then inspect it. '
+    'Use the visually indicated button in a menu. In active play aim or move toward the next reachable '
+    'objective and avoid observed hazards. Wait only for a visible reason. Change course on a loop.'
 )
 COACH12 = (
     'Use the four chronological public game images and the previous playbook. Keep confirmed mechanics '
@@ -31,11 +36,13 @@ COACH12 = (
     'and a failure to avoid. Output four short lines STATE: MENU|PLAYING|GAME_OVER, MECHANICS:, STRATEGY:, AVOID:.'
 )
 POINTEUR12 = re.compile(r"([mchrd])\s*([0-9]{1,3})(?:\s*,\s*|\s+)([0-9]{1,3})", re.I)
+SEPARATEUR_POINTEUR12 = re.compile(r"(?<=[0-9])\s+(?=[mchrd]\s*[0-9])", re.I)
 CLIC_DROIT12 = re.compile(r"\bright[- ]click\b|\bright mouse button\b|\bclic droit\b", re.I)
 MAINTIEN12 = re.compile(
     r"\b(?:hold|maintain)\b[^.;\n]{0,48}\b(?:left mouse button|left button|mouse button|left click)\b"
     r"|\b(?:maintenir|maintenez)\b[^.;\n]{0,48}\bbouton gauche\b", re.I)
 ERREURS12 = (OSError, ValueError, TypeError, RuntimeError, KeyError, IndexError)
+ZONE_MOBILE12 = .005
 
 
 def lire_plan12(texte):
@@ -83,8 +90,11 @@ def compiler_plan12(plan, cap, ops, largeur, hauteur, horizon):
     if not plan or "sequence" not in cap.outils:
         return None, ()
     touches = {t.casefold(): t for t in cap.cles.values()}
+    segments = [s for texte in plan for s in SEPARATEUR_POINTEUR12.split(texte)]
+    if len(segments) > 4:
+        return None, ()
     intentions = []
-    for texte in plan:
+    for texte in segments:
         s = texte.strip()
         cles, pointeur = [], None
         if s.casefold() != "wait":
@@ -226,6 +236,7 @@ class AgentPhase12(AgentPhase11):
         self.ops12 = {}
         self.scenes12 = deque(maxlen=25)
         self.plans12 = deque(maxlen=4)
+        self.actions_vlm12 = deque(maxlen=4)
         self.recent12 = deque(maxlen=12)
         self.coach_temps = deque(maxlen=4)
         self.regles12 = {}
@@ -235,6 +246,7 @@ class AgentPhase12(AgentPhase11):
         self.prochain_coach = 6.
         self.origine_appliquee12 = None
         self.dernier_pointeur12 = None
+        self.prochaine_image_coach12 = 0.
 
     def reinitialiser_partie(self, obs):
         super().reinitialiser_partie(obs)
@@ -250,10 +262,10 @@ class AgentPhase12(AgentPhase11):
         self.mouvements.append(delta)
         self.mouvement12 = .55*self.mouvement12 + .45*delta
         self.scenes12.append((t, vue))
-        if image and t-self.derniere_frame_coach >= 1.499:
+        if image and t+.001 >= self.prochaine_image_coach12:
             self.frames_coach.append(image)
             self.coach_temps.append(t)
-            self.derniere_frame_coach = t
+            self.prochaine_image_coach12 = 1.5*(int((t+.001)/1.5)+1)
         held = obs.held or {}
         pointeur = _curseur11(held.get("pointer"))
         action = list(held.get("keys") or ()) + list(held.get("buttons") or ())
@@ -269,6 +281,8 @@ class AgentPhase12(AgentPhase11):
     def _inferer12(self, jauge, texte, systeme, *, coach=False):
         origine = perf_counter()
         image = vision_coach11(list(jauge)) if coach else vision_acteur11(*jauge)
+        if not coach and image.width > 448:
+            image.thumbnail((448, 380))
         rep, cache, tokens, fin = self.vlm(image, texte, systeme=systeme, coach=coach)
         return rep, cache, tokens, fin, 1000*(perf_counter()-origine)
 
@@ -322,11 +336,10 @@ class AgentPhase12(AgentPhase11):
                 effets.append(f"{cle} at {int(x)},{int(y)} {v:.1f}%")
         alerte = "\nSTUCK: find a visible start or a different useful input." if self.immo >= 5 else ""
         if self.loop12:
-            alerte += "\nLOOP_DETECTED: change strategy or direction."
-        return (f"Plan for {horizon} ms. Give at most 3 distinct ordered intents; give one if sustained. "
-                "Pick a visible target and combine useful controls when they must happen together. "
-                "Describe positions in see, then close the plan JSON."
+            alerte += "\nLOOP_DETECTED: choose a new region or direction; stop retrying the failed target."
+        return (f"Plan for {horizon} ms. Use 1 to 3 distinct ordered intents. See: at most 8 words when possible."
                 f"\nVERIFIED_CONTROLS: {', '.join(effets[:5]) or 'unknown'}"
+                f"\nTried: {' | '.join(self.actions_vlm12) or 'none'}"
                 f"\nRecent: {' | '.join(list(self.recent12)[-4:]) or 'start'}"
                 f"\nPlaybook: {self.playbook or 'inspect the scene'}{alerte}")
 
@@ -359,7 +372,7 @@ class AgentPhase12(AgentPhase11):
             if max(t-origine_t, maintenant-origine) > self.age_max:
                 self.statistiques["conseils_perimes"] += 1
             elif macro_active10(action):
-                self.macro_prete = (action, origine_t, origine, horizon, signature)
+                self.macro_prete = (action, origine_t, origine, horizon, signature, " -> ".join(plan)[:64])
         except ERREURS12 as e:
             self.statistiques["erreurs_inference"] += 1
             self.erreurs_vlm.append(f"{type(e).__name__} {e}"[:240])
@@ -396,7 +409,7 @@ class AgentPhase12(AgentPhase11):
         self._recevoir_coach12(maintenant)
         self._recevoir_acteur12(t, maintenant, largeur, hauteur)
         if self.macro_prete:
-            action, origine_t, origine, horizon, signature = self.macro_prete
+            action, origine_t, origine, horizon, signature, description_action = self.macro_prete
             age = max(t-origine_t, maintenant-origine)
             if age > self.age_max:
                 self.statistiques["macros_expirees_en_file"] += 1
@@ -405,6 +418,7 @@ class AgentPhase12(AgentPhase11):
                 self.ages_application_ms.append(1000*age)
                 self.horizons_ms.append(horizon)
                 self.plans12.append(signature)
+                self.actions_vlm12.append(description_action)
                 self.origine_appliquee12 = origine_t
                 self.macro_prete = None
                 self.statistiques["macros_emises"] += 1
@@ -413,7 +427,7 @@ class AgentPhase12(AgentPhase11):
         latence = median(list(self.latences_inference_ms)[-16:])/1000 if self.latences_inference_ms else .35
         if (self.executant is not None and self.coach_venir is None and self.a_venir is None
                 and self.macro_prete is None and image and reste <= latence+.21):
-            rapide = (latence < .42 and self.mouvement12 >= .009
+            rapide = (latence < .42 and self.mouvement12 >= ZONE_MOBILE12
                       and not (self.immo >= 3 and self.etat_semantique in {"MENU", "GAME_OVER"})
                       and not self._coach_du12(t))
             horizon = 600 if rapide else 1000
