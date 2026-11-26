@@ -2,6 +2,7 @@ import io
 import json
 import re
 from concurrent.futures import Future
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -13,6 +14,7 @@ from gga.protocol import Observation, ToolSpec, tools, validate
 from agent.phase13b import (AgentPhase13B, ClientQwen13B, Effet13B, capacites13b, compiler13b,
                             schema13b, syntaxe13b, vision13b)
 from notebooks.generer_phase13 import agent_phase13b_code
+from evaluation import phase13_gpu as banc_gpu
 
 
 def make_cap(controls="Arrow keys move. Use WASD and the mouse to aim, click and drag."):
@@ -132,3 +134,24 @@ def test_prefix_compiled_once_per_game_and_reset():
     finally:
         a.executant=real
         a.fermer11()
+
+
+def test_executer_le_banc_garde_les_trois_identifiants_entiers(monkeypatch,tmp_path):
+    essais=[]
+    def jouer(jeu,graine,path,log):
+        assert path.is_file()
+        essais.append((jeu,graine,path.stem))
+        return {"jeu":jeu,"graine":graine,"dernier_t_s":89.8,
+                "score_local":{"normalized_bounds":[.1,.1]},"stats":{}}
+    monkeypatch.setattr(banc_gpu,"score_ep13",jouer)
+    monkeypatch.setattr(banc_gpu,"installer_lecteurs13",lambda *a,**k: None)
+    monkeypatch.setattr(banc_gpu,"load_games",lambda: {
+        j:SimpleNamespace(id=j,published=True) for j in banc_gpu.JEUX_SCORE13})
+    monkeypatch.setattr(banc_gpu,"memoire13",lambda: {})
+    monkeypatch.setattr(banc_gpu.subprocess,"check_output",lambda *a,**k: "85000\n")
+    ram=SimpleNamespace(mode_actif="mtp",ram13={"apres":{}},demarrage_s=450.)
+    codes=dict.fromkeys(("11c","12","13b"),"pass\n")
+    banc_gpu.banc13(codes,{},ram,450.,tmp_path,bras=("11c","12","13b"),seuils=lambda r: {})
+    assert len(essais)==24 and {a[2] for a in essais}==set(codes)
+    p=json.loads((tmp_path/"phase13-gpu.json").read_bytes())
+    assert p["comparaison"]["complet"]

@@ -122,8 +122,10 @@ def banc13(codes, sources, serveur, debut, sortie, seeds=GRAINES13, *, bras=BRAS
     sortie=Path(sortie)
     agents=sortie/"agents-banc"
     agents.mkdir(exist_ok=True)
-    for bras,code in codes.items():
-        (agents/f"{bras}.py").write_text(code+INSTRUMENTATION13,encoding="utf-8")
+    if set(bras) != set(codes) or len(bras) != len(codes):
+        raise ValueError("Les bras et les sources du banc doivent correspondre exactement.")
+    for identifiant,code in codes.items():
+        (agents/f"{identifiant}.py").write_text(code+INSTRUMENTATION13,encoding="utf-8")
     rapport={"source":sources,"mode":serveur.mode_actif,"http_health":200,"ram":serveur.ram13,
               "ram_apres":serveur.ram13["apres"],"demarrage_sglang_s":serveur.demarrage_s,
               "demarrage_notebook_s":time.perf_counter()-debut,"graines":seeds,"episodes":[]}
