@@ -14,6 +14,8 @@ from outils.sglang_phase11 import DELAI_PHASE11
 
 RACINE11 = Path(__file__).resolve().parents[1]
 FP8PLE11 = "dfranzen/albucino-qwen3.8-flash-next-w4a16-fp8ple/Transformers/default/1"
+# À passer à « kaggle kernels push --timeout », qui fixe aussi le timeout Papermill.
+TIMEOUT_NOTEBOOK11 = {"banc": 1320, "qualification": 900, "probe": 900}
 
 
 def corps11(chemin, imports=()):
@@ -78,6 +80,7 @@ def preparer11(source, sortie, slug, type_run, *, sans_mtp=False, montage_direct
     sortie.mkdir(parents=True,exist_ok=True)
     preuve={"revision":revision,"type":type_run,"mtp":not sans_mtp,"poids_locaux":not montage_direct,
                "fp8ple":fp8ple,"budget_demarrage_s":delai,"diagnostic_immediat":diagnostic_immediat,
+            "timeout_kaggle_s":TIMEOUT_NOTEBOOK11[type_run],
             "agent_sha256":hashlib.sha256(code.encode()).hexdigest() if code else None,
             "modeles":metadata["model_sources"]}
     for n, valeur in ((metadata["code_file"],notebook),("kernel-metadata.json",metadata)):

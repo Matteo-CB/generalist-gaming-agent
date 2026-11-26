@@ -14,12 +14,13 @@ import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.request import build_opener, ProxyHandler
 
 from outils.sglang_phase10 import SGLangLocal10
 
 
-DELAI_PHASE11 = 660
+DELAI_PHASE11 = 780
 
 
 class SGLangLocal11(SGLangLocal10):
@@ -127,8 +128,8 @@ class SGLangLocal11(SGLangLocal10):
                 "--served-model-name","phase11-qwen","--host","127.0.0.1","--port",str(self.PORT),
                 "--tensor-parallel-size","1","--dtype","bfloat16","--quantization","auto-round",
                 "--kv-cache-dtype","fp8_e4m3","--mem-fraction-static","0.90","--context-length","8192",
-                "--page-size","64","--max-running-requests","4","--chunked-prefill-size","8192",
-                "--max-prefill-tokens","8192","--cuda-graph-max-bs-decode","2","--cuda-graph-bs-decode","1","2",
+                "--page-size","64","--max-running-requests","1","--chunked-prefill-size","8192",
+                "--max-prefill-tokens","8192","--cuda-graph-max-bs-decode","1","--cuda-graph-bs-decode","1",
                 "--mamba-ssm-dtype","bfloat16","--max-mamba-cache-size","24","--mamba-radix-cache-strategy","extra_buffer",
                 "--mamba-track-interval","64","--mamba-backend","flashinfer","--linear-attn-decode-backend","flashinfer",
                 "--linear-attn-prefill-backend","flashinfer","--ple-offload-embedding","--trust-remote-code",
@@ -137,7 +138,7 @@ class SGLangLocal11(SGLangLocal10):
                 "--disable-flashinfer-autotune","--weight-loader-drop-cache-after-load",
                 "--schedule-policy","lpm","--enable-cache-report","--enable-metrics"]
         if not self.poids_locaux:
-            args.extend(["--weight-loader-prefetch-checkpoints","--weight-loader-prefetch-num-threads","8"])
+            args.extend(["--weight-loader-prefetch-checkpoints","--weight-loader-prefetch-num-threads","12"])
         if self.diagnostic_immediat:
             args.extend(["--disable-cuda-graph","--skip-server-warmup"])
         if brouillon is not None:
@@ -191,23 +192,85 @@ class SGLangLocal11(SGLangLocal10):
         self._trace("poids", f"copie terminée en {time.monotonic()-t0:.1f} s")
         return tuple(vues)
 
-    def _prechauffer(self, modele, fin):
-        if not self.roues_pretes.wait(timeout=max(0,fin-time.monotonic())):
-            return
-        index=json.loads((modele/"model.safetensors.index.json").read_text())
-        noms=sorted(set(index["weight_map"].values()))
-        self._trace("poids",f"lecture anticipée de {len(noms)} shards du montage")
-        def lire(nom):
+    def _memoire_hote(self):
+        mesures = []
+        try:
+            for ligne in Path("/proc/meminfo").read_text().splitlines():
+                if ligne.startswith("MemAvailable:"):
+                    mesures.append(f"RAM hôte disponible {int(ligne.split()[1])/2**20:.1f} Gio")
+                    break
+        except OSError:
+            pass
+        for nom in ("memory.current", "memory.peak", "memory.max"):
             try:
-                buffer=bytearray(16*2**20)
-                with (modele/nom).open("rb",buffering=0) as f:
-                    while not self.arret_prefetch.is_set() and time.monotonic()<fin and f.readinto(buffer):
-                        pass
-            except OSError as e:
-                self._trace("poids",f"lecture anticipée {nom}: {e}")
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            for _ in pool.map(lire,noms):
+                nombre = Path("/sys/fs/cgroup", nom).read_text().strip()
+                if nombre.isdecimal():
+                    mesures.append(f"{nom} {int(nombre)/2**30:.1f} Gio")
+            except OSError:
                 pass
+        return ", ".join(mesures)
+
+    def _prechauffer(self, sources, fin):
+        if (not self.roues_pretes.wait(timeout=max(0, fin-time.monotonic()))
+                or self.arret_prefetch.is_set()):
+            return
+        fichiers = []
+        for modele in sources:
+            if modele is None:
+                continue
+            try:
+                index = json.loads((modele/"model.safetensors.index.json").read_text(encoding="utf-8"))
+                for nom in sorted(set(index["weight_map"].values())):
+                    p = modele/nom
+                    fichiers.append((p, p.stat().st_size))
+            except (OSError, ValueError, KeyError) as e:
+                self._trace("poids", f"index de prélecture {modele.name}: {e}")
+        bloc = 32*2**20
+        travaux = ((p, offset, min(bloc, taille-offset))
+                   for p, taille in fichiers for offset in range(0, taille, bloc))
+        total = sum(taille for _, taille in fichiers)
+        lus = 0
+        erreurs = set()
+        verrou = threading.Lock()
+        debut = time.monotonic()
+        self._trace("poids", f"prélecture de {len(fichiers)} shards, {total/2**30:.2f} Gio "
+                    f"avec 8 lecteurs de 32 Mio. {self._memoire_hote()}")
+
+        def lire():
+            nonlocal lus
+            tampon = memoryview(bytearray(bloc))
+            while not self.arret_prefetch.is_set() and time.monotonic() < fin:
+                with verrou:
+                    morceau = next(travaux, None)
+                if morceau is None:
+                    return
+                p, offset, restant = morceau
+                nombre = 0
+                try:
+                    with p.open("rb", buffering=0) as f:
+                        f.seek(offset)
+                        while nombre < restant and not self.arret_prefetch.is_set() and time.monotonic() < fin:
+                            n = f.readinto(tampon[:restant-nombre])
+                            if not n:
+                                raise OSError("fin de fichier prématurée")
+                            nombre += n
+                except OSError as e:
+                    with verrou:
+                        if p not in erreurs:
+                            erreurs.add(p)
+                            self._trace("poids", f"prélecture {p.name}: {e}")
+                with verrou:
+                    precedent = lus
+                    lus += nombre
+                    if lus//(16*2**30) > precedent//(16*2**30):
+                        self._trace("poids", f"prélecture {lus/2**30:.1f}/{total/2**30:.1f} Gio. "
+                                    f"{self._memoire_hote()}")
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for job in [pool.submit(lire) for _ in range(8)]:
+                job.result()
+        self._trace("poids", f"prélecture arrêtée à {lus/2**30:.2f}/{total/2**30:.2f} Gio "
+                    f"après {time.monotonic()-debut:.1f} s. {self._memoire_hote()}")
 
     def arreter(self):
         proc = self.processus
@@ -224,23 +287,28 @@ class SGLangLocal11(SGLangLocal10):
         self.processus = None
 
     def _serveur(self, args, env, fin, etiquette):
+        if time.monotonic() >= fin:
+            raise TimeoutError(f"/health {etiquette}")
         self._trace("poids/CUDA", f"lancement {etiquette}")
         self.processus = subprocess.Popen(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                           text=True, encoding="utf-8", errors="replace", start_new_session=True)
         threading.Thread(target=self._lire, args=(self.processus,"serveur"), daemon=True).start()
-        while time.monotonic() < fin:
+        while (restant := fin-time.monotonic()) > 0:
             if self.processus.poll() is not None:
                 raise RuntimeError(f"SGLang {etiquette}, retour {self.processus.returncode}")
             try:
-                with self.opener.open(f"http://127.0.0.1:{self.PORT}/health", timeout=1.5) as r:
-                    if r.status == 200:
+                with self.opener.open(f"http://127.0.0.1:{self.PORT}/health", timeout=min(1.5, restant)) as r:
+                    maintenant = time.monotonic()
+                    if r.status == 200 and maintenant < fin:
                         self.mode_actif = etiquette
-                        self.demarrage_s = time.monotonic() - self.origine
+                        self.demarrage_s = maintenant - self.origine
+                        self.arret_prefetch.set()
                         self._trace("/health", f"200 {etiquette}")
+                        self._trace("mémoire", self._memoire_hote())
                         return self
             except OSError:
                 pass
-            time.sleep(.4)
+            time.sleep(min(.4, max(0, fin-time.monotonic())))
         raise TimeoutError(f"/health {etiquette}")
 
     def demarrer(self):
@@ -261,13 +329,12 @@ class SGLangLocal11(SGLangLocal10):
                 _, brouillon=self._modeles(mtp=True,cible_slug=slug)
             except (OSError,RuntimeError,ValueError,KeyError) as e:
                 self._trace("repli", f"drafter indisponible avant chargement ({e})")
-        copie=None
-        pool=None
+        copie = lecture = pool = None
         if self.poids_locaux:
             pool=ThreadPoolExecutor(max_workers=1)
             copie=pool.submit(self._copier_poids,(cible,brouillon))
         else:
-            lecture=threading.Thread(target=self._prechauffer,args=(cible,fin),daemon=True)
+            lecture=threading.Thread(target=self._prechauffer,args=((cible,brouillon),fin),daemon=True)
             lecture.start()
         try:
             venv = self._paquets(env, fin)
@@ -279,27 +346,24 @@ class SGLangLocal11(SGLangLocal10):
                         raise
                     self._trace("poids", f"copie indisponible ({e}), montage d’origine")
                     self.poids_locaux=False
-        finally:
-            if pool is not None:
-                pool.shutdown(wait=False,cancel_futures=True)
-            if copie is None:
-                self.arret_prefetch.set()
-                lecture.join(timeout=2)
-                self._trace("poids", "prélecture de préparation terminée, priorité au chargeur GPU")
-        self._trace("CUDA", "configuration du toolkit et des liens")
-        self._cuda(venv,env)
-        if brouillon is not None:
-            try:
-                serveur=self._serveur(self._arguments(venv,cible,brouillon),env,fin,"mtp")
-                self.arret_prefetch.set()
-                return serveur
-            except (OSError,RuntimeError,ValueError,KeyError) as e:
-                self._trace("repli", f"MTP indisponible ({e}), relance sans drafter")
-                self.arreter()
-        try:
+            self._trace("CUDA", "configuration du toolkit et des liens")
+            self._cuda(venv,env)
+            if brouillon is not None:
+                try:
+                    return self._serveur(self._arguments(venv,cible,brouillon),env,fin,"mtp")
+                except (OSError,RuntimeError,ValueError,KeyError) as e:
+                    self.arreter()
+                    if time.monotonic() >= fin:
+                        raise
+                    self._trace("repli", f"MTP indisponible ({e}), relance sans drafter")
             return self._serveur(self._arguments(venv,cible,None),env,fin,"sans-mtp")
         except (OSError,RuntimeError):
             self.arreter()
             raise
         finally:
             self.arret_prefetch.set()
+            self.roues_pretes.set()
+            if lecture is not None:
+                lecture.join(timeout=1)
+            if pool is not None:
+                pool.shutdown(wait=False,cancel_futures=True)

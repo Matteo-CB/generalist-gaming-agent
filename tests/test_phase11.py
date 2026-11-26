@@ -2,7 +2,10 @@
 import io
 import unittest
 from concurrent.futures import Future
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import perf_counter
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -11,6 +14,7 @@ from agent.phase11 import AgentPhase11, lire_coach11, lire_macro11, vision_acteu
 from agent.protocole import Observation
 from evaluation.phase11_gpu_cellule import seuil_envoi11
 from notebooks.generer_phase11 import agent_phase11_code
+from outils.sglang_phase11 import SGLangLocal11
 
 
 DEF="Only legal actions:\nArrowLeft: move left\nArrowRight: move right\nEnter: start\nr: restart"
@@ -24,13 +28,48 @@ def photo():
 
 
 class TestPhase11(unittest.TestCase):
+    def test_demarrage_garde_la_prelecture_pendant_le_serveur_et_expire_sans_repli(self):
+        with TemporaryDirectory() as rep:
+            cible, drafter = Path(rep)/"cible", Path(rep)/"drafter"
+            with patch("outils.sglang_phase10.tempfile.mkdtemp", return_value=rep):
+                lanceur = SGLangLocal11(poids_locaux=False, fp8ple=True)
+            t = lanceur.origine
+            appels = []
+            sources = []
+            def servir(args, env, fin, mode):
+                nonlocal t
+                appels.append(mode)
+                self.assertFalse(lanceur.arret_prefetch.is_set())
+                self.assertEqual(args[args.index("--weight-loader-prefetch-num-threads")+1], "12")
+                self.assertEqual(args[args.index("--cuda-graph-bs-decode")+1:][:2],
+                                 ["1", "--mamba-ssm-dtype"])
+                t = fin
+                raise TimeoutError("serveur")
+
+            with (patch("outils.sglang_phase11.socket.socket") as socket,
+                  patch("outils.sglang_phase11.time.monotonic", side_effect=lambda: t),
+                  patch.object(lanceur, "_modeles", side_effect=[(cible, None), (cible, drafter)]),
+                  patch.object(lanceur, "_prechauffer", side_effect=lambda s, _: sources.extend(s)),
+                  patch.object(lanceur, "_paquets", return_value=Path(rep)),
+                  patch.object(lanceur, "_cuda"), patch.object(lanceur, "_trace"),
+                  patch.object(lanceur, "_serveur", side_effect=servir)):
+                socket.return_value.__enter__.return_value.connect_ex.return_value = 1
+                with self.assertRaises(TimeoutError):
+                    lanceur.demarrer()
+            self.assertEqual(appels, ["mtp"])
+            self.assertEqual(sources, [cible, drafter])
+            self.assertTrue(lanceur.arret_prefetch.is_set())
+
     def test_seuil_envoi_requiert_chaque_jeu_et_delai_strict(self):
         jeux = {"a", "b", "c", "d"}
         episodes = [dict(jeu=jeu, taux_macros_valides=.90, taux_actif=.66, refus_sdk=0)
                     for jeu in sorted(jeux)]
-        bilan = dict(episodes=episodes, diagnostic_sans_graph=False, demarrage_notebook_gpu_s=659.9)
+        bilan = dict(episodes=episodes, mode="mtp", http_health=200,
+                     diagnostic_sans_graph=False, demarrage_notebook_gpu_s=779.9)
         self.assertTrue(seuil_envoi11(bilan, jeux))
-        self.assertFalse(seuil_envoi11(dict(bilan, demarrage_notebook_gpu_s=660), jeux))
+        self.assertFalse(seuil_envoi11(dict(bilan, demarrage_notebook_gpu_s=780), jeux))
+        self.assertFalse(seuil_envoi11(dict(bilan, mode="sans-mtp"), jeux))
+        self.assertFalse(seuil_envoi11(dict(bilan, http_health=503), jeux))
         self.assertFalse(seuil_envoi11(dict(bilan, diagnostic_sans_graph=True), jeux))
         self.assertFalse(seuil_envoi11(dict(bilan, episodes=episodes[:3] + episodes[:1]), jeux))
         for champ, valeur in (("taux_macros_valides", .899), ("taux_actif", .65), ("refus_sdk", 1),

@@ -65,6 +65,8 @@ def seuil_envoi11(rapport, publies):
     episodes = rapport["episodes"]
     return (
         not rapport["diagnostic_sans_graph"]
+        and rapport.get("mode") == "mtp"
+        and rapport.get("http_health") == 200
         and rapport["demarrage_notebook_gpu_s"] < DELAI_PHASE11
         and len(episodes) == len(publies) == 4
         and {e["jeu"] for e in episodes} == publies
