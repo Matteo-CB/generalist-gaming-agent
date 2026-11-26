@@ -68,3 +68,12 @@ def test_bfs_uses_only_free_cells_and_model_output_is_not_executed():
         lire_programme14("import os\ndef step(frame_rgb, state): return os.getcwd()", "reflex")
     forme="def step(frame_rgb,state): return reflex(frame_rgb,state,[1,2,3],[4,5,6],['w','s','a','d'],40)"
     assert lire_programme14(forme,"reflex")[-1]==40
+
+
+def test_tracer_notebook_imports_without_running_cli():
+    from notebooks.generer_phase14 import corps_banc14
+
+    corps=corps_banc14((("outils/tracer_html.py",()),))
+    espace={"__name__":"__main__"}
+    exec(compile(corps,"traceur-cell.py","exec"),espace)
+    assert callable(espace["tracer_html"])

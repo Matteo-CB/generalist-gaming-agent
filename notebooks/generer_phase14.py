@@ -31,6 +31,10 @@ def codes14(qualification):
             "sse":base+"\nAgent = AgentSSE14\n","trail":base+"\nAgent = AgentTrail14\n"}
 
 
+def corps_banc14(blocs):
+    return "\n".join(corps11(p,ignores).split('\nif __name__=="__main__":',1)[0] for p,ignores in blocs)
+
+
 def preparer14(source, qualification, destination, slug, revision, *, empreintes_inkling=None, complet=False):
     meta=json.loads((source/"kernel-metadata.json").read_bytes())
     n=json.loads((source/meta["code_file"]).read_bytes())
@@ -53,7 +57,7 @@ def preparer14(source, qualification, destination, slug, revision, *, empreintes
            ("outils/tracer_html.py",()),("evaluation/phase14_banc.py",("from evaluation.","from outils.")),
            ("evaluation/phase14_architecte.py",("from agent.",)),
            ("outils/phase14_gpu.py",("from outils.","from evaluation.")))
-    moteur="\n".join(corps11(p,ignores) for p,ignores in blocs)
+    moteur=corps_banc14(blocs)
     appel=(f"campagne14({codes!r}, {hashes!r}, {revision!r}, serveur11, "
            f"complet={complet!r}, empreintes_inkling={empreintes_inkling!r})")
     n["cells"]=[cellules["gga-setup"],cellules["gga-phase13-sglang"],cellules["gga-phase13-chromium"],
