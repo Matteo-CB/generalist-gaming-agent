@@ -83,7 +83,8 @@ def ram15b():
         return None
 
 
-def chronologie15b(chemin,exclus):
+def chronologie15b(chemin,exclus,direction=None):
+    direction = direction or direction_commande15
     lignes=[json.loads(ligne) for ligne in chemin.read_text(encoding="utf8").splitlines()]
     images,paires=[],[]
     avant=None
@@ -104,7 +105,7 @@ def chronologie15b(chemin,exclus):
             commandes=cles[0] if cles and len(set(cles))==1 else ()
             if not etapes:
                 commandes=tuple(action.get("held",{}).get("keys") or ())
-            d=direction_commande15(commandes) if a.get("sdk") else None
+            d=direction(commandes) if a.get("sdk") else None
             if (commandes and d is not None) or not commandes and not cles:
                 paires.append((i-1,d,i))
         avant=item

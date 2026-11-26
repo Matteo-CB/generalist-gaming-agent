@@ -351,7 +351,8 @@ def causaliser15(clusters, images, paires):
             distance = distances[ia,ib]
             total += 1
             if 1.2 <= distance <= max(w,h)*.17:
-                accord = float(differences[ia,ib] @ DIRECTIONS15[d] / distance)
+                direction = d if isinstance(d, tuple) else DIRECTIONS15[d]
+                accord = float(differences[ia,ib] @ direction / distance)
                 votes += max(0.,accord) if accord >= .60 else -.35
                 if accord >= .60:
                     traces.append((b,avant[ia],apres[ib]))

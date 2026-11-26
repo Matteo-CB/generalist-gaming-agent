@@ -100,7 +100,7 @@ def runtime15(dossier, racine, sortie):
 
 
 @contextmanager
-def servir15(venv, env, racine, sortie, *, parallele=False):
+def servir15(venv, env, racine, sortie, *, parallele=False, configurations=None):
     poids = next(racine.rglob("Qwen3.8-27B-NVFP4/model.safetensors"))
     if poids.stat().st_size != 22568192096:
         raise ValueError(f"Taille du checkpoint divergente: {poids.stat().st_size}")
@@ -118,13 +118,21 @@ def servir15(venv, env, racine, sortie, *, parallele=False):
         base+=["--kv-cache-memory-bytes",str(3*2**30),"--skip-mm-profiling"]
     opener = build_opener(ProxyHandler({}))
     erreurs=[]
-    for mode in ("mtp","sans-mtp"):
-        args = base + (["--speculative-config",'{"method":"mtp","num_speculative_tokens":1}'] if mode=="mtp" else [])
+    variantes = configurations or (("mtp", 1, None), ("sans-mtp", 0, None))
+    for mode, profondeur, graphes in variantes:
+        args = list(base)
+        if graphes is not None:
+            index = args.index("--compilation-config") + 1
+            config_graphes = json.loads(args[index])
+            config_graphes["cudagraph_capture_sizes"] = graphes
+            args[index] = json.dumps(config_graphes, separators=(",", ":"))
+        if profondeur:
+            args += ["--speculative-config", json.dumps({"method":"mtp","num_speculative_tokens":profondeur})]
         debut=time.monotonic()
         with (sortie/f"phase15a-vllm-{mode}.log").open("w",encoding="utf8") as f:
             p=subprocess.Popen(args,env=env,stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
             try:
-                while time.monotonic()-debut < 265:
+                while time.monotonic()-debut < (175 if profondeur>1 else 265):
                     if p.poll() is not None:
                         erreurs.append({"mode":mode,"code":p.returncode})
                         break
@@ -141,6 +149,8 @@ def servir15(venv, env, racine, sortie, *, parallele=False):
                 infos={"mode":mode,"sante_s":time.monotonic()-debut,"vram":mesurer_vram15(),
                        "backend_lineaire":"cutlass","cpu_offload_gb":0,
                        "erreurs_tentatives":erreurs,"quantification_config":quant}
+                if configurations:
+                    infos.update(mtp_tokens=profondeur, cuda_graphes=graphes, http_health=200)
                 infos["pic_vram_mio"]=infos["vram"]["utilisee_mio"]
                 arret=threading.Event()
                 def suivre():
