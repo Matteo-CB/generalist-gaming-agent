@@ -22,11 +22,17 @@ def agent_phase13_code():
     return code
 
 
+def agent_phase13b_code():
+    code = agent_phase12_code()+"\n"+corps11("agent/phase13b.py",("from agent.",))+"\nAgent = AgentPhase13B\n"
+    compile(code, "phase13b-agent.py", "exec")
+    return code
+
+
 def empreinte13(code):
     return hashlib.sha256(code.encode()).hexdigest()
 
 
-def preparer13(source, sortie, slug, nature, revision):
+def preparer13(source, sortie, slug, nature, revision, *, phase13b=False):
     metadata = json.loads((source/"kernel-metadata.json").read_bytes())
     notebook = json.loads((source/metadata["code_file"]).read_bytes())
     anciennes = {c["id"]:c for c in notebook["cells"]}
@@ -34,7 +40,8 @@ def preparer13(source, sortie, slug, nature, revision):
     nom=slug.split("/",1)[1]
     metadata.pop("id_no",None)
     metadata.update(id=slug,title=nom.replace("-"," "),code_file=nom+".ipynb",
-                    dataset_sources=[*metadata["dataset_sources"],*(NAVIGATEUR10 if nature=="banc" else ())])
+                    dataset_sources=list(dict.fromkeys([*metadata["dataset_sources"],
+                                                       *(NAVIGATEUR10 if nature=="banc" else ())])))
 
     def cellule(nom,texte):
         compile(texte,nom+".py","exec")
@@ -45,25 +52,32 @@ def preparer13(source, sortie, slug, nature, revision):
     serveur += "\n"+corps11("outils/sglang_phase13.py",("from outils.",))
     serveur += ("\nserveur11 = SGLangLocal13(delai=780).demarrer()\n"
                 "os.environ['GGA_PHASE11_BACKEND']='sglang'\n")
-    code=agent_phase13_code()
+    code=agent_phase13b_code() if phase13b else agent_phase13_code()
     bilan={"revision":revision,"agent_sha256":empreinte13(code),"nature":nature,
-           "timeout_s":TIMEOUT13[nature],"modele":metadata["model_sources"],"demarrage_limite_s":780}
+           "timeout_s":TIMEOUT13[nature],"modele":metadata["model_sources"],"demarrage_limite_s":780,
+           "phase":"13b" if phase13b else "13"}
     notebook["cells"]=[anciennes["gga-setup"],cellule("gga-phase13-sglang",serveur)]
     if nature=="qualification":
         notebook["cells"] += [cellule("gga-agent",f"AGENT_CODE = {code!r}\n"),anciennes["gga-serve"]]
     else:
-        codes={"11c":agent_phase11_code(),"12":agent_phase12_code(),"13":code}
+        nom_candidat = "13b" if phase13b else "13"
+        codes={"11c":agent_phase11_code(),"12":agent_phase12_code(),nom_candidat:code}
         assert {k:empreinte13(codes[k]) for k in REFERENCES13} == REFERENCES13
-        sources={**REFERENCES13,"phase13":bilan["agent_sha256"],"revision_phase13":revision}
+        sources={**REFERENCES13,"phase"+nom_candidat:bilan["agent_sha256"],"revision_phase"+nom_candidat:revision}
         bilan["comparaison"]=sources
         if "gga-phase11-chromium" in anciennes:
             navigateur=anciennes["gga-phase11-chromium"]["source"]
         else:
             navigateur=corps11("outils/navigateur_phase10.py")+"\ninstaller_navigateur10()\n"
+        comparateur = (corps11("evaluation/score_public_phase13.py")+"\n"
+                       +corps11("evaluation/phase13_gpu.py",("from evaluation.","from outils.")))
+        options = ""
+        if phase13b:
+            comparateur += "\n"+corps11("evaluation/phase13b_gpu.py")
+            options = ", bras=('11c','12','13b'), seuils=seuils13b, fichier='phase13b-gpu.json', lire_etages=True"
         notebook["cells"] += [cellule("gga-phase13-chromium","".join(navigateur)),
-             cellule("gga-phase13-banc",corps11("evaluation/score_public_phase13.py")+"\n"
-                     +corps11("evaluation/phase13_gpu.py",("from evaluation.","from outils."))
-                     +f"\nbanc13({codes!r}, {sources!r}, serveur11, debut_demarrage, '/kaggle/working')\n")]
+             cellule("gga-phase13-banc",comparateur
+                     +f"\nbanc13({codes!r}, {sources!r}, serveur11, debut_demarrage, '/kaggle/working'{options})\n")]
     for c in notebook["cells"]:
         c.update(execution_count=None,outputs=[])
     sortie.mkdir(parents=True,exist_ok=True)
@@ -82,5 +96,6 @@ if __name__=="__main__":
     p.add_argument("--slug",required=True)
     p.add_argument("--type",choices=TIMEOUT13,required=True)
     p.add_argument("--revision",required=True)
+    p.add_argument("--phase13b",action="store_true")
     a=p.parse_args()
-    print(json.dumps(preparer13(a.source,a.destination,a.slug,a.type,a.revision)))
+    print(json.dumps(preparer13(a.source,a.destination,a.slug,a.type,a.revision,phase13b=a.phase13b)))

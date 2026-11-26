@@ -30,7 +30,7 @@ EXACT13 = {
 JEUX_SCORE13 = frozenset((*EXACT13, "cavebots"))
 
 
-def installer_lecteurs13(racine: Path):
+def installer_lecteurs13(racine: Path, *, lire_etages=False):
     from gga import readers
     from gga.spec import load_games
 
@@ -50,7 +50,16 @@ def installer_lecteurs13(racine: Path):
     for jeu, (path, edits, body) in EXACT13.items():
         if not jeux[jeu].published:
             raise ValueError(f"Reader outside published practice: {jeu}")
-        hook = Hook(path, manifest[path], replace=edits, append=reader_js(body))
+        declaration = ""
+        if lire_etages and jeu == "blarglike":
+            declaration = "let __ggaPhase13BFloorMax=0;"
+            body = ("const p=globalThis.global;"
+                    "if (!p||!Number.isFinite(p.gmlplayer_floor)||!Number.isFinite(p.gmlplayer_nutrients))"
+                    "return {state:'loading',value:0};"
+                    "__ggaPhase13BFloorMax=Math.max(__ggaPhase13BFloorMax,p.gmlplayer_floor);"
+                    "return {state:'playing',value:p.gmlplayer_floor*p.gmlplayer_nutrients,"
+                    "details:{floor_max:__ggaPhase13BFloorMax}};")
+        hook = Hook(path, manifest[path], replace=edits, append=declaration+reader_js(body))
         hook.apply((racine/"assets"/path).read_bytes())
         readers.READERS[jeu] = Reader(jeu, (hook,))
 
@@ -133,4 +142,8 @@ def score_jeu13(jeu, cave, limite):
     valeur = jeu.best_value
     if valeur is None or jeu.get_score() is None:
         return {"source":"lecteur_bundle_public", "raw":None, "normalized":None}
-    return enveloppe13(scoring, valeur, valeur, "lecteur_bundle_public")
+    resultat = enveloppe13(scoring, valeur, valeur, "lecteur_bundle_public")
+    etage = ((jeu.reading or {}).get("details") or {}).get("floor_max")
+    if type(etage) in (int,float) and math.isfinite(etage):
+        resultat["floor_max"] = etage
+    return resultat

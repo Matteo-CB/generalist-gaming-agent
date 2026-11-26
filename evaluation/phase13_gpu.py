@@ -66,24 +66,25 @@ def score_ep13(game_id, seed, agent_path, logs):
             "stats":snapshot,"score_local":score}
 
 
-def comparer13(episodes, seeds=GRAINES13):
+def comparer13(episodes, seeds=GRAINES13, bras=BRAS13):
     par={(e["bras"],e["jeu"],e["graine"]):e for e in episodes}
-    grille = {(b,j,s) for b in BRAS13 for j in JEUX_SCORE13 for s in seeds}
+    grille = {(b,j,s) for b in bras for j in JEUX_SCORE13 for s in seeds}
     if len(par)!=len(episodes) or par.keys()!=grille:
         return {"complet":False,"raison":"grille A/B/C incomplète"}
     if any(len(e.get("score_local",{}).get("normalized_bounds",[]))!=2 or e["dernier_t_s"]<SECONDES13-2
            for e in episodes):
         return {"complet":False,"raison":"lecture manquante ou durée écourtée"}
     agregats={}
-    for b in BRAS13:
+    for b in bras:
         bloc=[par[b,j,s]["score_local"]["normalized_bounds"] for j in sorted(JEUX_SCORE13) for s in seeds]
         agregats[b]=[fmean(d[i] for d in bloc) for i in (0,1)]
     differences={}
-    for b in ("11c","12"):
-        gains = {j: fmean(par["13",j,s]["score_local"]["normalized_bounds"][0]
+    candidat = bras[-1]
+    for b in bras[:-1]:
+        gains = {j: fmean(par[candidat,j,s]["score_local"]["normalized_bounds"][0]
                          -par[b,j,s]["score_local"]["normalized_bounds"][1] for s in seeds)
                  for j in sorted(JEUX_SCORE13)}
-        repetitions = [fmean(par["13",j,s]["score_local"]["normalized_bounds"][0]
+        repetitions = [fmean(par[candidat,j,s]["score_local"]["normalized_bounds"][0]
                               -par[b,j,s]["score_local"]["normalized_bounds"][1] for j in sorted(JEUX_SCORE13))
                        for s in seeds]
         global_ = fmean(gains.values())
@@ -114,9 +115,10 @@ def percentiles13(values):
     return dict(zip(("p50","p95","p99"),map(float,np.quantile(values,(.5,.95,.99))))) if values else {}
 
 
-def banc13(codes, sources, serveur, debut, sortie, seeds=GRAINES13):
+def banc13(codes, sources, serveur, debut, sortie, seeds=GRAINES13, *, bras=BRAS13,
+           seuils=seuils13, fichier="phase13-gpu.json", lire_etages=False):
     assert {s.id for s in load_games().values() if s.published}==JEUX_SCORE13
-    installer_lecteurs13(REPO)
+    installer_lecteurs13(REPO, lire_etages=lire_etages)
     sortie=Path(sortie)
     agents=sortie/"agents-banc"
     agents.mkdir(exist_ok=True)
@@ -125,7 +127,7 @@ def banc13(codes, sources, serveur, debut, sortie, seeds=GRAINES13):
     rapport={"source":sources,"mode":serveur.mode_actif,"http_health":200,"ram":serveur.ram13,
               "ram_apres":serveur.ram13["apres"],"demarrage_sglang_s":serveur.demarrage_s,
               "demarrage_notebook_s":time.perf_counter()-debut,"graines":seeds,"episodes":[]}
-    dest=sortie/"phase13-gpu.json"
+    dest=sortie/fichier
     arret, vram = threading.Event(), []
 
     def observer_vram():
@@ -143,8 +145,8 @@ def banc13(codes, sources, serveur, debut, sortie, seeds=GRAINES13):
     try:
         for i,seed in enumerate(seeds):
             for j,jeu in enumerate(sorted(JEUX_SCORE13)):
-                cycle=(i+j)%len(BRAS13)
-                for b in BRAS13[cycle:]+BRAS13[:cycle]:
+                cycle=(i+j)%len(bras)
+                for b in bras[cycle:]+bras[:cycle]:
                     print(f"Benchmark {jeu} / {b} / {seed}",flush=True)
                     try:
                         ep=score_ep13(jeu,seed,agents/f"{b}.py",sortie/f"phase13-agent-{b}-{jeu}-{seed}.log")
@@ -159,8 +161,8 @@ def banc13(codes, sources, serveur, debut, sortie, seeds=GRAINES13):
         arret.set()
         thread.join(timeout=6)
     rapport["pic_vram_gio"]=max(vram) if vram else None
-    rapport["comparaison"]=comparer13(rapport["episodes"],seeds)
-    rapport["seuils"]=seuils13(rapport)
+    rapport["comparaison"]=comparer13(rapport["episodes"],seeds,bras)
+    rapport["seuils"]=seuils(rapport)
     dest.write_text(json.dumps(rapport,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     print(rapport["comparaison"],rapport["seuils"],flush=True)
 
