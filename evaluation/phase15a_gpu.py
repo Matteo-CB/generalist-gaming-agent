@@ -1,6 +1,7 @@
 """Offline GPU measurements and scored trials for AutoPILOT."""
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import shutil
@@ -39,13 +40,30 @@ def mesurer_vram15():
 
 def rendre_pilote_visible15(dossier, env):
     """Let the offline compiler link to the installed NVIDIA driver SONAME."""
-    catalogue = subprocess.check_output(["ldconfig", "-p"], text=True, timeout=8)
-    pilote = next((Path(l.rsplit("=>", 1)[1].strip()) for l in catalogue.splitlines()
-                   if l.lstrip().startswith("libcuda.so.1 ") and "x86-64" in l and "=>" in l), None)
-    if pilote is None or not pilote.is_file():
-        raise RuntimeError("Pilote libcuda.so.1 introuvable sur l’image")
+    try:
+        catalogue = subprocess.check_output(["ldconfig", "-p"], text=True, timeout=8)
+    except (OSError, subprocess.SubprocessError):
+        catalogue = ""
+    candidats = [Path(l.rsplit("=>", 1)[1].strip()) for l in catalogue.splitlines()
+                  if l.lstrip().startswith("libcuda.so.1 ") and "x86-64" in l and "=>" in l]
+    if not any(p.is_file() for p in candidats):
+        try:
+            charge = ctypes.CDLL("libcuda.so.1")
+            lignes = Path("/proc/self/maps").read_text().splitlines()
+            candidats.extend(Path(l.split(maxsplit=5)[-1]) for l in lignes
+                             if "/libcuda.so." in l and "stubs" not in l)
+            del charge
+        except OSError:
+            pass
+        chemins = (*filter(None,env.get("LD_LIBRARY_PATH","").split(os.pathsep)),
+                   "/usr/lib/x86_64-linux-gnu","/usr/local/nvidia/lib64","/usr/local/nvidia/lib")
+        candidats.extend(Path(repertoire)/"libcuda.so.1" for repertoire in chemins)
+    pilote = next((p for p in candidats if p.is_file()), None)
+    if pilote is None:
+        return None
     (dossier/"libcuda.so").symlink_to(pilote.resolve())
     env["LIBRARY_PATH"] = os.pathsep.join(filter(None, (str(dossier), env.get("LIBRARY_PATH"))))
+    return pilote.resolve()
 
 
 def runtime15(dossier, racine, sortie):
@@ -68,9 +86,11 @@ def runtime15(dossier, racine, sortie):
     env = {**os.environ, "UV_CACHE_DIR":str(dossier/"uv-cache"),"UV_LINK_MODE":"copy",
            "HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1","VLLM_NO_USAGE_STATS":"1",
            "DO_NOT_TRACK":"1","TOKENIZERS_PARALLELISM":"false","VLLM_USE_FLASHINFER_SAMPLER":"0"}
-    rendre_pilote_visible15(dossier, env)
+    chemin_pilote = rendre_pilote_visible15(dossier, env)
     python=venv/"bin/python"
     with (sortie/"phase15a-uv.log").open("w", encoding="utf8") as f:
+        f.write(f"Pilote CUDA pour l’édition de liens : {chemin_pilote}\n")
+        f.flush()
         subprocess.run([uv,"venv","--python",dossier/"python/bin/python3.12",venv],
                        env=env,stdout=f,stderr=subprocess.STDOUT,check=True,timeout=90)
         subprocess.run([uv,"pip","install","--python",python,"--no-index","--find-links",lien,"vllm==0.32.0"],
