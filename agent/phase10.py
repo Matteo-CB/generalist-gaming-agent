@@ -190,24 +190,25 @@ def clavier_macro10(entree, cap):
     return None
 
 
-def compiler_macro10(texte, cap, largeur, hauteur, controles):
-    plan = lire_macro10(texte)
+def compiler_macro10(texte, cap, largeur, hauteur, controles, *, lire=lire_macro10,
+                     duree_defaut=4, minimum=800, maximum=1200, max_pas=8):
+    plan = lire(texte)
     if plan is None:
         return None, False
     etapes = []
-    strict = 4 <= len(plan) <= 8
+    strict = 4 <= len(plan) <= max_pas
     for entree in plan:
         if clavier := clavier_macro10(entree, cap):
             cles, t, legal = clavier
             strict &= legal
-            etapes.append({"keys": cles, "buttons": [], "duration_ms": 50 * int(t or 4)})
+            etapes.append({"keys": cles, "buttons": [], "duration_ms": 50 * int(t or duree_defaut)})
         elif m := PAS_SOURIS10.fullmatch(entree):
             op, x, y, t = m.groups()
             autorise = {"m": "move", "c": "click", "l": "click", "r": "click", "d": "drag"}[op]
             if autorise not in cap.souris or (op == "r" and not re.search(r"right[- ]click|clic droit", controles, re.I)):
                 strict = False
                 continue
-            duree = 50 * int(t or 4)
+            duree = 50 * int(t or duree_defaut)
             bouton = [] if op == "m" else ["right" if op == "r" else "left"]
             etapes.append({"x": int(x), "y": int(y), "keys": [], "buttons": bouton,
                            "duration_ms": 35 if op in "clr" else duree})
@@ -218,20 +219,21 @@ def compiler_macro10(texte, cap, largeur, hauteur, controles):
     if not etapes:
         return None, False
     total = sum(e["duration_ms"] for e in etapes)
-    if not 800 <= total <= 1200:
+    if not minimum <= total <= maximum:
         strict = False
     gardes = []
-    restant = 1200
+    restant = maximum
     for e in etapes:
         if restant <= 0:
             break
         e = {**e, "duration_ms": min(e["duration_ms"], restant)}
         gardes.append(e)
         restant -= e["duration_ms"]
-    while restant > 400:
+    while restant > maximum-minimum:
         dernier = gardes[-1]
         # Seuls les appuis clavier se prolongent. Ne jamais répéter un clic pour remplir.
-        e = {"keys": dernier.get("keys", []), "buttons": [], "duration_ms": min(200, restant - 400)}
+        e = {"keys": dernier.get("keys", []), "buttons": [],
+             "duration_ms": min(200, restant - (maximum-minimum))}
         gardes.append(e)
         restant -= e["duration_ms"]
     gardes.append({"keys": [], "buttons": [], "duration_ms": 0})

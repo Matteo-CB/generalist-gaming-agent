@@ -97,11 +97,13 @@ class SGLangLocal10:
                    SGLANG_MAMBA_CONV_DTYPE="bfloat16",SGLANG_NUMA_BIND_V2="false",
                    SGLANG_MM_PREPROCESS_DEVICE="cpu",NUMPY_MADVISE_HUGEPAGE="0")
 
-    def _modeles(self):
+    def _modeles(self, mtp=True):
         cible=self._fichier("model.safetensors.index.json","intel-qwen3.8-flash-next-w4a16-autoround").parent
         q=json.loads((cible/"config.json").read_text())["quantization_config"]
         if q.get("quant_method") != "auto-round" or q.get("bits") != 4:
             raise ValueError("Qwen doit être en AutoRound quatre bits.")
+        if not mtp:
+            return cible, None
         candidats=[]
         for p in self.montages.rglob("config.json"):
             if "albucino-qwen3-8-flash-next-drafter" not in p.parts:
