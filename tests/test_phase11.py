@@ -90,8 +90,12 @@ class TestPhase11(unittest.TestCase):
         self.assertEqual(sum(e["duration_ms"] for e in action.params["steps"]),400)
 
     def test_intentions_souris_courtes_et_actions_toujours_validees(self):
-        self.assertEqual(lire_intentions11('{"plan":["m 300, 800","c 300 ,800"]}', 5),
-                         ["m300,800"]*3 + ["c300,800"]*2)
+        self.assertEqual(lire_intentions11('{"plan":["m 300, 800","c 302 ,800"]}', 5),
+                         ["m300,800"]*3 + ["c302,800"]*2)
+        self.assertEqual(lire_intentions11('{"plan":["m 300 800","c 300 800","ArrowLeft"]}', 5, fusion_clic=True),
+                         ["c300,800"]*3 + ["ArrowLeft"]*2)
+        self.assertEqual(lire_intentions11('{"plan":["m 300 800 @ 2","c 300 800"]}', 5, fusion_clic=True),
+                         ["m300,800@2"]*3 + ["c300,800"]*2)
         self.assertIsNone(lire_intentions11('{"plan":["m300,800","c3', 5))
         self.assertEqual(lire_intentions11('{"plan":["c 500,350 click"]}', 4),
                          ["c 500,350 click"]*4)

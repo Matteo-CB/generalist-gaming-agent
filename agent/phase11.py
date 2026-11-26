@@ -36,7 +36,8 @@ COACH11 = (
 ETATS11 = {"MENU","PLAYING","GAME_OVER"}
 REDÉMARRAGE11 = re.compile(r"\b(?:restart|start|resume|retry|play again|reset|"
                             r"démarrer|recommencer|relancer)\b", re.I)
-POINTEUR11 = re.compile(r"([mclrd])\s*([0-9]{1,3})\s*,\s*([0-9]{1,3})(?:\s*@\s*([1-4]))?", re.I)
+POINTEUR11 = re.compile(
+    r"([mclrd])\s*([0-9]{1,3})(?:\s*,\s*|\s+)([0-9]{1,3})(?:\s*@\s*([1-4]))?", re.I)
 
 
 def lire_macro11(texte):
@@ -56,16 +57,22 @@ def lire_macro11(texte):
         type(x) is str and 0 < len(x) < 24 for x in valeur) else None
 
 
-def lire_intentions11(texte, slots):
+def lire_intentions11(texte, slots, *, fusion_clic=False):
     plan = lire_macro11(texte)
     if plan is None or len(plan) > 3:
         return None
-    for i, action in enumerate(plan):
+    intentions = []
+    for action in plan:
         if m := POINTEUR11.fullmatch(action.strip()):
             op, x, y, duree = m.groups()
-            plan[i] = f"{op.lower()}{x},{y}" + (f"@{duree}" if duree else "")
-    taille, supplement = divmod(slots, len(plan))
-    return [action for i, action in enumerate(plan) for _ in range(taille + (i < supplement))]
+            op = op.lower()
+            if fusion_clic and op in "clr" and not duree and intentions and intentions[-1] == f"m{x},{y}":
+                # Le clic positionne déjà le pointeur. Un survol temporisé reste explicite.
+                intentions.pop()
+            action = f"{op}{x},{y}" + (f"@{duree}" if duree else "")
+        intentions.append(action)
+    taille, supplement = divmod(slots, len(intentions))
+    return [action for i, action in enumerate(intentions) for _ in range(taille + (i < supplement))]
 
 
 def lire_coach11(texte):
@@ -338,7 +345,10 @@ class AgentPhase11(AgentPhase10):
             if partie!=self.index_partie or age>self.age_max:
                 self.statistiques["conseils_perimes"]+=1
                 return
-            lire = (lambda entree: lire_intentions11(entree, 4 if rapide else 5)) if cap.souris else lire_macro11
+            lire = lire_macro11
+            if cap.souris:
+                def lire(entree):
+                    return lire_intentions11(entree, 4 if rapide else 5, fusion_clic={"move","click"} <= cap.souris)
             action,strict=compiler_macro10(texte,cap,w,h,controles,lire=lire,
                         duree_defaut=2 if rapide else 4, minimum=400 if rapide else 900,
                         maximum=600 if rapide else 1200,max_pas=6,clic_ms=160 if cap.souris else 35)
