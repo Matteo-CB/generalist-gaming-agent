@@ -68,6 +68,11 @@ class TestPhase12(unittest.TestCase):
         self.assertIsNone(couvrir_vue12(a, cap, 1000, 1000, "q", 600, conserver_clic=False))
         touche, _ = compiler_plan12(["Press ArrowLeft to start the game"], cap, ops, 1000, 1000, 600)
         self.assertEqual(touche.params["steps"][0]["keys"], ["ArrowLeft"])
+        self.assertIsNone(compiler_plan12(["Press any key to start"], cap, ops, 1000, 1000, 600)[0])
+        libre, _ = compiler_plan12(["Press any key to start"], cap, ops, 1000, 1000, 600, demarrage_libre=True)
+        self.assertIn(libre.params["steps"][0]["keys"][0], cap.cles.values())
+        programme, _ = compiler_plan12(["ArrowLeft>100ms","ArrowRight>200ms"], cap, ops, 1000, 1000, 600)
+        self.assertEqual([p["duration_ms"] for p in programme.params["steps"]], [200,400,0])
 
     def test_transition_prolonge_le_maintien_sans_repeter_le_clic(self):
         cap = capacites_vlm10(CONTROLES, "", [])

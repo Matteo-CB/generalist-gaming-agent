@@ -38,6 +38,8 @@ COACH12 = (
 POINTEUR12 = re.compile(r"([mchrd])\s*([0-9]{1,3})(?:\s*,\s*|\s+)([0-9]{1,3})", re.I)
 SEPARATEUR_INTENTIONS12 = re.compile(r"\s*->\s*|(?<=[0-9])\s+(?=[mchrd]\s*[0-9])", re.I)
 TOUCHE_IMPERATIVE12 = re.compile(r"press\s+([a-z0-9]+)(?:\s+to\s+(?:start|restart|continue|resume)(?:\s+(?:the\s+)?game)?)?", re.I)
+DUREE12 = re.compile(r"(.+?)\s*>\s*(50|100|150|200)\s*ms", re.I)
+DEMARRER_TOUCHE12 = re.compile(r"\b(?:press\s+)?any key to (?:start|begin|continue|resume)(?: the game)?\b", re.I)
 CLIC_DROIT12 = re.compile(r"\bright[- ]click\b|\bright mouse button\b|\bclic droit\b", re.I)
 MAINTIEN12 = re.compile(
     r"\b(?:hold|maintain)\b[^.;\n]{0,48}\b(?:left mouse button|left button|mouse button|left click)\b"
@@ -87,7 +89,7 @@ def systeme_acteur12(description, controles, cap, ops):
             f"\nLegal keys: {noms}. Pointer ops on grid 0..999: {souris}.")
 
 
-def compiler_plan12(plan, cap, ops, largeur, hauteur, horizon):
+def compiler_plan12(plan, cap, ops, largeur, hauteur, horizon, *, demarrage_libre=False):
     """Compile 1 à 4 intentions sans répéter un clic pour remplir le temps."""
     if not plan or "sequence" not in cap.outils:
         return None, ()
@@ -98,6 +100,11 @@ def compiler_plan12(plan, cap, ops, largeur, hauteur, horizon):
     intentions = []
     for texte in segments:
         s = texte.strip()
+        poids = 200
+        if duree := DUREE12.fullmatch(s):
+            s, poids = duree[1].strip(), int(duree[2])
+        if demarrage_libre and DEMARRER_TOUCHE12.fullmatch(s):
+            s = next(iter(touches), "")
         if imperative := TOUCHE_IMPERATIVE12.fullmatch(s):
             s = imperative[1]
         cles, pointeur = [], None
@@ -117,22 +124,27 @@ def compiler_plan12(plan, cap, ops, largeur, hauteur, horizon):
                         pointeur = cible
                 else:
                     return None, ()
-        intentions.append((cles, pointeur))
+        intentions.append((cles, pointeur, poids))
 
     # Un déplacement suivi du même clic est déjà inclus dans le clic positionné.
     compacts = []
-    for cles, p in intentions:
+    for cles, p, poids in intentions:
         if (p and p[0] in ("c", "r", "h") and compacts and compacts[-1][0] == cles
                 and compacts[-1][1] == ("m", *p[1:])):
             compacts.pop()
-        compacts.append((cles, p))
+        compacts.append((cles, p, poids))
 
-    duree, supplement = divmod(horizon, len(compacts))
+    # Les indications de durée distribuent le temps entre les intentions.
+    total = sum(poids for _,_,poids in compacts)
+    courant = precedent = 0
     etapes = []
     clics = set()
     signature = []
-    for i, (cles, p) in enumerate(compacts):
-        ms = duree + (i < supplement)
+    for cles, p, poids in compacts:
+        courant += poids
+        prochain = (courant*horizon + total-1)//total
+        ms = prochain-precedent
+        precedent = prochain
         op, x, y = p if p else ("", 0, 0)
         position = {"x": x, "y": y} if p else {}
         pas = {"keys": cles, "buttons": [], **position}
@@ -299,6 +311,7 @@ class AgentPhase12(AgentPhase11):
         self.dernier_pointeur12 = None
         self.prochaine_image_coach12 = 0.
         self.touches_vue12 = ()
+        self.demarrage_libre12 = False
         self.points_recents12 = deque(maxlen=6)
         self.reprises_vue12 = 0
         self.explorer_jusqua12 = -1.
@@ -449,7 +462,8 @@ class AgentPhase12(AgentPhase11):
             if see:
                 self.statistiques["see_reponses"] += 1
                 self.see_exemples.append({"t_s": round(origine_t, 3), "see": see, "plan": plan})
-            action, signature = compiler_plan12(plan, self.cap, self.ops12, largeur, hauteur, horizon)
+            action, signature = compiler_plan12(plan, self.cap, self.ops12, largeur, hauteur, horizon,
+                                                demarrage_libre=self.demarrage_libre12)
             if action is None:
                 self.reponses_invalides.append(texte[:240])
                 return
@@ -480,6 +494,7 @@ class AgentPhase12(AgentPhase11):
             self.cap = capacites_vlm10(controles, description, tools)
             self.ops12 = pointeurs12(self.cap, controles)
             self.touches_vue12 = touches_vue12(controles, self.cap.cles.values())
+            self.demarrage_libre12 = DEMARRER_TOUCHE12.search(controles) is not None
             self.systeme12 = systeme_acteur12(description, controles, self.cap, self.ops12)
         held = obs.held or {}
         reste = max(0., float(obs.program_left_s))
