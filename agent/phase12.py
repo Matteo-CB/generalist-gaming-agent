@@ -36,13 +36,15 @@ COACH12 = (
     'and a failure to avoid. Output four short lines STATE: MENU|PLAYING|GAME_OVER, MECHANICS:, STRATEGY:, AVOID:.'
 )
 POINTEUR12 = re.compile(r"([mchrd])\s*([0-9]{1,3})(?:\s*,\s*|\s+)([0-9]{1,3})", re.I)
-SEPARATEUR_POINTEUR12 = re.compile(r"(?<=[0-9])\s+(?=[mchrd]\s*[0-9])", re.I)
+SEPARATEUR_POINTEUR12 = re.compile(r"(?<=[0-9])(?:\s*->\s*|\s+)(?=[mchrd]\s*[0-9])", re.I)
+TOUCHE_IMPERATIVE12 = re.compile(r"press\s+([a-z0-9]+)(?:\s+to\s+(?:start|restart|continue|resume)(?:\s+(?:the\s+)?game)?)?", re.I)
 CLIC_DROIT12 = re.compile(r"\bright[- ]click\b|\bright mouse button\b|\bclic droit\b", re.I)
 MAINTIEN12 = re.compile(
     r"\b(?:hold|maintain)\b[^.;\n]{0,48}\b(?:left mouse button|left button|mouse button|left click)\b"
     r"|\b(?:maintenir|maintenez)\b[^.;\n]{0,48}\bbouton gauche\b", re.I)
 ERREURS12 = (OSError, ValueError, TypeError, RuntimeError, KeyError, IndexError)
 ZONE_MOBILE12 = .005
+ECHEC_VISIBLE12 = re.compile(r"\b(?:cannot|can't|can’t|blocked|inaccessible|indestructible|invalid target|not reachable)\b", re.I)
 
 
 def lire_plan12(texte):
@@ -96,6 +98,8 @@ def compiler_plan12(plan, cap, ops, largeur, hauteur, horizon):
     intentions = []
     for texte in segments:
         s = texte.strip()
+        if imperative := TOUCHE_IMPERATIVE12.fullmatch(s):
+            s = imperative[1]
         cles, pointeur = [], None
         if s.casefold() != "wait":
             for partie in s.split("+"):
@@ -148,6 +152,30 @@ def fraction_mouvement12(a, b):
         return 0.
     histogramme = ImageChops.difference(a, b).histogram()
     return sum(histogramme[19:])/(a.width*a.height)
+
+
+def touches_vue12(controles, touches):
+    """Identifie uniquement une commande de déplacement de la vue déclarée dans le brief."""
+    if not any(re.search(r"\barrow\s+keys?\b", clause, re.I)
+               and re.search(r"\b(?:scroll|pan)\b", clause, re.I)
+               for clause in re.split(r"[.!?;\n]", controles)):
+        return ()
+    return tuple(k for k in touches if k in {"ArrowLeft","ArrowRight","ArrowUp","ArrowDown"})
+
+
+def couvrir_vue12(action, cap, largeur, hauteur, direction, horizon, *, conserver_clic):
+    clic = next((e for e in action.params["steps"] if e.get("buttons") and "x" in e), None)
+    if clic is None or direction not in cap.cles.values():
+        return None
+    pas = []
+    reste = horizon
+    if conserver_clic:
+        impulsion = min(80, clic["duration_ms"])
+        pas.append({**clic, "duration_ms":impulsion})
+        reste -= impulsion
+    pas.append({"keys":[direction], "buttons":[], "duration_ms":reste})
+    pas.append({"keys":[], "buttons":[], "duration_ms":0})
+    return cap.verifier(Action("sequence", {"steps":pas}, {"phase":"reprise_vue12"}), largeur, hauteur)
 
 
 def oscillation12(plans, scenes):
@@ -247,6 +275,10 @@ class AgentPhase12(AgentPhase11):
         self.origine_appliquee12 = None
         self.dernier_pointeur12 = None
         self.prochaine_image_coach12 = 0.
+        self.touches_vue12 = ()
+        self.points_recents12 = deque(maxlen=6)
+        self.reprises_vue12 = 0
+        self.explorer_jusqua12 = -1.
 
     def reinitialiser_partie(self, obs):
         super().reinitialiser_partie(obs)
@@ -281,8 +313,9 @@ class AgentPhase12(AgentPhase11):
     def _inferer12(self, jauge, texte, systeme, *, coach=False):
         origine = perf_counter()
         image = vision_coach11(list(jauge)) if coach else vision_acteur11(*jauge)
-        if not coach and image.width > 448:
-            image.thumbnail((448, 380))
+        if not coach:
+            limite = 384 if "Cadence: fast" in texte else 448
+            image.thumbnail((limite, 380))
         rep, cache, tokens, fin = self.vlm(image, texte, systeme=systeme, coach=coach)
         return rep, cache, tokens, fin, 1000*(perf_counter()-origine)
 
@@ -337,11 +370,39 @@ class AgentPhase12(AgentPhase11):
         alerte = "\nSTUCK: find a visible start or a different useful input." if self.immo >= 5 else ""
         if self.loop12:
             alerte += "\nLOOP_DETECTED: choose a new region or direction; stop retrying the failed target."
-        return (f"Plan for {horizon} ms. Use 1 to 3 distinct ordered intents. See: at most 8 words when possible."
+        cadence = "fast" if self.mouvement12 >= .020 else "regular"
+        return (f"Plan for {horizon} ms. Cadence: {cadence}. Use 1 to 3 distinct intents. "
+                "Keep see to 4 to 7 words. Use compact JSON."
                 f"\nVERIFIED_CONTROLS: {', '.join(effets[:5]) or 'unknown'}"
                 f"\nTried: {' | '.join(self.actions_vlm12) or 'none'}"
                 f"\nRecent: {' | '.join(list(self.recent12)[-4:]) or 'start'}"
                 f"\nPlaybook: {self.playbook or 'inspect the scene'}{alerte}")
+
+    def _reprise_vue12(self, action, see, t, largeur, hauteur, horizon):
+        if not self.touches_vue12 or self.etat_semantique in {"MENU","GAME_OVER"}:
+            return action
+        pas = action.params["steps"]
+        if any(e["keys"] for e in pas):
+            return action
+        clic = next((e for e in pas if e.get("buttons") and "x" in e), None)
+        if clic is None:
+            return action
+        point = (clic["x"]//max(1, largeur//16), clic["y"]//max(1, hauteur//16))
+        repetitions = sum(p == point for p in self.points_recents12)
+        self.points_recents12.append(point)
+        if ECHEC_VISIBLE12.search(see) or (repetitions >= 2 and (self.loop12 or self.mouvement12 < .008)):
+            self.explorer_jusqua12 = t+8.
+        if t >= self.explorer_jusqua12:
+            return action
+        # Un balayage de deux décisions par direction évite l’alternance immédiate.
+        direction = self.touches_vue12[(self.reprises_vue12//2)%len(self.touches_vue12)]
+        reprise = couvrir_vue12(action, self.cap, largeur, hauteur, direction, horizon,
+                                conserver_clic=(repetitions == 0 and not ECHEC_VISIBLE12.search(see)))
+        if reprise is not None:
+            self.reprises_vue12 += 1
+            self.statistiques["reprises_vue"] += 1
+            return reprise
+        return action
 
     def _recevoir_acteur12(self, t, maintenant, largeur, hauteur):
         if self.a_venir is None or not self.a_venir[-1].done():
@@ -372,7 +433,12 @@ class AgentPhase12(AgentPhase11):
             if max(t-origine_t, maintenant-origine) > self.age_max:
                 self.statistiques["conseils_perimes"] += 1
             elif macro_active10(action):
-                self.macro_prete = (action, origine_t, origine, horizon, signature, " -> ".join(plan)[:64])
+                description_action = " -> ".join(plan)[:64]
+                action = self._reprise_vue12(action, see, t, largeur, hauteur, horizon)
+                if action.meta.get("phase") == "reprise_vue12":
+                    touches = action.params["steps"][-2]["keys"]
+                    description_action = f"view {'+'.join(touches)} after {description_action}"
+                self.macro_prete = (action, origine_t, origine, horizon, signature, description_action)
         except ERREURS12 as e:
             self.statistiques["erreurs_inference"] += 1
             self.erreurs_vlm.append(f"{type(e).__name__} {e}"[:240])
@@ -387,6 +453,7 @@ class AgentPhase12(AgentPhase11):
         if self.cap is None:
             self.cap = capacites_vlm10(controles, description, tools)
             self.ops12 = pointeurs12(self.cap, controles)
+            self.touches_vue12 = touches_vue12(controles, self.cap.cles.values())
             self.systeme12 = systeme_acteur12(description, controles, self.cap, self.ops12)
         held = obs.held or {}
         reste = max(0., float(obs.program_left_s))
@@ -422,6 +489,7 @@ class AgentPhase12(AgentPhase11):
                 self.origine_appliquee12 = origine_t
                 self.macro_prete = None
                 self.statistiques["macros_emises"] += 1
+                self.statistiques["reprises_vue_appliquees"] += action.meta.get("phase") == "reprise_vue12"
                 self._lancer_coach12(t, maintenant, description, controles, horizon)
                 return self._commander10(action)
         latence = median(list(self.latences_inference_ms)[-16:])/1000 if self.latences_inference_ms else .35

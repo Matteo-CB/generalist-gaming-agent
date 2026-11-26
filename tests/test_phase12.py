@@ -7,8 +7,8 @@ from unittest.mock import Mock
 from PIL import Image
 
 from agent.phase10 import capacites_vlm10
-from agent.phase12 import (AgentPhase12, ClientQwen12, compiler_plan12, fraction_mouvement12,
-                          fusion_playbook12, lire_plan12, oscillation12, pointeurs12)
+from agent.phase12 import (AgentPhase12, ClientQwen12, compiler_plan12, couvrir_vue12, fraction_mouvement12,
+                          fusion_playbook12, lire_plan12, oscillation12, pointeurs12, touches_vue12)
 from agent.protocole import Observation
 from notebooks.generer_phase11 import agent_phase12_code
 
@@ -41,9 +41,23 @@ class TestPhase12(unittest.TestCase):
         self.assertIsNone(compiler_plan12(["r600,400"], cap, ops, 1000, 1000, 600)[0])
         tenue, _ = compiler_plan12(["w+h600,400"], cap, ops, 1000, 1000, 600)
         self.assertEqual(tenue.params["steps"][0]["duration_ms"], 600)
-        separes, _ = compiler_plan12(["m350,400 c450,400"], cap, ops, 1000, 1000, 600)
+        separes, _ = compiler_plan12(["m350,400 -> c450,400"], cap, ops, 1000, 1000, 600)
         self.assertEqual(separes.params["steps"][0]["x"], 350)
         self.assertEqual(separes.params["steps"][1]["buttons"], ["left"])
+
+    def test_reprise_vue_avec_seulement_les_commandes_declarees(self):
+        c = "Arrow keys scroll the view. Click on targets."
+        cap = capacites_vlm10(c, "", [])
+        ops = pointeurs12(cap, c)
+        self.assertIn("ArrowLeft", touches_vue12(c, cap.cles.values()))
+        self.assertEqual(touches_vue12("Arrow keys move the avatar.", cap.cles.values()), ())
+        a, _ = compiler_plan12(["c600,400"], cap, ops, 1000, 1000, 600)
+        reprise = couvrir_vue12(a, cap, 1000, 1000, "ArrowLeft", 600, conserver_clic=True)
+        self.assertEqual([e["buttons"] for e in reprise.params["steps"]], [["left"], [], []])
+        self.assertEqual(reprise.params["steps"][1]["keys"], ["ArrowLeft"])
+        self.assertIsNone(couvrir_vue12(a, cap, 1000, 1000, "q", 600, conserver_clic=False))
+        touche, _ = compiler_plan12(["Press ArrowLeft to start the game"], cap, ops, 1000, 1000, 600)
+        self.assertEqual(touche.params["steps"][0]["keys"], ["ArrowLeft"])
 
     def test_oscillation_conditionnee_a_un_retour_visuel(self):
         noire = Image.new("L", (64,40))
