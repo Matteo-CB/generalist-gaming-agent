@@ -138,7 +138,7 @@ INSTRUCTIONS14={
 }
 
 
-def proposer14(captures, primitive, url, modele, *, thinking):
+def proposer14(captures, primitive, url, modele, *, thinking, max_tokens=550):
     debut=perf_counter()
     texte=INSTRUCTIONS14[primitive]+"No markdown or imports. Use only these public controls. "
     texte+=str(captures[0].get("controls") or "")
@@ -150,7 +150,7 @@ def proposer14(captures, primitive, url, modele, *, thinking):
         b=io.BytesIO()
         image.save(b,format="JPEG",quality=84)
         contenu.append({"type":"image_url","image_url":{"url":"data:image/jpeg;base64,"+base64.b64encode(b.getvalue()).decode("ascii")}})
-    data={"model":modele,"temperature":0,"max_tokens":550,
+    data={"model":modele,"temperature":0,"max_tokens":max_tokens,
           "messages":[{"role":"user","content":contenu}]}
     if thinking:
         data["chat_template_kwargs"]={"enable_thinking":True}
@@ -160,14 +160,18 @@ def proposer14(captures, primitive, url, modele, *, thinking):
     return r["message"].get("content") or "",1000*(perf_counter()-debut),r.get("finish_reason")
 
 
-def evaluer_replay14(replay,primitive,url,modele,*,thinking):
-    captures=json.loads((Path(replay)/"index.json").read_bytes())
+def evaluer_replay14(replay,primitive,url,modele,*,thinking,max_tokens=550):
+    replay=Path(replay)
+    captures=json.loads((replay/"index.json").read_bytes())
+    for capture in captures:
+        # Replay files are mounted next to the index in a subsequent notebook.
+        capture["image"]=str(replay/Path(capture["image"]).name)
     assert len(captures)==10
     apprentissage=[captures[i] for i in (2,5,8)]
     reserves=[c for i,c in enumerate(captures) if i not in (2,5,8)]
     r={"primitive":primitive,"modele":modele,"apprentissage_s":[c["t_s"] for c in apprentissage],"test":[]}
     try:
-        code,delai,fin=proposer14(apprentissage,primitive,url,modele,thinking=thinking)
+        code,delai,fin=proposer14(apprentissage,primitive,url,modele,thinking=thinking,max_tokens=max_tokens)
         r.update(proposition=code,generation_ms=delai,finish=fin)
         debut=perf_counter()
         params=lire_programme14(code,primitive)

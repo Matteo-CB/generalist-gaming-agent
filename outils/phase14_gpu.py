@@ -32,7 +32,7 @@ class SGLangDeux14(SGLangLocal13):
 
 
 @contextmanager
-def inkling14(empreintes, sortie):
+def inkling14(empreintes, sortie, *, raisonner=None):
     racine=Path("/kaggle/input")
     source=next(p for p in racine.rglob(empreintes["repertoire"]) if p.is_dir())
     poids=next(racine.rglob("Inkling-2-Mini-UD-Q4_K_XL.gguf"))
@@ -79,6 +79,10 @@ def inkling14(empreintes, sortie):
         options=["--model",str(poids),"--mmproj",str(projecteur),"--alias","inkling",
                  "--host","127.0.0.1","--port","8891","--ctx-size","8192","--gpu-layers","all","--parallel","1",
                  "--flash-attn","on","--jinja","--no-webui"]
+        if raisonner is not None:
+            options+=["--reasoning-budget",str(raisonner)]
+            if raisonner==0:
+                options+=["--chat-template-kwargs",'{"reasoning_effort":"none"}']
         debut=time.monotonic()
         with (sortie/"phase14-inkling.log").open("w",encoding="utf8") as log:
             proc=subprocess.Popen([str(binaire),*options],env=env,cwd=dest,stdout=log,stderr=subprocess.STDOUT)
