@@ -132,3 +132,14 @@ def test_grammaire_courte_limite_et_compilation_sdk():
         validate(action.tool,action.params,1600,1000)
     finally:
         a.fermer11()
+
+
+def test_repli_ne_reinitialise_pas_deux_fois():
+    from gga.protocol import Observation
+    a=AgentPhase15B(lambda *args,**kw: ("",0,0,"stop"))
+    try:
+        o=Observation(b"",0.,{"controls":"Use ArrowRight.","width":800,"height":600})
+        a.step(o,tools(800,600))
+        assert a.index_partie==1
+    finally:
+        a.fermer11()

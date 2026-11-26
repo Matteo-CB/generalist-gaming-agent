@@ -297,9 +297,10 @@ class AgentPhase15B(AgentAutoPilot15):
         return action
 
     def _step10(self,obs,tools,maintenant):
+        t=float(obs.elapsed_s)
         if self.est_nouvelle_partie(obs):
             self.reinitialiser_partie(obs)
-        t=float(obs.elapsed_s)
+            self.dernier_temps=t
         taille=(int(obs.info.get("width",1600)),int(obs.info.get("height",1000)))
         if obs.image:
             if (self.signal_relance15b and self.menu14b.mouvements
