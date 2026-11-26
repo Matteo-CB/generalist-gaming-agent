@@ -185,6 +185,22 @@ def couvrir_vue12(action, cap, largeur, hauteur, direction, horizon, *, conserve
     return cap.verifier(Action("sequence", {"steps":pas}, {"phase":"reprise_vue12"}), largeur, hauteur)
 
 
+def prolongation_courte12(action, signature, cap, largeur, hauteur):
+    """Prolonge une seule grille la dernière intention continue déjà validée."""
+    if not signature:
+        return None
+    dernier = action.params["steps"][-2]
+    touches = set(cap.profil.directions)
+    cles = [k for k in dernier["keys"] if k in touches]
+    bouton = signature[-1][1] == "h" and dernier.get("buttons") == ["left"]
+    if not cles and not bouton:
+        return None
+    position = {k: dernier[k] for k in ("x","y") if k in dernier} if bouton else {}
+    pas = {"keys":cles, "buttons":["left"] if bouton else [], "duration_ms":200, **position}
+    fin = {"keys":[], "buttons":[], "duration_ms":0}
+    return cap.verifier(Action("sequence", {"steps":[pas,fin]}, {"phase":"transition12"}), largeur, hauteur)
+
+
 def oscillation12(plans, scenes):
     if len(plans) < 4 or len(scenes) < 2:
         return False
@@ -287,6 +303,7 @@ class AgentPhase12(AgentPhase11):
         self.reprises_vue12 = 0
         self.explorer_jusqua12 = -1.
         self.prolonger_vue12 = None
+        self.transition12 = None
 
     def reinitialiser_partie(self, obs):
         super().reinitialiser_partie(obs)
@@ -501,6 +518,11 @@ class AgentPhase12(AgentPhase11):
                 reprise = action.meta.get("phase") == "reprise_vue12"
                 self.statistiques["reprises_vue_appliquees"] += reprise
                 self.prolonger_vue12 = (action.params["steps"][-2]["keys"][0], t+horizon/1000+.4) if reprise else None
+                self.transition12 = None
+                if horizon <= 600 and not reprise:
+                    transition = prolongation_courte12(action, signature, self.cap, largeur, hauteur)
+                    if transition:
+                        self.transition12 = (transition, t+horizon/1000+.2)
                 self._lancer_coach12(t, maintenant, description, controles, horizon)
                 return self._commander10(action)
         latence = median(list(self.latences_inference_ms)[-16:])/1000 if self.latences_inference_ms else .35
@@ -516,6 +538,13 @@ class AgentPhase12(AgentPhase11):
             self.a_venir = (self.index_partie, t, maintenant, horizon, futur)
             self.statistiques["demandes"] += 1
             self.statistiques["demandes_horizon_court"] += rapide
+        if (self.transition12 and self.a_venir is not None and reste <= .22
+                and not self.loop12 and self.etat_semantique not in {"MENU","GAME_OVER"}):
+            transition, echeance = self.transition12
+            self.transition12 = None
+            if t <= echeance and self.mouvement12 < .15:
+                self.statistiques["transitions_horizon_court"] += 1
+                return self._commander10(transition)
         if reste <= .05:
             if action := self._degager11(t, largeur, hauteur, self.cap, controles, description):
                 return self._commander10(action)

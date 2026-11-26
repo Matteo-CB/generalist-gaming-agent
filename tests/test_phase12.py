@@ -8,7 +8,8 @@ from PIL import Image
 
 from agent.phase10 import capacites_vlm10
 from agent.phase12 import (AgentPhase12, ClientQwen12, compiler_plan12, couvrir_vue12, fraction_mouvement12,
-                          fusion_playbook12, lire_plan12, oscillation12, pointeurs12, touches_vue12)
+                          fusion_playbook12, lire_plan12, oscillation12, pointeurs12,
+                          prolongation_courte12, touches_vue12)
 from agent.protocole import Observation
 from notebooks.generer_phase11 import agent_phase12_code
 
@@ -67,6 +68,19 @@ class TestPhase12(unittest.TestCase):
         self.assertIsNone(couvrir_vue12(a, cap, 1000, 1000, "q", 600, conserver_clic=False))
         touche, _ = compiler_plan12(["Press ArrowLeft to start the game"], cap, ops, 1000, 1000, 600)
         self.assertEqual(touche.params["steps"][0]["keys"], ["ArrowLeft"])
+
+    def test_transition_prolonge_le_maintien_sans_repeter_le_clic(self):
+        cap = capacites_vlm10(CONTROLES, "", [])
+        ops = pointeurs12(cap, CONTROLES)
+        clic, sig = compiler_plan12(["w+c600,400"], cap, ops, 1000, 1000, 600)
+        passage = prolongation_courte12(clic, sig, cap, 1000, 1000)
+        self.assertEqual(passage.params["steps"][0], {"keys":["w"], "buttons":[], "duration_ms":200})
+        maintien, sig = compiler_plan12(["w+h600,400"], cap, ops, 1000, 1000, 600)
+        passage = prolongation_courte12(maintien, sig, cap, 1000, 1000)
+        self.assertEqual(passage.params["steps"][0]["buttons"], ["left"])
+        self.assertEqual(passage.params["steps"][-1]["duration_ms"], 0)
+        clic, sig = compiler_plan12(["c400,400"], cap, ops, 1000, 1000, 600)
+        self.assertIsNone(prolongation_courte12(clic, sig, cap, 1000, 1000))
 
     def test_oscillation_conditionnee_a_un_retour_visuel(self):
         noire = Image.new("L", (64,40))
