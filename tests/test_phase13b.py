@@ -39,6 +39,7 @@ def test_schema_depends_on_declared_keys_and_pointer():
     assert not rule2.fullmatch("Click Play button")
     assert not rule2.fullmatch("m1000,500")
     assert schema13b(cap,ops)!=schema13b(cap2,ops2)
+    assert schema13b(cap,ops)["json_schema"]["schema"]["properties"]["see"]["maxLength"]==32
     liste,_=make_cap("Use arrow keys to move. Press Q, W, E or R to interact.")
     assert {"q","w","e","r"}.issubset(liste.cles.values())
 

@@ -27,6 +27,7 @@ CLIC13B = 80
 TAP13B = 100
 RELACHE13B = 50
 DELTA13B = .002
+VOIR_LIMITE13B = 32
 POINT13B = r"(?:[0-9]{1,3},[0-9]{1,3})"
 MOUSE13B = re.compile(rf"([mcrh])({POINT13B})|d({POINT13B})>({POINT13B})")
 GAME_OVER13B = re.compile(r"\b(?:game[ -]over|defeat|you lost|retry screen)\b", re.I)
@@ -34,11 +35,14 @@ KEY_START13B = re.compile(r"\bpress\s+['\"]?([\w-]+|any key)['\"]?\s+to\s+(?:beg
 KEY_NAME13B = r"(?:Arrow(?:Up|Down|Left|Right)|Escape|Shift|Tab|Space|Enter|Control|Backspace|[A-Z0-9])"
 KEY_LIST13B = re.compile(rf"\b(?:press|tap|hold|use)\s+({KEY_NAME13B}(?:\s*(?:,|/|\bor\b|\band\b)\s*{KEY_NAME13B})+)(?!\w)",re.I)
 ACTEUR13B = (
-    'Play this unfamiliar game toward the public goal. Return JSON {"see":"short position, goal or danger",'
-    '"plan":["KEY"]}. Use NOW to locate the player, the next useful target and immediate danger. '
+    'Play this unfamiliar game toward the public goal. Use compact one-line JSON like '
+    '{"see":"danger above","plan":["ArrowRight"]}. In see give just one useful cue, at most 32 characters. '
+    'Use NOW to locate the player, the next useful target and immediate danger. '
     'Use one intent to keep steering, firing or moving. Use two to four intents only for distinct taps '
     'or a concrete ordered sequence. Repeated keys in a multi-intent plan are re-tapped. '
-    'Combine simultaneous input with +. Keep useful movement going across replies. '
+    'Join simultaneous input with + in the SAME intent. When moving while aiming or sustaining fire, '
+    'use one combined intent, such as "w+h750,500" where the brief supports it. Separate list items '
+    'are sequential, so use them only when order matters. Keep useful movement going across replies. '
     'Choose continue if the running input is still useful, wait only for a visible reason to release. '
     'Read LAST before repeating. If a direction is blocked or a click missed, choose a different '
     'direction, target or exact grid location. On a menu, act on the visible prompt or button.'
@@ -91,7 +95,7 @@ def schema13b(cap, ops):
     ordre = {"type":"array", "minItems":2, "maxItems":4, "items":action}
     return {"type":"json_schema","json_schema":{"name":"plan_legal","strict":True,"schema":{
         "type":"object","additionalProperties":False,"required":["see","plan"],
-        "properties":{"see":{"type":"string","maxLength":96},"plan":{"anyOf":[singleton,ordre]}}}}}
+        "properties":{"see":{"type":"string","maxLength":VOIR_LIMITE13B},"plan":{"anyOf":[singleton,ordre]}}}}}
 
 
 def intention13b(texte, touches, ops):
