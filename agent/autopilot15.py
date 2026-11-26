@@ -4,7 +4,7 @@ from __future__ import annotations
 import io
 import json
 from collections import deque
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from itertools import islice
 from time import perf_counter
 
@@ -28,6 +28,9 @@ class Cluster15:
     count: int
     moving: bool
     sample_xy: tuple[int, int]
+    in_hud: bool = False
+    causal_motion: float = 0.
+    walkable_hint: bool = False
 
 
 @dataclass(frozen=True)
@@ -262,6 +265,11 @@ def lire15(texte, clusters, touches, ops):
     avatar = objet["avatar_id"]
     if not isinstance(avatar, str) or avatar not in noms:
         raise ValueError("Avatar hors clusters observés")
+    ancre = next(c for c in clusters if c.identifiant == avatar)
+    if ancre.in_hud:
+        raise ValueError(f"{avatar} est uniquement dans le HUD")
+    if ancre.causal_motion < .12 and any(c.causal_motion >= .24 and not c.in_hud for c in clusters):
+        raise ValueError(f"{avatar} ne répond pas aux commandes alors que d'autres clusters y répondent")
     def ids(nom):
         v = objet.get(nom, [])
         if not isinstance(v, list) or len(v) > 3 or any(not isinstance(k, str) or k not in noms for k in v):
@@ -307,7 +315,66 @@ def points15(masque):
                             np.bincount(groupes, weights=y)[order] / compte[order]))
 
 
-def chemin15(murs, depart, buts, visites):
+def direction_commande15(cles):
+    if len(cles) != 1:
+        return None
+    key = str(next(iter(cles))).casefold()
+    return {"arrowup":0,"up":0,"w":0,"z":0,"arrowdown":1,"down":1,"s":1,
+            "arrowleft":2,"left":2,"a":2,"q":2,"arrowright":3,"right":3,"d":3}.get(key)
+
+
+def causaliser15(clusters, images, paires):
+    """Rate directional motion and sample the background revealed by a moving body."""
+    references = tuple(dict.fromkeys(i for a,_,b in paires for i in (a,b))) or tuple(range(len(images)))
+    h,w = images[0].shape[:2]
+    caches = {c.identifiant: {i:points15(masque15(images[i],c)) for i in references} for c in clusters}
+    notes, sillages = {}, {}
+    for c in clusters:
+        poses = caches[c.identifiant]
+        visibles = np.concatenate(list(poses.values()))
+        hud = bool(len(visibles) and not np.any((visibles[:,1] >= h*.08) & (visibles[:,1] <= h*.92)))
+        hud |= not len(visibles) and (c.sample_xy[1] < 80 or c.sample_xy[1] > 920)
+        votes, total, traces = 0., 0, []
+        for a,d,b in paires:
+            if d is None:
+                continue
+            avant, apres = poses[a], poses[b]
+            if not len(avant) or not len(apres):
+                continue
+            avant = avant[(avant[:,1] >= h*.08) & (avant[:,1] <= h*.92)]
+            apres = apres[(apres[:,1] >= h*.08) & (apres[:,1] <= h*.92)]
+            if not len(avant) or not len(apres):
+                continue
+            differences = apres[None,:,:]-avant[:,None,:]
+            distances = np.linalg.norm(differences,axis=2)
+            ia,ib = np.unravel_index(distances.argmin(),distances.shape)
+            distance = distances[ia,ib]
+            total += 1
+            if 1.2 <= distance <= max(w,h)*.17:
+                accord = float(differences[ia,ib] @ DIRECTIONS15[d] / distance)
+                votes += max(0.,accord) if accord >= .60 else -.35
+                if accord >= .60:
+                    traces.append((b,avant[ia],apres[ib]))
+        score = round(max(0.,votes)/(total+3),3) if total >= 3 and not hud else 0.
+        notes[c.identifiant] = (hud,score)
+        sillages[c.identifiant] = traces
+    mobiles = sorted(clusters,key=lambda c:-notes[c.identifiant][1])[:2]
+    sols = [t for c in mobiles if notes[c.identifiant][1]>=.18 for t in sillages[c.identifiant]]
+    res = []
+    for c in clusters:
+        hud,score = notes[c.identifiant]
+        support = 0
+        for i,avant,apres in sols:
+            for pos in (avant,apres):
+                x,y = map(round,pos)
+                voisinage = images[i][max(0,y-2):y+3,max(0,x-2):x+3]
+                support += bool(voisinage.size and masque15(voisinage,c).mean()>=.25)
+        res.append(replace(c,in_hud=hud,causal_motion=score,
+                           walkable_hint=bool(sols and support >= max(2,len(sols)) and score < .12)))
+    return tuple(res)
+
+
+def chemin15(murs, depart, buts, visites, *, loin=False):
     """Reach a visible goal first, then the nearest unvisited reachable tile."""
     h, w = murs.shape
     parents = {depart: None}
@@ -319,9 +386,9 @@ def chemin15(murs, depart, buts, visites):
         if case in buts and case != depart:
             trouve = case
             break
-        if frontier is None and case not in visites and case != depart:
+        if (frontier is None or loin) and case not in visites and case != depart:
             frontier = case
-            if not buts:
+            if not buts and not loin:
                 break
         for i, (dx, dy) in enumerate(DIRECTIONS15):
             x, y = case[0] + dx, case[1] + dy
@@ -343,10 +410,17 @@ class EtatPilotage15:
     avatar: np.ndarray | None = None
     danger: np.ndarray | None = None
     visites: set = field(default_factory=set)
+    causal: bool = False
+    murs_observes: set = field(default_factory=set)
+    attente: tuple | None = None
+    depart: tuple | None = None
+    avance_confirmee: bool = False
 
 
 def intention15(p, clusters, image, geometrie, etat):
     table = {c.identifiant: c for c in clusters}
+    if etat.causal:
+        p = replace(p, wall_ids=tuple(k for k in p.wall_ids if not table[k].walkable_hint))
     noms = set((p.avatar_id, *p.target_ids, *p.hazard_ids, *p.wall_ids))
     masques = {k: masque15(image, table[k]) for k in noms}
     surface = float(masques[p.avatar_id].mean())
@@ -358,7 +432,7 @@ def intention15(p, clusters, image, geometrie, etat):
     etat.avatar = avatar
     preuve["ancre"] = True
     if p.mode == "grid_bfs":
-        if geometrie is None or geometrie.discret is False:
+        if geometrie is None or geometrie.discret is False and not etat.causal:
             return (), preuve
         return _grille15(p, masques, geometrie, avatar, etat, preuve)
     return _reflexe15(p, masques, avatar, etat, preuve, image.shape[:2])
@@ -381,10 +455,22 @@ def _grille15(p, masques, g, avatar, etat, preuve):
         haut, bas = np.maximum(y0, ys-marge_y), np.minimum(y1, ys+marge_y+1)
         cumul = np.pad(occupation.cumsum(0).cumsum(1), ((1,0),(1,0)))
         nombre = cumul[np.ix_(bas,dr)]-cumul[np.ix_(haut,dr)]-cumul[np.ix_(bas,ga)]+cumul[np.ix_(haut,ga)]
-        murs |= nombre >= .23*np.outer(bas-haut,dr-ga)
+        murs |= nombre >= (.45 if etat.causal else .23)*np.outer(bas-haut,dr-ga)
     for k in p.hazard_ids:
         murs |= masques[k][echantillon]
     depart = (int(np.argmin(np.abs(xs - avatar[0]))), int(np.argmin(np.abs(ys - avatar[1]))))
+    etat.depart = depart
+    if etat.causal:
+        if etat.avance_confirmee and etat.attente:
+            origine, cible = etat.attente
+            if depart == origine:
+                etat.murs_observes.add(cible)
+            etat.attente = None
+            etat.avance_confirmee = False
+        for i,j in etat.murs_observes:
+            if 0 <= j < len(ys) and 0 <= i < len(xs):
+                murs[j,i] = True
+        murs[depart[1], depart[0]] = False
     if murs[depart[1], depart[0]]:
         preuve["avatar_bloque"] = True
         i, j = depart
@@ -402,7 +488,7 @@ def _grille15(p, masques, g, avatar, etat, preuve):
     etat.visites.add(depart)
     if depart in buts and p.action_key:
         return (p.action_key,), preuve
-    chemin, but = chemin15(murs, depart, buts, etat.visites)
+    chemin, but = chemin15(murs, depart, buts, etat.visites, loin=etat.causal)
     preuve.update(trajet_bfs=bool(chemin), vers_but=but)
     return tuple(p.move_keys[i] for i in chemin[:4]), preuve
 
@@ -457,10 +543,31 @@ def compiler15(programme, plan, cap, ops, w, h):
     return cap.verifier(Action("sequence", {"steps": pas}, {"phase": "autopilot15reflexe"}), w, h)
 
 
-def verifier_replay15(p, clusters, reserve, geometrie, compiler, controle):
+def assainir15(programme, clusters, reserve, geometrie):
+    if programme.mode != "grid_bfs" or geometrie is None:
+        return programme
+    table = {c.identifiant:c for c in clusters}
+    dx,dy = (max(1,round(p*.42)) for p in geometrie.step_px)
+    tests = []
+    for image in reserve:
+        pts = points15(masque15(image,table[programme.avatar_id]))
+        if len(pts):
+            x,y = map(round,pts[0])
+            tests.append(image[max(0,y-dy):y+dy+1,max(0,x-dx):x+dx+1])
+    murs = tuple(k for k in programme.wall_ids if not table[k].walkable_hint
+                 and (not tests or 2*sum(masque15(p,table[k]).mean()>=.25 for p in tests)<=len(tests)))
+    return replace(programme,wall_ids=murs)
+
+
+def verifier_replay15(p, clusters, reserve, geometrie, compiler, controle, *, causal=False):
+    if causal:
+        a = next(c for c in clusters if c.identifiant == p.avatar_id)
+        if a.in_hud or a.causal_motion < .12 and any(c.causal_motion>=.24 and not c.in_hud for c in clusters):
+            return {"valide":False,"diagnostic":f"{a.identifiant} est un HUD ou ne répond pas aux commandes",
+                    "ancrages":0,"trajets_bfs":0,"actions_distinctes":0,"temps_ms":0.,"details":[]}
     t0 = perf_counter()
     details, actions = [], set()
-    etat = EtatPilotage15()
+    etat = EtatPilotage15(causal=causal)
     for image in reserve:
         debut = perf_counter()
         plan, observation = intention15(p, clusters, image, geometrie, etat)
@@ -484,7 +591,7 @@ def verifier_replay15(p, clusters, reserve, geometrie, compiler, controle):
         raison.append(f"{p.avatar_id} absent sur {len(details)-ancres}/{len(details)} captures")
     if any(d["area_avatar_pct"] > 25 for d in details):
         raison.append(f"{p.avatar_id} couvre jusqu'à {max(d['area_avatar_pct'] for d in details):.1f}% de l'écran")
-    if p.mode == "grid_bfs" and voies < 3:
+    if p.mode == "grid_bfs" and voies < (4 if causal else 3):
         bloques = sum(d.get("avatar_bloque", False) for d in details)
         raison.append(f"BFS: {voies} trajets valides sur {len(details)} captures")
         if bloques:
@@ -498,8 +605,9 @@ def verifier_replay15(p, clusters, reserve, geometrie, compiler, controle):
         raison.append(f"{len(actions)} actions distinctes")
     if not validite:
         raison.append("Une intention a échoué au contrôle SDK")
-    if total >= 40 or any(d["ms"] >= 8 for d in details):
-        raison.append(f"Temps de validation {total:.1f} ms hors budget")
+    limite = 4 if causal else 8
+    if total >= 40 or any(d["ms"] >= limite for d in details):
+        raison.append(f"Temps de validation {total:.1f} ms, pic {max(d['ms'] for d in details):.1f} ms")
     return {"valide": len(details) == 7 and not raison, "diagnostic": "; ".join(raison),
             "ancrages": ancres, "trajets_bfs": voies, "actions_distinctes": len(actions),
             "temps_ms": total, "details": details}
@@ -533,6 +641,8 @@ class Controle15:
     dernier_changement: float
     absences: int = 0
     etat: EtatPilotage15 = field(default_factory=EtatPilotage15)
+    repere: np.ndarray | None = None
+    progression_t: float | None = None
 
     def tick(self, pixels, t, delta, etat_semantique):
         if delta >= .004:
@@ -543,6 +653,17 @@ class Controle15:
         if reveil:
             return (), reveil, {}
         plan, preuve = intention15(self.programme, self.clusters, pixels, self.geometrie, self.etat)
+        if self.etat.causal:
+            if self.progression_t is None:
+                self.progression_t = t
+            avatar = self.etat.avatar
+            taille_case = max(self.geometrie.step_px) if self.geometrie else min(pixels.shape[:2])*.05
+            if preuve["ancre"] and avatar is not None and (self.repere is None or
+                    np.linalg.norm(avatar-self.repere) > 2*taille_case):
+                self.repere = avatar.copy()
+                self.progression_t = t
+            if t-self.progression_t >= 12.:
+                return (), "stagne", preuve
         self.absences = 0 if preuve["ancre"] else self.absences + 1
         return plan, "ancre_absente" if self.absences >= 3 else None, preuve
 
