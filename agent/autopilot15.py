@@ -387,6 +387,12 @@ def _grille15(p, masques, g, avatar, etat, preuve):
     depart = (int(np.argmin(np.abs(xs - avatar[0]))), int(np.argmin(np.abs(ys - avatar[1]))))
     if murs[depart[1], depart[0]]:
         preuve["avatar_bloque"] = True
+        i, j = depart
+        xx, yy = xs[i], ys[j]
+        mx, my = max(1, round(dx*.42)), max(1, round(dy*.42))
+        zone = np.s_[max(y0, yy-my):min(y1, yy+my+1), max(x0, xx-mx):min(x1, xx+mx+1)]
+        preuve["obstacles_depart"] = {
+            k: round(float(masques[k][zone].mean()), 2) for k in (*p.wall_ids, *p.hazard_ids)}
         return (), preuve
     buts = set()
     for identifiant in p.target_ids:
@@ -479,7 +485,15 @@ def verifier_replay15(p, clusters, reserve, geometrie, compiler, controle):
     if any(d["area_avatar_pct"] > 25 for d in details):
         raison.append(f"{p.avatar_id} couvre jusqu'à {max(d['area_avatar_pct'] for d in details):.1f}% de l'écran")
     if p.mode == "grid_bfs" and voies < 3:
-        raison.append(f"BFS: {voies} trajets valides, {sum(d.get('avatar_bloque',False) for d in details)} départs bloqués")
+        bloques = sum(d.get("avatar_bloque", False) for d in details)
+        raison.append(f"BFS: {voies} trajets valides sur {len(details)} captures")
+        if bloques:
+            mesures = [d["obstacles_depart"] for d in details if d.get("avatar_bloque")]
+            obstacles = ", ".join(f"{k}={100*np.mean([m[k] for m in mesures]):.0f}%"
+                                  for k in p.wall_ids + p.hazard_ids)
+            raison.append(f"Départ {p.avatar_id} bloqué par {obstacles} sur {bloques}/{len(details)} captures. "
+                          "Revérifier quel sprite est le corps contrôlé et corriger avatar_id ou les obstacles. "
+                          "Changer les objectifs seuls ne corrige pas le départ.")
     if p.mode != "grid_bfs" and len(actions) < 2:
         raison.append(f"{len(actions)} actions distinctes")
     if not validite:

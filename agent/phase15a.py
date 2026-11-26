@@ -54,7 +54,9 @@ class Architecte15:
                 + json.dumps(contexte, separators=(",", ":"), ensure_ascii=False)
             )
             if diagnostic:
-                texte += "\nCounterexample: " + diagnostic[:320] + "\nRepair this program: " + precedent[:500]
+                texte += ("\nCounterexample: " + diagnostic[:480] +
+                          "\nRepair the diagnosed fields, and do not repeat the same assignment. Previous JSON: "
+                          + precedent[:500])
             data = {"model": "inkling", "temperature": 0., "max_tokens": 1536,
                     "response_format": {"type": "json_schema", "json_schema": {
                         "name": "controller", "strict": True, "schema": schema}},
