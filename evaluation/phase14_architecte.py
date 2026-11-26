@@ -67,7 +67,42 @@ def lire_programme14(texte, primitive):
         raise ValueError("Primitive ou opérandes non admis")
     if len(list(ast.walk(c)))>140:
         raise ValueError("Programme hors budget")
-    parametres=tuple(ast.literal_eval(x) for x in c.args[2:])
+    return valider_operandes14(primitive,tuple(ast.literal_eval(x) for x in c.args[2:]))
+
+
+PARAMETRES14B={
+    "reflex":("avatar_rgb","hazard_rgb","keys","tolerance"),
+    "grid_bfs":("zone","dimensions","avatar_rgb","goal_rgb","wall_rgb","keys"),
+}
+
+
+def lire_programme_json14(texte, primitive):
+    if len(texte)>4000:
+        raise ValueError("Programme JSON trop long")
+    objet=json.loads(texte)
+    champs=PARAMETRES14B[primitive]
+    if not isinstance(objet,dict) or set(objet)!={"primitive",*champs} or objet["primitive"]!=primitive:
+        raise ValueError("Primitive ou champs JSON non admis")
+    return valider_operandes14(primitive,tuple(objet[c] for c in champs))
+
+
+def schema_architecte14(primitive):
+    def tableau(n,items):
+        return {"type":"array","minItems":n,"maxItems":n,"items":items}
+    def entier(minimum,maximum):
+        return {"type":"integer","minimum":minimum,"maximum":maximum}
+    couleur=tableau(3,entier(0,255))
+    disponibles={
+        "avatar_rgb":couleur,"hazard_rgb":couleur,"goal_rgb":couleur,"wall_rgb":couleur,
+        "keys":tableau(4,{"type":"string","minLength":1,"maxLength":20}),
+        "tolerance":entier(5,95),"zone":tableau(4,entier(0,999)),"dimensions":tableau(2,entier(2,40)),
+    }
+    champs={"primitive":{"type":"string","enum":[primitive]},
+            **{k:disponibles[k] for k in PARAMETRES14B[primitive]}}
+    return {"type":"object","properties":champs,"required":list(champs),"additionalProperties":False}
+
+
+def valider_operandes14(primitive,parametres):
     def couleurs(x):
         return isinstance(x,(list,tuple)) and len(x)==3 and all(type(v) is int and 0<=v<=255 for v in x)
     def touches(x):
@@ -128,19 +163,18 @@ def executer_programme14(primitive,params,image):
 
 
 INSTRUCTIONS14={
-    "reflex": ("Return only valid Python: def step(frame_rgb, state): then one return statement "
-               "return reflex(frame_rgb,state,avatar_rgb,hazard_rgb,[up,down,left,right],tolerance). "
-               "Use only RGB triples with integers 0-255 and tolerance 5-95. Inspect avatar and nearest danger. "),
-    "grid_bfs": ("Return only valid Python: def step(frame_rgb, state): then one return statement "
-                "return grid_bfs(frame_rgb,state,[xmin,ymin,xmax,ymax],[cols,rows],avatar_rgb,stairs_rgb,"
-                "wall_rgb,[up,down,left,right]). Grid coordinates span 0-999; cols and rows are 2-40. "
-                "Infer tile centres, recognised obstacles, the avatar and goal from RGB. "),
+    "reflex": ("Choose avatar and danger RGB triples and tolerance from the screenshots. "
+               "The trusted executor dodges the closest detected hazard. "),
+    "grid_bfs": ("Identify the traversable grid, its bounds in coordinates 0-999 and its columns and rows. "
+                "Choose representative RGB triplets for avatar, goal and wall. The trusted executor runs BFS. "),
 }
 
 
-def proposer14(captures, primitive, url, modele, *, thinking, max_tokens=550):
+def proposer14(captures, primitive, url, modele, *, thinking=False, max_tokens=1536):
     debut=perf_counter()
-    texte=INSTRUCTIONS14[primitive]+"No markdown or imports. Use only these public controls. "
+    champs=", ".join(("primitive",*PARAMETRES14B[primitive]))
+    texte=INSTRUCTIONS14[primitive]+f"Return one strict JSON object for {primitive}, with exactly {champs}. "
+    texte+="List keys in up, down, left, right order. Use RGB integers and only the public controls: "
     texte+=str(captures[0].get("controls") or "")
     contenu=[{"type":"text","text":texte}]
     for c in captures:
@@ -151,16 +185,18 @@ def proposer14(captures, primitive, url, modele, *, thinking, max_tokens=550):
         image.save(b,format="JPEG",quality=84)
         contenu.append({"type":"image_url","image_url":{"url":"data:image/jpeg;base64,"+base64.b64encode(b.getvalue()).decode("ascii")}})
     data={"model":modele,"temperature":0,"max_tokens":max_tokens,
-          "messages":[{"role":"user","content":contenu}]}
-    if thinking:
-        data["chat_template_kwargs"]={"enable_thinking":True}
+          "messages":[{"role":"user","content":contenu}],
+          "response_format":{"type":"json_schema","json_schema":{"name":"programme_replay","strict":True,
+                                                                  "schema":schema_architecte14(primitive)}}}
+    if thinking is not None:
+        data["chat_template_kwargs"]={"enable_thinking":thinking}
     req=Request(url,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
     with build_opener(ProxyHandler({})).open(req,timeout=35) as flux:
         r=json.load(flux)["choices"][0]
     return r["message"].get("content") or "",1000*(perf_counter()-debut),r.get("finish_reason")
 
 
-def evaluer_replay14(replay,primitive,url,modele,*,thinking,max_tokens=550):
+def evaluer_replay14(replay,primitive,url,modele,*,thinking=False,max_tokens=1536):
     replay=Path(replay)
     captures=json.loads((replay/"index.json").read_bytes())
     for capture in captures:
@@ -174,7 +210,9 @@ def evaluer_replay14(replay,primitive,url,modele,*,thinking,max_tokens=550):
         code,delai,fin=proposer14(apprentissage,primitive,url,modele,thinking=thinking,max_tokens=max_tokens)
         r.update(proposition=code,generation_ms=delai,finish=fin)
         debut=perf_counter()
-        params=lire_programme14(code,primitive)
+        if fin=="length":
+            raise ValueError("Sortie tronquée avant validation")
+        params=lire_programme_json14(code,primitive)
         r["validation_source_ms"]=1000*(perf_counter()-debut)
     except Exception as exc:
         r["erreur"]=f"{type(exc).__name__}: {exc}"

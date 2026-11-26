@@ -14,7 +14,7 @@ def preparer_archi14(source, reference, destination, pins, revision):
     carnet=json.loads((source/metadata["code_file"]).read_bytes())
     setup=next(c for c in carnet["cells"] if c["id"]=="gga-setup")
     metadata.pop("id_no",None)
-    nom="gga-phase14a-architecte"
+    nom="gga-phase14b-architecte"
     metadata.update(id="matteobiyikli/"+nom,title=nom.replace("-"," "),code_file=nom+".ipynb",
         kernel_sources=["matteobiyikli/gga-phase14a-diagnostic"],
         model_sources=[m for m in metadata["model_sources"] if "/inkling-2-mini-mirror/" in m],
@@ -28,22 +28,22 @@ def preparer_archi14(source, reference, destination, pins, revision):
     texte=corps.split("def campagne14(",1)[0]+f"""
 sortie=Path("/kaggle/working")
 source=Path("/kaggle/input")
-nom="reference14a_architecte"
+nom="reference14b_architecte"
 module=type(sys)(nom)
 sys.modules[nom]=module
 exec(compile({agent!r},"reference-13c.py","exec"),module.__dict__)
 capacites13b,compiler13c=module.capacites13b,module.compiler13c
 replays={{"reflex":next(source.rglob("phase14-pilote-13c-asteroid_capitalist-18997-replay")),
           "grid_bfs":next(source.rglob("phase14-trace-13c-blarglike-18997-replay"))}}
-avec={{"revision":{revision!r},"reasoning_budget":0,"max_tokens":1024,"resultats":{{}}}}
+avec={{"revision":{revision!r},"reasoning_budget":384,"max_tokens":1536,"resultats":{{}}}}
 try:
-    with inkling14({pins!r},sortie,raisonner=0) as (url,mesures):
+    with inkling14({pins!r},sortie,raisonner=384) as (url,mesures):
         avec["demarrage"]=mesures
         for primitive,replay in replays.items():
-            avec["resultats"][primitive]=evaluer_replay14(replay,primitive,url,"inkling",thinking=False,max_tokens=1024)
+            avec["resultats"][primitive]=evaluer_replay14(replay,primitive,url,"inkling",thinking=None,max_tokens=1536)
 except Exception as e:
     avec["erreur"]=f"{{type(e).__name__}}: {{e}}"
-(sortie/"phase14-architecte-reprise.json").write_text(json.dumps(avec,ensure_ascii=False,indent=2),encoding="utf8")
+(sortie/"phase14b-architecte-json.json").write_text(json.dumps(avec,ensure_ascii=False,indent=2),encoding="utf8")
 print(json.dumps(avec,ensure_ascii=False),flush=True)
 """
     compile(texte,nom+".py","exec")
@@ -53,7 +53,7 @@ print(json.dumps(avec,ensure_ascii=False),flush=True)
     for nom_fichier,d in ((metadata["code_file"],carnet),("kernel-metadata.json",metadata)):
         (destination/nom_fichier).write_text(json.dumps(d,ensure_ascii=False,indent=2)+"\n",encoding="utf8")
     (destination/"empreintes.json").write_text(json.dumps({"revision":revision,"agent_sha256":empreinte13(agent),
-        "source_captures":"matteobiyikli/gga-phase14a-diagnostic/2","modifications":{"reasoning_budget":0,"max_tokens":1024}},
+        "source_captures":"matteobiyikli/gga-phase14a-diagnostic/2","modifications":{"reasoning_budget":384,"max_tokens":1536}},
         indent=2)+"\n",encoding="utf8")
 
 

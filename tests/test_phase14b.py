@@ -115,3 +115,28 @@ def test_garde_en_boucle_complete_ne_retient_pas_le_plan():
         assert a._step10(courant,outils,t).params==action.params
     finally:
         a.fermer11()
+
+
+def test_architecte_json_refuse_programmes_et_tranches_invalides(tmp_path,monkeypatch):
+    import json
+    from evaluation import phase14_architecte as e
+
+    exemple={"primitive":"reflex","avatar_rgb":[1,2,3],"hazard_rgb":[4,5,6],
+             "keys":["w","s","a","d"],"tolerance":35}
+    assert e.lire_programme_json14(json.dumps(exemple),"reflex")[-1]==35
+    for autre in ({**exemple,"code":"import os"},{**exemple,"tolerance":150},{**exemple,"primitive":"grid_bfs"}):
+        with pytest.raises(ValueError):
+            e.lire_programme_json14(json.dumps(autre),"reflex")
+    im=tmp_path/"image.jpg"
+    Image.new("RGB",(32,32)).save(im)
+    capture={"image":str(im),"controls":"Use WASD"}
+    opener=Mock()
+    opener.open.return_value=io.StringIO(json.dumps(
+        {"choices":[{"message":{"content":json.dumps(exemple)},"finish_reason":"stop"}]}))
+    monkeypatch.setattr(e,"build_opener",lambda *a:opener)
+    e.proposer14([capture],"reflex","http://127.0.0.1:8080/v1/chat/completions","qwen",thinking=False)
+    data=json.loads(opener.open.call_args.args[0].data)
+    assert data["chat_template_kwargs"]=={"enable_thinking":False}
+    assert data["max_tokens"]==1536
+    schema=data["response_format"]["json_schema"]["schema"]
+    assert not schema["additionalProperties"] and schema["properties"]["primitive"]["enum"]==["reflex"]

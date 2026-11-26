@@ -80,9 +80,9 @@ def inkling14(empreintes, sortie, *, raisonner=None):
                  "--host","127.0.0.1","--port","8891","--ctx-size","8192","--gpu-layers","all","--parallel","1",
                  "--flash-attn","on","--jinja","--no-webui"]
         if raisonner is not None:
+            if type(raisonner) is not int or raisonner<1:
+                raise ValueError("Inkling exige un budget de raisonnement positif.")
             options+=["--reasoning-budget",str(raisonner)]
-            if raisonner==0:
-                options+=["--chat-template-kwargs",'{"reasoning_effort":"none"}']
         debut=time.monotonic()
         with (sortie/"phase14-inkling.log").open("w",encoding="utf8") as log:
             proc=subprocess.Popen([str(binaire),*options],env=env,cwd=dest,stdout=log,stderr=subprocess.STDOUT)
@@ -145,13 +145,13 @@ def campagne14(codes, hashes, revision, serveur, *, complet=False, rappel_seul=F
         return {p:evaluer_replay14(d,p,url,modele,thinking=thinking) for p,d in replays.items()}
 
     qwen=f"http://127.0.0.1:{serveur.PORT}/v1/chat/completions"
-    qwen_resultat=architecte(qwen,"phase11-qwen",True)
+    qwen_resultat=architecte(qwen,"phase11-qwen",False)
     rapport("phase14-architecte-qwen",qwen_resultat)
     serveur.arreter()
     if empreintes_inkling:
         try:
             with inkling14(empreintes_inkling,sortie) as (url,mesures):
-                rapport("phase14-architecte-inkling",{"demarrage":mesures,"resultats":architecte(url,"inkling",False)})
+                rapport("phase14-architecte-inkling",{"demarrage":mesures,"resultats":architecte(url,"inkling",None)})
         except Exception as e:
             rapport("phase14-architecte-inkling",{"erreur":f"{type(e).__name__}: {e}"})
     try:
