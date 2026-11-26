@@ -60,7 +60,8 @@ def pratiquer11(spec, secondes=34):
 def banc11():
     from gga.spec import load_games
     dest=Path("/kaggle/working/phase11-gpu.json")
-    r={"mode":serveur11.mode_actif,"demarrage_sglang_s":serveur11.demarrage_s,
+    r={"mode":serveur11.mode_actif,"diagnostic_sans_graph":serveur11.diagnostic_immediat,
+       "demarrage_sglang_s":serveur11.demarrage_s,
        "demarrage_notebook_gpu_s":time.perf_counter()-debut_demarrage,"episodes":[]}
     sorties_vram=[vram11()]
     arret=threading.Event()
@@ -94,7 +95,7 @@ def banc11():
     minimum=min((e.get("taux_actif",0.) for e in r["episodes"]),default=0.)
     r.update(totaux=dict(totaux),pic_vram_gio=max(sorties_vram),taux_macros_valides=valides,
              taux_macros_compilation=totaux["macros_compilees"]/max(1,totaux["reponses"]),
-             seuil_envoi_gpu=(len(r["episodes"])==4 and r["demarrage_notebook_gpu_s"]<360
+             seuil_envoi_gpu=(not r["diagnostic_sans_graph"] and len(r["episodes"])==4 and r["demarrage_notebook_gpu_s"]<360
                               and sans_refus and valides>=.90 and minimum>.65),
              mesures={nom:q11([v for e in r["episodes"] for v in e.get(nom,[])])
                       for nom in ("acteur_ms","coach_ms","step_ms","age_application_ms")})

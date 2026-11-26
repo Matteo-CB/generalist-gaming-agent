@@ -33,8 +33,8 @@ def agent_phase11_code():
 
 
 def preparer11(source, sortie, slug, type_run, *, sans_mtp=False, montage_direct=False,
-               fp8ple=False, revision=None, delai=360):
-    if not 1 <= delai <= 540 or (type_run=="qualification" and delai != 360):
+               fp8ple=False, revision=None, delai=360, diagnostic_immediat=False):
+    if not 1 <= delai <= 540 or (type_run=="qualification" and (delai != 360 or diagnostic_immediat)):
         raise ValueError("Le délai étendu est réservé aux diagnostics.")
     metadata = json.loads((source/"kernel-metadata.json").read_bytes())
     notebook = json.loads((source/metadata["code_file"]).read_bytes())
@@ -55,7 +55,8 @@ def preparer11(source, sortie, slug, type_run, *, sans_mtp=False, montage_direct
     serveur=(RACINE11/"outils/sglang_phase10.py").read_text(encoding="utf-8")
     serveur+="\n"+corps11("outils/sglang_phase11.py",("from outils.",))
     serveur+=(f"\nserveur11 = SGLangLocal11(delai={delai}, mtp={not sans_mtp!r}, "
-              f"poids_locaux={not montage_direct!r}, fp8ple={fp8ple!r}).demarrer()\n")
+              f"poids_locaux={not montage_direct!r}, fp8ple={fp8ple!r}, "
+              f"diagnostic_immediat={diagnostic_immediat!r}).demarrer()\n")
     serveur+="os.environ['GGA_PHASE11_BACKEND']='sglang'\n"
     notebook["cells"].append(cellule("gga-phase11-sglang",serveur))
     code=None
@@ -73,7 +74,7 @@ def preparer11(source, sortie, slug, type_run, *, sans_mtp=False, montage_direct
         c.update(execution_count=None,outputs=[])
     sortie.mkdir(parents=True,exist_ok=True)
     preuve={"revision":revision,"type":type_run,"mtp":not sans_mtp,"poids_locaux":not montage_direct,
-            "fp8ple":fp8ple,"budget_demarrage_s":delai,
+               "fp8ple":fp8ple,"budget_demarrage_s":delai,"diagnostic_immediat":diagnostic_immediat,
             "agent_sha256":hashlib.sha256(code.encode()).hexdigest() if code else None,
             "modeles":metadata["model_sources"]}
     for n, valeur in ((metadata["code_file"],notebook),("kernel-metadata.json",metadata)):
@@ -94,11 +95,13 @@ def main():
     p.add_argument("--montage-direct",action="store_true")
     p.add_argument("--fp8ple",action="store_true")
     p.add_argument("--diagnostic-demarrage",type=int,default=360)
+    p.add_argument("--diagnostic-sans-graph",action="store_true")
     p.add_argument("--revision")
     a=p.parse_args()
     print(json.dumps(preparer11(a.source,a.destination,a.slug,a.type,
                                 sans_mtp=a.sans_mtp,montage_direct=a.montage_direct,
-                                fp8ple=a.fp8ple,revision=a.revision,delai=a.diagnostic_demarrage)))
+                                fp8ple=a.fp8ple,revision=a.revision,delai=a.diagnostic_demarrage,
+                                diagnostic_immediat=a.diagnostic_sans_graph)))
 
 
 if __name__=="__main__":

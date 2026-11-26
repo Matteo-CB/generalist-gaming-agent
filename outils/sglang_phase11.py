@@ -20,7 +20,8 @@ from outils.sglang_phase10 import SGLangLocal10
 
 
 class SGLangLocal11(SGLangLocal10):
-    def __init__(self, *, delai=360, mtp=True, roues_locales=True, poids_locaux=True, fp8ple=False):
+    def __init__(self, *, delai=360, mtp=True, roues_locales=True, poids_locaux=True, fp8ple=False,
+                 diagnostic_immediat=False):
         super().__init__(delai=delai)
         self.log = self.log.with_name("phase11-sglang.log")
         self.origine = time.monotonic()
@@ -28,6 +29,7 @@ class SGLangLocal11(SGLangLocal10):
         self.roues_locales = roues_locales
         self.poids_locaux = poids_locaux
         self.fp8ple = fp8ple
+        self.diagnostic_immediat = diagnostic_immediat
         self.roues_pretes = threading.Event()
         self.arret_prefetch = threading.Event()
         self.opener = build_opener(ProxyHandler({}))
@@ -133,6 +135,8 @@ class SGLangLocal11(SGLangLocal10):
                 "--schedule-policy","lpm","--enable-cache-report","--enable-metrics"]
         if not self.poids_locaux:
             args.extend(["--weight-loader-prefetch-checkpoints","--weight-loader-prefetch-num-threads","8"])
+        if self.diagnostic_immediat:
+            args.extend(["--disable-cuda-graph","--skip-server-warmup"])
         if brouillon is not None:
             args += ["--gdn-mtp-cache-mode","none","--speculative-algorithm","NEXTN","--speculative-num-steps","3",
                      "--speculative-eagle-topk","1","--speculative-num-draft-tokens","4",
