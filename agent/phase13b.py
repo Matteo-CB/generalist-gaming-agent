@@ -432,6 +432,12 @@ class AgentPhase13B(AgentPhase12):
             self.statistiques["erreurs_inference"]+=1
             self.erreurs_vlm.append(f"{type(e).__name__} {e}"[:240])
 
+    def _acteur_disponible13b(self):
+        return not self.a_venir and not self.coach_venir
+
+    def _soumettre_acteur13b(self, *args):
+        return self.executant.submit(self._vision_acteur13b,*args)
+
     def _step10(self,obs,tools,maintenant):
         if self.est_nouvelle_partie(obs):
             self.reinitialiser_partie(obs)
@@ -473,11 +479,11 @@ class AgentPhase13B(AgentPhase12):
         if self._coach13b(obs,t,maintenant,reste):
             return self._commander10(Action("skip",{},{"phase":"coach13b"}))
         latence=median(list(self.latences_inference_ms)[-12:])/1000 if self.latences_inference_ms else .35
-        if not self.a_venir and not self.coach_venir and not self.macro_prete and obs.image and reste<=latence+.21:
+        if self._acteur_disponible13b() and not self.macro_prete and obs.image and reste<=latence+.21:
             stable,dyn=self._prompts13b(obs)
             pointeur=_curseur11((obs.held or {}).get("pointer"))
-            futur=self.executant.submit(self._vision_acteur13b,obs.image,pointeur,(w,h),bool(self.ops12),
-                                       dyn,stable,self.systeme12,self.schema13b)
+            futur=self._soumettre_acteur13b(obs.image,pointeur,(w,h),bool(self.ops12),
+                                          dyn,stable,self.systeme12,self.schema13b)
             self.a_venir=(self.index_partie,t,maintenant,futur)
             self.statistiques["demandes"]+=1
         if (reste<=.05 and self.relance13b and t-self.dernier_changement13b>=3.

@@ -25,7 +25,7 @@ DELTA_CLAIR13 = .02
 MARGE_JEU13 = .03
 
 
-def score_ep13(game_id, seed, agent_path, logs):
+def score_ep13(game_id, seed, agent_path, logs, *, secondes=SECONDES13, observateur=None):
     os.environ["GGA_SEED"] = str(seed)
     cave = ScoreCave13() if game_id == "cavebots" else None
     observations = refus = actives = 0
@@ -37,7 +37,7 @@ def score_ep13(game_id, seed, agent_path, logs):
     with closing(AgentWorker(str(agent_path), log_path=str(logs))) as agent:
         jeu = Game(game_id)
         try:
-            jeu.initialize({"minutes":SECONDES13/60,"wall_s":SECONDES13+85})
+            jeu.initialize({"minutes":secondes/60,"wall_s":secondes+85})
             outils = jeu.tools()
             while not jeu.is_terminal():
                 o = jeu.get_observation()
@@ -57,10 +57,13 @@ def score_ep13(game_id, seed, agent_path, logs):
                     cave.observer(o.elapsed_s,hud_cave13(o.image))
                 recette=jeu.handle_tool(a.tool,a.params)
                 refus += recette.get("ok") is False or recette.get("accepted") is False
+                if observateur is not None:
+                    mesure=score_jeu13(jeu,cave,last) if cave else jeu.best_value
+                    observateur(o,a,recette,mesure,snapshot)
         finally:
             jeu.stop()
-        score=score_jeu13(jeu,cave,SECONDES13)
-    return {"jeu":game_id,"graine":seed,"budget_s":SECONDES13,"dernier_t_s":last,
+        score=score_jeu13(jeu,cave,secondes)
+    return {"jeu":game_id,"graine":seed,"budget_s":secondes,"dernier_t_s":last,
             "duree_murale_s":time.perf_counter()-d0,"observations":observations,
             "taux_actif":actives/max(1,observations),"refus_sdk":refus,"phases":phases,
             "stats":snapshot,"score_local":score}
