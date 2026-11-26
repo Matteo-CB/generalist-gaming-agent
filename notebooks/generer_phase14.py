@@ -35,7 +35,7 @@ def corps_banc14(blocs):
     return "\n".join(corps11(p,ignores).split('\nif __name__=="__main__":',1)[0] for p,ignores in blocs)
 
 
-def preparer14(source, qualification, destination, slug, revision, *, empreintes_inkling=None, complet=False):
+def preparer14(source, qualification, destination, slug, revision, *, empreintes_inkling=None, complet=False, rappel_seul=False):
     meta=json.loads((source/"kernel-metadata.json").read_bytes())
     n=json.loads((source/meta["code_file"]).read_bytes())
     cellules={c["id"]:c for c in n["cells"]}
@@ -59,7 +59,7 @@ def preparer14(source, qualification, destination, slug, revision, *, empreintes
            ("outils/phase14_gpu.py",("from outils.","from evaluation.")))
     moteur=corps_banc14(blocs)
     appel=(f"campagne14({codes!r}, {hashes!r}, {revision!r}, serveur11, "
-           f"complet={complet!r}, empreintes_inkling={empreintes_inkling!r})")
+           f"complet={complet!r}, rappel_seul={rappel_seul!r}, empreintes_inkling={empreintes_inkling!r})")
     n["cells"]=[cellules["gga-setup"],cellules["gga-phase13-sglang"],cellules["gga-phase13-chromium"],
                 cellule("gga-phase14-banc",moteur+"\n"+appel+"\n")]
     for c in n["cells"]:
@@ -69,7 +69,7 @@ def preparer14(source, qualification, destination, slug, revision, *, empreintes
         (destination/f).write_text(json.dumps(obj,ensure_ascii=False,indent=2)+"\n",encoding="utf8")
     (destination/"empreintes.json").write_text(json.dumps(
        {"revision":revision,"agent_sha256":hashes,"notebook_sha256":hashlib.sha256((destination/meta["code_file"]).read_bytes()).hexdigest(),
-        "modeles":meta["model_sources"],"datasets":meta["dataset_sources"],"complet":complet},indent=2)+"\n",encoding="utf8")
+        "modeles":meta["model_sources"],"datasets":meta["dataset_sources"],"complet":complet,"rappel_seul":rappel_seul},indent=2)+"\n",encoding="utf8")
 
 
 def main():
@@ -81,9 +81,12 @@ def main():
     p.add_argument("--revision",required=True)
     p.add_argument("--empreintes-inkling",type=Path)
     p.add_argument("--complet",action="store_true")
+    p.add_argument("--rappel-seul",action="store_true")
     a=p.parse_args()
+    if a.rappel_seul and not a.complet:
+        p.error("--rappel-seul requiert --complet")
     pins=json.loads(a.empreintes_inkling.read_bytes()) if a.empreintes_inkling else None
-    preparer14(a.source,a.qualification,a.destination,a.slug,a.revision,empreintes_inkling=pins,complet=a.complet)
+    preparer14(a.source,a.qualification,a.destination,a.slug,a.revision,empreintes_inkling=pins,complet=a.complet,rappel_seul=a.rappel_seul)
 
 
 if __name__=="__main__":

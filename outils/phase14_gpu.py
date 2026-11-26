@@ -107,14 +107,15 @@ def inkling14(empreintes, sortie):
                         proc.wait(timeout=5)
 
 
-def campagne14(codes, hashes, revision, serveur, *, complet=False, empreintes_inkling=None):
+def campagne14(codes, hashes, revision, serveur, *, complet=False, rappel_seul=False, empreintes_inkling=None):
     sortie=Path("/kaggle/working")
     def rapport(nom,contenu):
         (sortie/(nom+".json")).write_text(json.dumps(contenu,ensure_ascii=False,indent=2),encoding="utf8")
     rapport("phase14-lanceur-un",{"revision":revision,"hashes":hashes,"health_s":serveur.demarrage_s,
                                  "mode":serveur.mode_actif,"ram":serveur.ram13})
     if complet:
-        banc14({b:codes[b] for b in ("13c","11c")},sortie)
+        bras=("11c",) if rappel_seul else ("13c","11c")
+        banc14({b:codes[b] for b in bras},sortie,bras=bras)
         return
     graine=18997
     base=("13c","sse","trail")
