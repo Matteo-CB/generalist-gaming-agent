@@ -12,7 +12,7 @@ from statistics import median
 from time import perf_counter
 from urllib.request import Request
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 from agent.phase10 import compact_brief10
 from agent.phase11 import _curseur11
@@ -207,8 +207,32 @@ class Regime13:
             self.samples.append(mouvement)
             if len(self.samples) >= 3:
                 niveau = median(self.samples)
-                self.regime = TURN13 if niveau < .003 else HOSTILE13 if niveau >= .018 else BENIGN13
+                self.regime = TURN13 if niveau < .003 else HOSTILE13 if niveau >= .014 else BENIGN13
         return self.regime
+
+
+def repos_sans_entrees13(obs):
+    held = obs.held or {}
+    if held.get("keys") or held.get("buttons") or (obs.last_action or {}).get("tool") not in {None,"skip"}:
+        return False
+    pointe = _curseur11(held.get("pointer"))
+    return not any(p.get("keys") or p.get("buttons") or (p.get("x") is not None
+                   and (p["x"],p.get("y"))!=pointe) for p in obs.program or ())
+
+
+def vue_mouvement13(jpeg):
+    with Image.open(io.BytesIO(jpeg)) as im:
+        return im.convert("RGB").resize((160,100),Image.Resampling.BILINEAR)
+
+
+def mouvement_regional13(a,b):
+    r,g,bleu=ImageChops.difference(a,b).split()
+    delta=ImageChops.lighter(r,ImageChops.lighter(g,bleu))
+    zones=[sum(delta.crop((x,y,x+40,y+25)).histogram()[19:])/1000
+           for y in range(0,100,25) for x in range(0,160,40)]
+    zones.sort(reverse=True)
+    # A small moving object may disappear from a global average.
+    return max(sum(zones)/16.,.4*zones[0]+.15*zones[1])
 
 
 def boucle13(plans):
@@ -344,7 +368,6 @@ class AgentPhase13(AgentPhase12):
         self.transition_visuelle13 = -10.
         self.playbook13 = {}
         self.epoch13 = 0
-        self.repose13 = False
         self.cibles13 = deque(maxlen=6)
         self.cible13 = None
         self.alerte_cible13 = False
@@ -353,6 +376,9 @@ class AgentPhase13(AgentPhase12):
         self.rejets13 = 0
         self.relances13 = ()
         self.derniere_relance13 = -20.
+        self.vue_repos13 = None
+        self.fin_sonde_repos13 = -1.
+        self.indices_jeu13 = 0
 
     def reinitialiser_partie(self, obs):
         super().reinitialiser_partie(obs)
@@ -361,11 +387,12 @@ class AgentPhase13(AgentPhase12):
     def _mesurer13(self, obs, t):
         self._quantifier12(obs.image,obs,t)
         image = self.precedent_visuel
-        held = obs.held or {}
-        repos = not held.get("keys") and not held.get("buttons")
-        if len(self.mouvements) >= 2:
-            self.regime13.observer(self.mouvements[-1], repos and self.repose13)
-        self.repose13 = repos
+        repos = bool(obs.image and repos_sans_entrees13(obs))
+        nouvelle = vue_mouvement13(obs.image) if repos else None
+        if self.vue_repos13 is not None and nouvelle is not None:
+            self.regime13.observer(mouvement_regional13(self.vue_repos13,nouvelle), True)
+            self.statistiques["mesures_repos13"] += 1
+        self.vue_repos13 = nouvelle
         if image is not None:
             empreinte = dhash13(image)
             if self.derniere_empreinte13 is not None and (empreinte^self.derniere_empreinte13).bit_count()>=18:
@@ -385,6 +412,11 @@ class AgentPhase13(AgentPhase12):
             return False
         if ancien=="PLAYING" or etat=="PLAYING":
             self.epoch13 += 1
+        if etat=="PLAYING" and ancien in {"MENU","GAME_OVER"} and self.fin_sonde_repos13<0:
+            self.regime13=Regime13()
+            self.vue_repos13=None
+            self.fin_sonde_repos13=t+.8
+            self.statistiques["sondes_apres_menu13"]+=1
         restauration=self.vies13.transition(etat,t,self.playbook13)
         if restauration:
             self.playbook13=restauration
@@ -441,6 +473,11 @@ class AgentPhase13(AgentPhase12):
             if not perime and m and (self.etat_semantique!="PLAYING" or t-self.transition_visuelle13<1.7 or self.immo>=5):
                 etat="MENU" if "menu" in m[0].lower() or "title" in m[0].lower() else "GAME_OVER"
                 self._etat_visuel13(etat,t)
+            if not perime and see:
+                self.indices_jeu13 = 0 if m else self.indices_jeu13+1
+                if not m and (self.etat_semantique=="UNKNOWN" or self.indices_jeu13>=2
+                              or t-self.transition_visuelle13<1.7):
+                    self._etat_visuel13("PLAYING",t)
             action,sig=compiler13(plan,self.cap,w,h,regime,horizon)
             if action is None:
                 self.reponses_invalides.append(texte[:240])
@@ -453,8 +490,6 @@ class AgentPhase13(AgentPhase12):
             if perime:
                 self.statistiques["conseils_perimes"]+=1
                 return
-            if see and not m and (self.etat_semantique=="UNKNOWN" or t-self.transition_visuelle13<1.7):
-                self._etat_visuel13("PLAYING",t)
             self.macro_prete=(action,origine_t,origine,regime,horizon,sig," -> ".join(plan)[:76])
         except ERREURS12 as e:
             self.statistiques["erreurs_inference"]+=1
@@ -514,6 +549,10 @@ class AgentPhase13(AgentPhase12):
         decision_regime=TURN13 if hors_jeu else regime
         self.statistiques["regime_"+decision_regime]+=1
         reste=max(0.,float(obs.program_left_s))
+        if t+1e-6<self.fin_sonde_repos13:
+            if obs.image:
+                self.frames11.append((t,obs.image))
+            return self._commander10(Action("skip",{},{"phase":"sonde_repos13"}))
         if self.macro_prete and (self.macro_prete[3]!=TURN13 or reste<=.05):
             action,origine_t,origine,regime_produit,horizon,sig,description=self.macro_prete
             self.macro_prete=None

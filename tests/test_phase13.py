@@ -12,7 +12,7 @@ pytest.importorskip("gga.protocol")
 from gga.protocol import Observation, ToolSpec, tools, validate
 
 from agent.phase13 import (AgentPhase13,BENIGN13,HOSTILE13,TURN13,ClientQwen13,Regime13,Vies13,SYNTAXE_PLAN13,
-                           boucle13,capacites13,compiler13,vision13)
+                           boucle13,capacites13,compiler13,mouvement_regional13,repos_sans_entrees13,vision13)
 from evaluation.score_public_phase13 import ScoreCave13
 from notebooks.generer_phase13 import agent_phase13_code
 from outils.sglang_phase13 import evincer13
@@ -50,6 +50,17 @@ def test_regimes_dependent_du_mouvement_sans_action():
         for _ in range(3):
             resultat=r.observer(amplitude,True)
         assert resultat==attendu
+
+
+def test_repos_exclut_un_tap_recemment_applique_et_detecte_le_mouvement_local():
+    assert repos_sans_entrees13(Observation(b"",0.2,last_action={"tool":"skip"}))
+    assert not repos_sans_entrees13(Observation(b"",0.2,last_action={"tool":"sequence"}))
+    assert not repos_sans_entrees13(Observation(b"",0.2,program=[{"keys":["w"]}]))
+    im=Image.new("RGB",(160,100))
+    change=im.copy()
+    change.paste((0,255,0),(40,25,46,31))
+    assert mouvement_regional13(im,im)==0
+    assert mouvement_regional13(im,change)>=.014
 
 
 def test_client_thinking_et_prefixe_et_deux_images():
