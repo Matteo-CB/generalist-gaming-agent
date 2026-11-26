@@ -36,6 +36,7 @@ COACH11 = (
 ETATS11 = {"MENU","PLAYING","GAME_OVER"}
 REDÉMARRAGE11 = re.compile(r"\b(?:restart|start|resume|retry|play again|reset|"
                             r"démarrer|recommencer|relancer)\b", re.I)
+POINTEUR11 = re.compile(r"([mclrd])\s*([0-9]{1,3})\s*,\s*([0-9]{1,3})(?:\s*@\s*([1-4]))?", re.I)
 
 
 def lire_macro11(texte):
@@ -59,6 +60,10 @@ def lire_intentions11(texte, slots):
     plan = lire_macro11(texte)
     if plan is None or len(plan) > 3:
         return None
+    for i, action in enumerate(plan):
+        if m := POINTEUR11.fullmatch(action.strip()):
+            op, x, y, duree = m.groups()
+            plan[i] = f"{op.lower()}{x},{y}" + (f"@{duree}" if duree else "")
     taille, supplement = divmod(slots, len(plan))
     return [action for i, action in enumerate(plan) for _ in range(taille + (i < supplement))]
 

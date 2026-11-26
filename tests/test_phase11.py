@@ -90,9 +90,11 @@ class TestPhase11(unittest.TestCase):
         self.assertEqual(sum(e["duration_ms"] for e in action.params["steps"]),400)
 
     def test_intentions_souris_courtes_et_actions_toujours_validees(self):
-        self.assertEqual(lire_intentions11('{"plan":["m300,800","c300,800"]}', 5),
+        self.assertEqual(lire_intentions11('{"plan":["m 300, 800","c 300 ,800"]}', 5),
                          ["m300,800"]*3 + ["c300,800"]*2)
         self.assertIsNone(lire_intentions11('{"plan":["m300,800","c3', 5))
+        self.assertEqual(lire_intentions11('{"plan":["c 500,350 click"]}', 4),
+                         ["c 500,350 click"]*4)
         controles = "Use the mouse to left-click targets."
         cap = capacites_vlm10(controles, "", [])
         action, strict = compiler_macro10('{"plan":["c300,800"]}', cap, 100, 80, controles,
@@ -101,7 +103,7 @@ class TestPhase11(unittest.TestCase):
         self.assertEqual(action.params["steps"][0]["buttons"], ["left"])
         self.assertEqual(action.params["steps"][0]["duration_ms"], 160)
         self.assertEqual(action.params["steps"][1]["buttons"], [])
-        self.assertFalse(compiler_macro10('{"plan":["r300,800"]}', cap, 100, 80, controles,
+        self.assertFalse(compiler_macro10('{"plan":["r 300,800"]}', cap, 100, 80, controles,
                                           lire=lambda texte: lire_intentions11(texte, 5))[1])
 
     def test_redemarrage_continue_apres_trois_episodes_bloques(self):
