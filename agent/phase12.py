@@ -107,8 +107,14 @@ def compiler_plan12(plan, cap, ops, largeur, hauteur, horizon):
                 if terme in touches:
                     if touches[terme] not in cles:
                         cles.append(touches[terme])
-                elif (m := POINTEUR12.fullmatch(terme)) and pointeur is None and m[1] in ops:
-                    pointeur = m[1], int(m[2]), int(m[3])
+                elif (m := POINTEUR12.fullmatch(terme)) and m[1] in ops:
+                    cible = m[1], int(m[2]), int(m[3])
+                    if pointeur is None:
+                        pointeur = cible
+                    elif pointeur[1:] != cible[1:] or "m" not in (pointeur[0], cible[0]):
+                        return None, ()
+                    elif pointeur[0] == "m":
+                        pointeur = cible
                 else:
                     return None, ()
         intentions.append((cles, pointeur))
@@ -166,7 +172,7 @@ def touches_vue12(controles, touches):
 
 def couvrir_vue12(action, cap, largeur, hauteur, direction, horizon, *, conserver_clic):
     clic = next((e for e in action.params["steps"] if e.get("buttons") and "x" in e), None)
-    if clic is None or direction not in cap.cles.values():
+    if (conserver_clic and clic is None) or direction not in cap.cles.values():
         return None
     pas = []
     reste = horizon
@@ -280,6 +286,7 @@ class AgentPhase12(AgentPhase11):
         self.points_recents12 = deque(maxlen=6)
         self.reprises_vue12 = 0
         self.explorer_jusqua12 = -1.
+        self.prolonger_vue12 = None
 
     def reinitialiser_partie(self, obs):
         super().reinitialiser_partie(obs)
@@ -385,20 +392,21 @@ class AgentPhase12(AgentPhase11):
         pas = action.params["steps"]
         if any(e["keys"] for e in pas):
             return action
-        clic = next((e for e in pas if e.get("buttons") and "x" in e), None)
-        if clic is None:
+        cible = next((e for e in pas if "x" in e), None)
+        if cible is None:
             return action
-        point = (clic["x"]//max(1, largeur//16), clic["y"]//max(1, hauteur//16))
+        point = (cible["x"]//max(1, largeur//16), cible["y"]//max(1, hauteur//16))
         repetitions = sum(p == point for p in self.points_recents12)
         self.points_recents12.append(point)
-        if ECHEC_VISIBLE12.search(see) or (repetitions >= 2 and (self.loop12 or self.mouvement12 < .008)):
+        echec = ECHEC_VISIBLE12.search(see) is not None
+        if echec or (repetitions >= 2 and (self.loop12 or self.mouvement12 < .008)):
             self.explorer_jusqua12 = t+8.
         if t >= self.explorer_jusqua12:
             return action
         # Un balayage de deux décisions par direction évite l’alternance immédiate.
         direction = self.touches_vue12[(self.reprises_vue12//2)%len(self.touches_vue12)]
-        reprise = couvrir_vue12(action, self.cap, largeur, hauteur, direction, horizon,
-                                conserver_clic=(repetitions == 0 and not ECHEC_VISIBLE12.search(see)))
+        conserver = not echec and not repetitions and any(e.get("buttons") for e in pas)
+        reprise = couvrir_vue12(action, self.cap, largeur, hauteur, direction, horizon, conserver_clic=conserver)
         if reprise is not None:
             self.reprises_vue12 += 1
             self.statistiques["reprises_vue"] += 1
@@ -438,7 +446,7 @@ class AgentPhase12(AgentPhase11):
                 action = self._reprise_vue12(action, see, t, largeur, hauteur, horizon)
                 if action.meta.get("phase") == "reprise_vue12":
                     touches = action.params["steps"][-2]["keys"]
-                    description_action = f"view {'+'.join(touches)} after {description_action}"
+                    description_action = json.dumps(touches, separators=(",",":"))
                 self.macro_prete = (action, origine_t, origine, horizon, signature, description_action)
         except ERREURS12 as e:
             self.statistiques["erreurs_inference"] += 1
@@ -490,7 +498,9 @@ class AgentPhase12(AgentPhase11):
                 self.origine_appliquee12 = origine_t
                 self.macro_prete = None
                 self.statistiques["macros_emises"] += 1
-                self.statistiques["reprises_vue_appliquees"] += action.meta.get("phase") == "reprise_vue12"
+                reprise = action.meta.get("phase") == "reprise_vue12"
+                self.statistiques["reprises_vue_appliquees"] += reprise
+                self.prolonger_vue12 = (action.params["steps"][-2]["keys"][0], t+horizon/1000+.4) if reprise else None
                 self._lancer_coach12(t, maintenant, description, controles, horizon)
                 return self._commander10(action)
         latence = median(list(self.latences_inference_ms)[-16:])/1000 if self.latences_inference_ms else .35
@@ -498,6 +508,7 @@ class AgentPhase12(AgentPhase11):
                 and self.macro_prete is None and image and reste <= latence+.21):
             rapide = (latence < .42 and self.mouvement12 >= ZONE_MOBILE12
                       and not (self.immo >= 3 and self.etat_semantique in {"MENU", "GAME_OVER"})
+                      and t >= self.explorer_jusqua12
                       and not self._coach_du12(t))
             horizon = 600 if rapide else 1000
             forme = (image, precedent, self.cap.souris, _curseur11(held.get("pointer")), largeur, hauteur)
@@ -508,4 +519,13 @@ class AgentPhase12(AgentPhase11):
         if reste <= .05:
             if action := self._degager11(t, largeur, hauteur, self.cap, controles, description):
                 return self._commander10(action)
+            # Une seule grille de prolongation pour une vue déjà en déplacement.
+            if self.prolonger_vue12 and self.a_venir and t < self.explorer_jusqua12:
+                touche, echeance = self.prolonger_vue12
+                self.prolonger_vue12 = None
+                if t <= echeance and self.etat_semantique not in {"MENU", "GAME_OVER"}:
+                    action, _ = compiler_plan12([touche], self.cap, self.ops12, largeur, hauteur, 200)
+                    if action:
+                        self.statistiques["reprises_vue_prolongees"] += 1
+                        return self._commander10(Action(action.tool,action.params,{"phase":"prolongation_vue12"}))
         return self._commander10(Action("skip", {}, {"phase": "continuite12" if reste else "attente12"}))
