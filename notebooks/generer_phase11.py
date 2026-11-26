@@ -9,6 +9,7 @@ from pathlib import Path
 
 from notebooks.generer_notebook import _corps_module
 from notebooks.generer_phase10 import assembler_phase10, DATASETS10, MODELES10, NAVIGATEUR10
+from outils.sglang_phase11 import DELAI_PHASE11
 
 
 RACINE11 = Path(__file__).resolve().parents[1]
@@ -33,9 +34,10 @@ def agent_phase11_code():
 
 
 def preparer11(source, sortie, slug, type_run, *, sans_mtp=False, montage_direct=False,
-               fp8ple=False, revision=None, delai=360, diagnostic_immediat=False):
-    if not 1 <= delai <= 540 or (type_run=="qualification" and (delai != 360 or diagnostic_immediat)):
-        raise ValueError("Le délai étendu est réservé aux diagnostics.")
+               fp8ple=False, revision=None, delai=DELAI_PHASE11, diagnostic_immediat=False):
+    if not 1 <= delai <= DELAI_PHASE11 or (type_run=="qualification" and (
+            delai != DELAI_PHASE11 or diagnostic_immediat)):
+        raise ValueError("La qualification utilise le délai standard et les CUDA Graphs.")
     metadata = json.loads((source/"kernel-metadata.json").read_bytes())
     notebook = json.loads((source/metadata["code_file"]).read_bytes())
     originales = {c["id"]: c for c in notebook["cells"]}
@@ -69,7 +71,8 @@ def preparer11(source, sortie, slug, type_run, *, sans_mtp=False, montage_direct
         else:
             navigateur=(RACINE11/"outils/navigateur_phase10.py").read_text(encoding="utf-8")
             notebook["cells"].append(cellule("gga-phase11-chromium",navigateur+"\ninstaller_navigateur10()\n"))
-            notebook["cells"].append(cellule("gga-phase11-banc",code+"\n"+corps11("evaluation/phase11_gpu_cellule.py")))
+            notebook["cells"].append(cellule("gga-phase11-banc",code+"\n"+corps11(
+                "evaluation/phase11_gpu_cellule.py",("from outils.",))))
     for c in notebook["cells"]:
         c.update(execution_count=None,outputs=[])
     sortie.mkdir(parents=True,exist_ok=True)
@@ -94,7 +97,7 @@ def main():
     p.add_argument("--sans-mtp",action="store_true")
     p.add_argument("--montage-direct",action="store_true")
     p.add_argument("--fp8ple",action="store_true")
-    p.add_argument("--diagnostic-demarrage",type=int,default=360)
+    p.add_argument("--diagnostic-demarrage",type=int,default=DELAI_PHASE11)
     p.add_argument("--diagnostic-sans-graph",action="store_true")
     p.add_argument("--revision")
     a=p.parse_args()

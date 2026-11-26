@@ -9,6 +9,7 @@ from PIL import Image
 from agent.phase10 import capacites_vlm10, compiler_macro10
 from agent.phase11 import AgentPhase11, lire_coach11, lire_macro11, vision_acteur11
 from agent.protocole import Observation
+from evaluation.phase11_gpu_cellule import seuil_envoi11
 from notebooks.generer_phase11 import agent_phase11_code
 
 
@@ -23,6 +24,20 @@ def photo():
 
 
 class TestPhase11(unittest.TestCase):
+    def test_seuil_envoi_requiert_chaque_jeu_et_delai_strict(self):
+        jeux = {"a", "b", "c", "d"}
+        episodes = [dict(jeu=jeu, taux_macros_valides=.90, taux_actif=.66, refus_sdk=0)
+                    for jeu in sorted(jeux)]
+        bilan = dict(episodes=episodes, diagnostic_sans_graph=False, demarrage_notebook_gpu_s=659.9)
+        self.assertTrue(seuil_envoi11(bilan, jeux))
+        self.assertFalse(seuil_envoi11(dict(bilan, demarrage_notebook_gpu_s=660), jeux))
+        self.assertFalse(seuil_envoi11(dict(bilan, diagnostic_sans_graph=True), jeux))
+        self.assertFalse(seuil_envoi11(dict(bilan, episodes=episodes[:3] + episodes[:1]), jeux))
+        for champ, valeur in (("taux_macros_valides", .899), ("taux_actif", .65), ("refus_sdk", 1),
+                              ("compteurs", {"refus": 1})):
+            malade = [dict(episodes[0], **{champ: valeur}), *episodes[1:]]
+            self.assertFalse(seuil_envoi11(dict(bilan, episodes=malade), jeux))
+
     def test_json_trailing_and_strict_action_filter(self):
         reponse='JSON: {"plan":["ArrowLeft","ArrowRight","ArrowLeft","ArrowRight"]}}\n'
         self.assertEqual(lire_macro11(reponse),["ArrowLeft","ArrowRight"]*2)

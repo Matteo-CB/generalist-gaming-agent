@@ -19,8 +19,11 @@ from urllib.request import build_opener, ProxyHandler
 from outils.sglang_phase10 import SGLangLocal10
 
 
+DELAI_PHASE11 = 660
+
+
 class SGLangLocal11(SGLangLocal10):
-    def __init__(self, *, delai=360, mtp=True, roues_locales=True, poids_locaux=True, fp8ple=False,
+    def __init__(self, *, delai=DELAI_PHASE11, mtp=True, roues_locales=True, poids_locaux=True, fp8ple=False,
                  diagnostic_immediat=False):
         super().__init__(delai=delai)
         self.log = self.log.with_name("phase11-sglang.log")
