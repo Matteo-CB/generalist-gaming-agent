@@ -44,7 +44,9 @@ def acteur16(racine, sortie):
             yield engine
 
 
-def replays16(root):
+def replays16(root, *, architect=None, synthesis=None):
+    architect=architect or Architecte16
+    synthesis=synthesis or synthese16
     stems={"asteroid_capitalist":"phase14-pilote-13c-asteroid_capitalist-18997",
            "blarglike":"phase14-trace-13c-blarglike-18997"}
     evidence={}
@@ -60,21 +62,21 @@ def replays16(root):
         fit=(2,5,8)
         held=[x["t_s"] for i,x in enumerate(index) if i not in fit]
         chronology,pairs=chronologie15b(folder.with_name(stem+".jsonl"),held,direction16)
-        pilot,trials,ms=synthese16(
-            Architecte16(),tuple(images[i] for i in fit),tuple(x for i,x in enumerate(images) if i not in fit),
+        pilot,trials,ms=synthesis(
+            architect(),tuple(images[i] for i in fit),tuple(x for i,x in enumerate(images) if i not in fit),
             chronology,pairs,cap,ops,viewport,brief+"\n"+controls)
         evidence[game]={"essais":trials,"temps_total_ms":ms,"paires":len(pairs),
                         "premier_essai":bool(trials and trials[0].get("valide")),
                         "programme_accepte":pilot is not None}
         print(json.dumps({"jeu":game,"premier_essai":evidence[game]["premier_essai"],
-              "essais":[{k:x.get(k) for k in ("valide","ancrages","trajets_bfs","diagnostic")} for x in trials]}),flush=True)
+              "essais":[{k:x.get(k) for k in ("valide","ancrages","trajets_bfs","pointeur","diagnostic")} for x in trials]}),flush=True)
     return evidence
 
 
-def gates16(report):
+def gates16(report, *, phase="16a", actor_limit=190, outside=.175, asteroid=.160, offline=.60, coach_zero=False):
     r=report["live"]
     comp=r["comparaison"]
-    eps=[e for e in r["episodes"] if e["bras"]=="16a"]
+    eps=[e for e in r["episodes"] if e["bras"]==phase]
     nb=0
     strict=0
     flux=[]
@@ -98,19 +100,22 @@ def gates16(report):
           "ram":report["ram_apres_gio"] is not None and report["ram_apres_gio"]<100,
           "vram":report["acteur"]["pic_vram_mio"]/1024<85,
           "sdk":all(e.get("refus_sdk")==0 for e in r["episodes"]),"macros":frac>=.98,
-          "acteur_asteroid":acteur is not None and acteur<=190}
+          "acteur_asteroid":acteur is not None and acteur<=actor_limit}
+    coach_errors=sum(e.get("stats",{}).get("compteurs",{}).get("coach_erreurs",0) for e in eps)
+    if coach_zero:
+        tech["coach"]=coach_errors==0
     floor=max((e.get("score_local",{}).get("floor_max") or 0 for e in eps if e["jeu"]=="blarglike"),default=0)
     checks={}
     if complet:
         def lo(j):
-            return comp["par_jeu"][j]["bornes"]["16a"][0]
+            return comp["par_jeu"][j]["bornes"][phase][0]
         checks={
-            "moyenne_hors_off_line":comp["moyenne_3_jeux_hors_offline"]["bornes"]["16a"][0]>=.175,
-            "blarglike_ou_asteroid":floor>=2 or lo("asteroid_capitalist")>=.160,
-            "cavebots":lo("cavebots")>=.34,"off_line":lo("off_line")>=.60,
+            "moyenne_hors_off_line":comp["moyenne_3_jeux_hors_offline"]["bornes"][phase][0]>=outside,
+            "blarglike_ou_asteroid":floor>=2 or lo("asteroid_capitalist")>=asteroid,
+            "cavebots":lo("cavebots")>=.34,"off_line":lo("off_line")>=offline,
         }
     return {"technique":tech,"competitif":checks,"strictes":frac,"latences":lat,"etage_max":floor,
-            "nombre_reponses":nb,"seuil_envoi":complet and all(tech.values()) and all(checks.values()),
+            "nombre_reponses":nb,"coach_erreurs":coach_errors,"seuil_envoi":complet and all(tech.values()) and all(checks.values()),
             "reference_11c":{"moyenne_4_jeux":.3644,"moyenne_3_hors_off_line":.1526},
             "reference_14b_27b_15b":{"moyenne_4_jeux":.2728,"moyenne_3_hors_off_line":.1645}}
 
@@ -129,11 +134,15 @@ class Agent(Agent):
 '''
 
 
-def campagne16(revision, hashes, codes, pins, sortie, nature, origine):
+def campagne16(revision, hashes, codes, pins, sortie, nature, origine, *, phase="16a", moteur=None,
+               replay=None, gates=None):
     sortie=Path(sortie)
     racine=Path("/kaggle/input")
     etat={"revision":revision,"hashes":hashes,"nature":nature}
-    fichier=sortie/"phase16a-rapport-final.json"
+    fichier=sortie/f"phase{phase}-rapport-final.json"
+    moteur=moteur or acteur16
+    replay=replay or replays16
+    gates=gates or gates16
     def ecrire():
         fichier.write_text(json.dumps(etat,ensure_ascii=False,indent=2),encoding="utf8")
     ecrire()
@@ -141,9 +150,9 @@ def campagne16(revision, hashes, codes, pins, sortie, nature, origine):
         if nature=="replay":
             with inkling14(pins,sortie,raisonner=384) as (_,ink):
                 etat["architecte"]=ink
-                etat["replay"]=replays16(racine)
+                etat["replay"]=replay(racine)
             return etat
-        with parallele15b(inkling14(pins,sortie,raisonner=384),acteur16(racine,sortie)) as ((_,ink),acteur):
+        with parallele15b(inkling14(pins,sortie,raisonner=384),moteur(racine,sortie)) as ((_,ink),acteur):
             etat.update(architecte=ink,acteur=acteur,boot_dual_s=time.monotonic()-origine,
                         ram_apres_gio=ram15b())
             print(json.dumps({"boot_dual_s":etat["boot_dual_s"],"mtp_tokens":acteur["mtp_tokens"],
@@ -151,18 +160,18 @@ def campagne16(revision, hashes, codes, pins, sortie, nature, origine):
             ecrire()
             if nature=="qualification":
                 from kaggle_evaluation.gga.gga_inference_server import GGAInferenceServer
-                (sortie/"agent.py").write_text(codes["16a"],encoding="utf8")
+                (sortie/"agent.py").write_text(codes[phase],encoding="utf8")
                 server=GGAInferenceServer()
                 etat["serveur_pret_s"]=time.monotonic()-origine
                 server.run()
                 etat["parquet"]=(sortie/"submission.parquet").is_file()
             else:
-                traces=tuple((arm,game,seed) for arm in ("14b-27b","16a") for seed in (18997,61073)
+                traces=tuple((arm,game,seed) for arm in ("14b-27b",phase) for seed in (18997,61073)
                              for game in ("asteroid_capitalist","blarglike","cavebots","off_line")
                              if seed==18997 or game=="off_line")
-                etat["live"]=banc14(codes,sortie,bras=("14b-27b","16a"),prefixe="phase16a-live",
+                etat["live"]=banc14(codes,sortie,bras=("14b-27b",phase),prefixe=f"phase{phase}-live",
                                      traces=traces,instrumentation=INSTRUMENTATION16)
-                etat["seuils"]=gates16(etat)
+                etat["seuils"]=gates(etat)
                 print(json.dumps(etat["seuils"],ensure_ascii=False),flush=True)
     except Exception as exc:
         etat["erreur"]=f"{type(exc).__name__}: {exc}"

@@ -15,7 +15,9 @@ class Handoff16(SandboxError16):
     pass
 
 
-METHODS16 = frozenset({"find_template","color_blobs","moving_objects","grid_bfs","dhash_loop","handoff"})
+METHODS16 = frozenset({"find_template","color_blobs","moving_objects","grid_bfs","dhash_loop","handoff","to_grid"})
+COLLECTION_METHODS16 = {dict: {"get", "items", "keys", "values", "copy"},
+                        list: {"append", "extend", "copy"}}
 OPERATORS16 = {
     ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
     ast.Mod: operator.mod, ast.USub: operator.neg, ast.UAdd: operator.pos, ast.Not: operator.not_,
@@ -28,12 +30,12 @@ ALLOWED16 = (
     ast.FunctionDef, ast.arguments, ast.arg, ast.Return, ast.Assign, ast.If, ast.For, ast.Expr,
     ast.Pass, ast.Name, ast.Load, ast.Store, ast.Constant, ast.Tuple, ast.List, ast.Dict, ast.Subscript,
     ast.Call, ast.Attribute, ast.IfExp, ast.BoolOp, ast.And, ast.Or, ast.BinOp, ast.UnaryOp, ast.Compare,
-    ast.JoinedStr, ast.FormattedValue,
+    ast.JoinedStr, ast.FormattedValue, ast.keyword,
     *OPERATORS16,
 )
 
 
-def bounded16(value, depth=0):
+def bounded16(value, depth=0, *, mutable=False):
     kind = type(value)
     if depth>3:
         raise SandboxError16("Value nesting limit")
@@ -46,9 +48,10 @@ def bounded16(value, depth=0):
     if kind is str and len(value)<=96:
         return value
     if kind in (tuple,list) and len(value)<=16:
-        return tuple(bounded16(v,depth+1) for v in value)
+        construct=list if mutable and kind is list else tuple
+        return construct(bounded16(v,depth+1,mutable=mutable) for v in value)
     if kind is dict and len(value)<=16 and all(type(k) is str and len(k)<=40 for k in value):
-        return {k:bounded16(v,depth+1) for k,v in value.items()}
+        return {k:bounded16(v,depth+1,mutable=mutable) for k,v in value.items()}
     raise SandboxError16("Value outside sandbox limits")
 
 
@@ -68,18 +71,18 @@ class Sandbox16:
                 or any(arg.annotation for arg in a.args)):
             raise SandboxError16("Invalid step signature")
         nodes=list(ast.walk(fn))
-        if len(nodes)>360 or sum(isinstance(n,ast.FunctionDef) for n in nodes)!=1:
+        if len(nodes)>320 or sum(isinstance(n,ast.FunctionDef) for n in nodes)!=1:
             raise SandboxError16("Program structure limit")
         for n in nodes:
             if not isinstance(n,ALLOWED16) or isinstance(n,ast.Name) and (n.id.startswith("_") or n.id=="api" and isinstance(n.ctx,ast.Store)):
                 raise SandboxError16("Forbidden syntax: "+type(n).__name__)
             if isinstance(n,ast.Attribute) and not self.valid_attribute(n):
                 raise SandboxError16("Forbidden attribute")
-            if isinstance(n,ast.Call) and (n.keywords or not (isinstance(n.func,ast.Attribute)
+            if isinstance(n,ast.Call) and (not self.valid_keywords(n) or not (isinstance(n.func,ast.Attribute)
                     or isinstance(n.func,ast.Name) and n.func.id in BUILTINS16)):
                 raise SandboxError16("Forbidden call")
-            if isinstance(n,ast.For) and (n.orelse or not isinstance(n.target,ast.Name)
-                    or n.target.id in {"frame","mem","api"}):
+            if isinstance(n,ast.For) and (n.orelse or not isinstance(n.target,(ast.Name,ast.Tuple))
+                    or not self.valid_target(n.target)):
                 raise SandboxError16("Expected a bounded for-loop")
             if isinstance(n,ast.Assign) and (len(n.targets)!=1 or not self.valid_target(n.targets[0])):
                 raise SandboxError16("Invalid assignment")
@@ -92,11 +95,19 @@ class Sandbox16:
                            and n.func.attr=="grid_bfs" for n in nodes)
 
     @staticmethod
+    def valid_keywords(node):
+        f=node.func
+        return not node.keywords or (isinstance(f,ast.Attribute) and f.attr=="grid_bfs"
+            and node.keywords[0].arg=="keys" and len(node.keywords)==1 and len(node.args)==2)
+
+    @staticmethod
     def valid_attribute(node):
         if not isinstance(node.value,ast.Name):
             return False
         name=node.value.id
-        return (name=="api" and node.attr in METHODS16 or name in {"mem","frame"} and node.attr=="get")
+        if name=="api":
+            return node.attr in METHODS16
+        return any(node.attr in methods for methods in COLLECTION_METHODS16.values())
 
     @staticmethod
     def valid_target(target):
@@ -116,7 +127,7 @@ class Sandbox16:
             vm.check()
             if not returned:
                 raise SandboxError16("Missing action return")
-            return bounded16(result), bounded16(vm.values["mem"])
+            return bounded16(result), bounded16(vm.values["mem"],mutable=True)
         except (ArithmeticError, IndexError, KeyError, TypeError, RecursionError) as exc:
             raise SandboxError16("Invalid operation: "+type(exc).__name__) from exc
 
@@ -127,12 +138,24 @@ class Evaluation16:
         self.fuel=320
         self.api_calls=0
         self.api=api
-        self.values={"frame":bounded16(frame),"mem":bounded16(memory)}
+        self.values={"frame":bounded16(frame,mutable=True),"mem":bounded16(memory,mutable=True)}
 
     def check(self):
         self.fuel-=1
         if self.fuel<0 or perf_counter()>self.deadline:
             raise SandboxError16("Controller budget exceeded")
+
+    def assign(self, target, value):
+        if isinstance(target,ast.Name):
+            self.values[target.id]=value
+        elif isinstance(target,ast.Tuple):
+            if type(value) not in (tuple,list) or len(value)!=len(target.elts):
+                raise SandboxError16("Unpacking requires a matching bounded tuple")
+            for name,item in zip(target.elts,value):
+                self.values[name.id]=item
+        else:
+            self.values["mem"][target.slice.value]=value
+            bounded16(self.values["mem"])
 
     def block(self, body):
         for n in body:
@@ -140,29 +163,18 @@ class Evaluation16:
             if isinstance(n,ast.Return):
                 return True,self.expr(n.value) if n.value else None
             if isinstance(n,ast.Assign):
-                target=n.targets[0]
-                value=self.expr(n.value)
-                if isinstance(target,ast.Name):
-                    self.values[target.id]=value
-                elif isinstance(target,ast.Tuple):
-                    if type(value) is not tuple or len(value)!=len(target.elts):
-                        raise SandboxError16("Unpacking requires a matching bounded tuple")
-                    for name,item in zip(target.elts,value):
-                        self.values[name.id]=item
-                else:
-                    self.values["mem"][target.slice.value]=value
-                    bounded16(self.values["mem"])
+                self.assign(n.targets[0],self.expr(n.value))
             elif isinstance(n,ast.If):
                 returned,value=self.block(n.body if self.expr(n.test) else n.orelse)
                 if returned:
                     return True,value
             elif isinstance(n,ast.For):
                 items=self.expr(n.iter)
-                if type(items) is not tuple:
+                if type(items) not in (tuple,list):
                     raise SandboxError16("Loop must iterate over a finite tuple or list")
-                for value in items:
+                for value in tuple(items):
                     self.check()
-                    self.values[n.target.id]=value
+                    self.assign(n.target,value)
                     returned,result=self.block(n.body)
                     if returned:
                         return True,result
@@ -177,7 +189,8 @@ class Evaluation16:
         if isinstance(n,ast.Name):
             return self.values[n.id]
         if isinstance(n,(ast.List,ast.Tuple)):
-            return bounded16(tuple(self.expr(x) for x in n.elts))
+            kind=list if isinstance(n,ast.List) else tuple
+            return bounded16(kind(self.expr(x) for x in n.elts),mutable=True)
         if isinstance(n,ast.JoinedStr):
             return bounded16("".join(self.expr(x) for x in n.values))
         if isinstance(n,ast.FormattedValue):
@@ -186,7 +199,7 @@ class Evaluation16:
                 raise SandboxError16("Interpolation requires scalar values")
             return str(value)
         if isinstance(n,ast.Dict):
-            return bounded16({self.expr(k):self.expr(v) for k,v in zip(n.keys,n.values)})
+            return bounded16({self.expr(k):self.expr(v) for k,v in zip(n.keys,n.values)},mutable=True)
         if isinstance(n,ast.Subscript):
             return self.expr(n.value)[self.expr(n.slice)]
         if isinstance(n,ast.IfExp):
@@ -211,6 +224,8 @@ class Evaluation16:
             a=self.expr(n.left)
             for op, child in zip(n.ops,n.comparators):
                 b=self.expr(child)
+                if isinstance(op,(ast.Is,ast.IsNot)) and a is not None and b is not None:
+                    raise SandboxError16("Identity checks require None")
                 if not OPERATORS16[type(op)](a,b):
                     return False
                 a=b
@@ -221,16 +236,38 @@ class Evaluation16:
                 if n.func.id=="round" and len(args)>1 and (type(args[1]) is not int or abs(args[1])>6):
                     raise SandboxError16("Round precision limit")
                 return bounded16(BUILTINS16[n.func.id](*args))
-            if n.func.attr=="get":
-                if not 1<=len(args)<=2 or type(args[0]) is not str:
-                    raise SandboxError16("Dictionary lookup requires a string key")
-                return self.values[n.func.value.id].get(*args)
+            if n.func.value.id!="api":
+                return self.collection(n.func.value.id,n.func.attr,args)
             self.api_calls+=1
             if self.api_calls>5:
                 raise SandboxError16("Controller API call limit")
             if n.func.attr=="handoff":
                 raise Handoff16("handoff")
+            if n.keywords:
+                args.append(self.expr(n.keywords[0].value))
             result=bounded16(self.api[n.func.attr](*args))
             self.check()
             return result
         raise SandboxError16("Unsupported expression")
+
+    def collection(self, name, method, args):
+        target=self.values[name]
+        if method not in COLLECTION_METHODS16.get(type(target), ()):
+            raise SandboxError16("Method not supported by collection type")
+        if method=="get":
+            if not 1<=len(args)<=2 or type(args[0]) is not str:
+                raise SandboxError16("Dictionary lookup requires a string key")
+            return target.get(*args)
+        if method in ("append","extend"):
+            if len(args)!=1 or method=="extend" and type(args[0]) not in (tuple,list):
+                raise SandboxError16("Expected bounded collection argument")
+            values=args if method=="append" else args[0]
+            if len(target)+len(values)>16:
+                raise SandboxError16("List size limit")
+            target.extend(bounded16(v,1,mutable=True) for v in tuple(values))
+            bounded16(target)
+            return None
+        if args:
+            raise SandboxError16("Collection method takes no arguments")
+        result=getattr(target,method)()
+        return bounded16(result if method=="copy" else tuple(result),mutable=True)

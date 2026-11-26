@@ -86,7 +86,7 @@ def test_sandbox_interpolation_et_get_bornes():
     assert program.run({}, {"find_template":lambda:(20,30)}, {})[0]=="h20,30"
     assert program.run({}, {"find_template":lambda:None}, {"fallback":"a"})[0]=="a"
     with pytest.raises(SandboxError16):
-        Sandbox16("def step(frame, api, mem): return frame.values()")
+        Sandbox16("def step(frame, api, mem): return frame.clear()")
 
 
 def test_template_flow_camera_and_diagonal():

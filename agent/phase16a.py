@@ -140,10 +140,14 @@ class Architecte16(Architecte15):
             "API calls, mem.get, len, abs, min, max, int and str. No import, while or recursion. A pointer intent "
             "must include an allowed prefix, e.g. 'h'+str(x)+','+str(y). A raw coordinate is invalid. "
             "Return strict JSON.\n"+json.dumps(context,separators=(",",":"),ensure_ascii=False))
+        instruction=self.controller_instructions(instruction,cap,ops,geometry)
         def propose(feedback, previous):
             repair=("\nCounterexample: "+feedback+"\nRepair the failure. Prior candidate: "+previous[:600]) if feedback else ""
             return self.request(instruction+repair,[image],1536,schema)
         return propose
+
+    def controller_instructions(self, instruction, cap, ops, geometry):
+        return instruction
 
 
 def bounded_plan16(value):
@@ -258,6 +262,7 @@ class Pilot16:
             api={"find_template":lambda:tuple(avatar),"color_blobs":lambda ident:self.blobs(rgb,ident),
                  "moving_objects":lambda:self.flow.objects(before,gray,delay,avatar),
                  "grid_bfs":grid,"dhash_loop":lambda:self.fixed}
+            api=self.bind_api(api,rgb,avatar,evidence)
             frame={"width":gray.shape[1],"height":gray.shape[0],"time":t,"camera_centered":self.scene["camera_centered"]}
             value,self.memory=self.profile[1].run(frame,api,self.memory,budget_ms=8 if dry else 4)
             return bounded_plan16(value),evidence
@@ -274,6 +279,9 @@ class Pilot16:
                 return (p.move_keys[flee],),evidence
         plan,_=_reflexe15(p,masks,self.state.avatar,self.state,evidence,rgb.shape[:2])
         return plan,evidence
+
+    def bind_api(self, api, rgb, avatar, evidence):
+        return api
 
 
 def compile_pilot16(profile, plan, cap, ops, width, height):
@@ -297,20 +305,25 @@ def compile_pilot16(profile, plan, cap, ops, width, height):
     return Action(action.tool,params,{"phase":"autopilot16"})
 
 
-def synthese16(architect, adjusted, holdout, timeline, pairs, cap, ops, viewport, brief):
+def synthese16(architect, adjusted, holdout, timeline, pairs, cap, ops, viewport, brief, *,
+              pilot_factory=None, compiler=None, pixels=None, geometry_pixels=None, require_pointer=False):
     started=perf_counter()
-    fit=tuple(np.asarray(image16(j)) for j in adjusted)
-    reserved=tuple(np.asarray(image16(j)) for j in holdout)
+    pixels=pixels or (lambda j:np.asarray(image16(j)))
+    pilot_factory=pilot_factory or Pilot16
+    compiler=compiler or compile_pilot16
+    fit=tuple(pixels(j) for j in adjusted)
+    reserved=tuple(pixels(j) for j in holdout)
     considered=pairs[-30:]
     indices=tuple(dict.fromkeys(i for a,_,b in considered for i in (a,b)))
-    images={i:np.asarray(image16(timeline[i])) for i in indices}
+    images={i:pixels(timeline[i]) for i in indices}
     samples=[(images[a],d,images[b]) for a,d,b in considered]
     scene=causal_scene16(samples)
     ordered={i:n for n,i in enumerate(indices)}
     transitions=[(ordered[a],d,ordered[b]) for a,d,b in considered]
     clusters=causaliser15(clusters15(fit),tuple(images.values()) or fit,transitions)
     scene["avatar_falls_at_rest"]=not scene["camera_centered"] and downward_drift16(clusters,samples)
-    geom=geometrie15(fit,[(d is not None,delta15(a,b)) for a,d,b in samples])
+    terrain=tuple(geometry_pixels(j) for j in adjusted) if geometry_pixels else fit
+    geom=geometrie15(terrain,[(d is not None,delta15(a,b)) for a,d,b in samples],fit[0].shape[:2])
     trials=[]
     if not clusters:
         return None,trials,0.
@@ -336,27 +349,31 @@ def synthese16(architect, adjusted, holdout, timeline, pairs, cap, ops, viewport
                 except ValueError as exc:
                     raise SandboxError16("Primitive fields, role separation or controls failed validation") from exc
                 profile=assainir15(profile,clusters,fit,geom)
-            pilot=Pilot16(profile,clusters,geom,scene,fit[-1])
+            pilot=pilot_factory(profile,clusters,geom,scene,fit[-1])
             warm=perf_counter()
             try:
                 pilot.plan(fit[-1],0.,dry=True)
             except SandboxError16:
                 pass
             warm_ms=1000*(perf_counter()-warm)
-            pilot=Pilot16(profile,clusters,geom,scene,fit[-1])
+            pilot=pilot_factory(profile,clusters,geom,scene,fit[-1])
             details=[]
             for i,rgb in enumerate(reserved):
                 tic=perf_counter()
                 plan,evidence=pilot.plan(rgb,i*.2,dry=True)
-                action=compile_pilot16(profile,plan,cap,ops,*viewport)
-                details.append({**evidence,"legal":action is not None,"plan":plan,"ms":1000*(perf_counter()-tic)})
+                action=compiler(profile,plan,cap,ops,*viewport)
+                pointer=bool(action and ("x" in action.params or any("x" in step for step in action.params.get("steps",()))))
+                details.append({**evidence,"legal":action is not None,"plan":plan,"pointeur":pointer,
+                                "ms":1000*(perf_counter()-tic)})
             anchors=sum(d["anchor"] for d in details)
             paths=sum(d["legal"] and d["trajet_bfs"] for d in details)
             legal=sum(d["legal"] for d in details)
             is_grid=profile[1].uses_grid if isinstance(profile,tuple) else profile.mode=="grid_bfs"
             varied=len({d["plan"] for d in details if d["legal"]})
+            pointer_count=sum(d["pointeur"] for d in details)
             good=(len(details)==7 and anchors>=6 and legal>=6 and (not is_grid or paths>=6)
                   and (is_grid or varied>=2)
+                  and (not require_pointer or is_grid or pointer_count>=1)
                   and all(not d["plan"] or d["legal"] for d in details)
                   and all(d["ms"]<5 for d in details))
             diagnostic=("" if good else
@@ -364,14 +381,16 @@ def synthese16(architect, adjusted, holdout, timeline, pairs, cap, ops, viewport
                 f"{varied} distinct legal actions, maximum {max((d['ms'] for d in details),default=0):.2f} ms. "
                 "Require six legal BFS paths for grid policies or at least two distinct actions for reactive ones. "
                 "Repair the missing evidence, do not replace the policy with a constant move.")
+            if require_pointer and not is_grid and not pointer_count:
+                diagnostic+=" No legal pointer action was emitted; use api.to_grid(x,y) and a permitted pointer operation."
             data={"valide":good,"ancrages":anchors,"trajets_bfs":paths,"details":details,"mode":obj["mode"],
-                  "actions_distinctes":varied,"temps_prechauffage_ms":warm_ms}
+                  "actions_distinctes":varied,"temps_prechauffage_ms":warm_ms,"pointeur":pointer_count}
         except (OSError,TypeError,ValueError,AttributeError,KeyError) as exc:
             diagnostic=str(exc) if isinstance(exc,SandboxError16) else f"Candidate failed: {type(exc).__name__}"
             data={"valide":False}
         trials.append({"reponse":previous,"diagnostic":diagnostic,**data})
         if data["valide"]:
-            return Pilot16(profile,clusters,geom,scene,fit[-1]),trials,1000*(perf_counter()-started)
+            return pilot_factory(profile,clusters,geom,scene,fit[-1]),trials,1000*(perf_counter()-started)
     return None,trials,1000*(perf_counter()-started)
 
 
@@ -485,7 +504,7 @@ class AgentPhase16A(AgentPhase15B):
         return not self.a_venir
 
     def _soumettre_acteur13b(self,*args):
-        large=self.decision16.active or self.scene_state16 in ("MENU","SHOP","GAME_OVER")
+        large=self._large16()
         signal=Future()
         measurements=self.sse14
         def run():
@@ -497,8 +516,14 @@ class AgentPhase16A(AgentPhase15B):
                         signal.set_exception(exc)
                     except InvalidStateError:
                         pass
-        self.executant.submit(run)
+        self.stream_task16=self.executant.submit(run)
         return signal
+
+    def _large16(self):
+        return self.decision16.active or self.scene_state16 in ("MENU","SHOP","GAME_OVER")
+
+    def _actor_payload16(self,plan,parsed=None):
+        return {"plan":plan,"s":(parsed or {}).get("s","P")}
 
     def _stream16(self,signal,jpeg,pointer,viewport,mouse,dyn,stable,systeme,schema,*,large,measurements):
         start=perf_counter()
@@ -506,7 +531,7 @@ class AgentPhase16A(AgentPhase15B):
         if not hasattr(self.vlm,"opener"):
             result=self.vlm(image,dyn,systeme=systeme,stable=stable,schema=schema)
             payload=json.loads(result[0]) if result[0] else {"plan":["wait"],"s":"P"}
-            payload={"plan":payload.get("plan",["wait"]),"s":payload.get("s","P")}
+            payload=self._actor_payload16(payload.get("plan",["wait"]),payload)
             signal.set_result((json.dumps(payload),*result[1:],1000*(perf_counter()-start)))
             return
         data={"model":"phase11-qwen","temperature":0,"max_tokens":64,
@@ -536,9 +561,9 @@ class AgentPhase16A(AgentPhase15B):
                         if early is None and (plan:=plan_partiel14(full)) is not None:
                             early=1000*(perf_counter()-start)
                             if not signal.cancelled():
-                                signal.set_result((json.dumps({"plan":plan,"s":"P"}),0,0,"stop",early))
+                                signal.set_result((json.dumps(self._actor_payload16(plan)),0,0,"stop",early))
             complete=1000*(perf_counter()-start)
-            state,plan=read16(full,finish)
+            state,plan=self._lire_plan_acteur13b(full,finish)
             if not signal.done():
                 signal.set_result((full,cache,tokens,finish,complete))
             measurements.append({"premier_token_ms":first,"plan_ms":early,"complet_ms":complete,
@@ -642,7 +667,7 @@ class AgentPhase16A(AgentPhase15B):
             return
         if self.scene_state16 in ("MENU","GAME_OVER","SHOP") or self.decision16.active:
             return
-        if len(self.collecte15b.observations)<70 or t-self.last_synth16<25 or self.coach_venir is not None:
+        if len(self.collecte15b.observations)<70 or t-self.last_synth16<25 or self._architecte_occupe16():
             d=direction16((obs.held or {}).get("keys",()))
             self.futur_capture15b=self.vision_pool15b.submit(self.collecte15b.ajouter,t,obs.image,d)
             return
@@ -655,8 +680,13 @@ class AgentPhase16A(AgentPhase15B):
         self.synth_count16+=1
         self.last_synth16=t
         self.synth_scene16=self.scene_id16
-        self.futur15=self.pool15.submit(lambda:synthese16(
+        self.futur15=self.pool15.submit(lambda:self._synthese16(
             self.inkling16,*replay.preparer(),cap,ops,viewport,brief))
+
+    _synthese16=staticmethod(synthese16)
+
+    def _architecte_occupe16(self):
+        return self.coach_venir is not None
 
     def _live16(self,obs,t,viewport):
         start=perf_counter()

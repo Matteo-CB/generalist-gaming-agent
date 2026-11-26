@@ -37,7 +37,7 @@ def parallele15b(*contextes):
 
 
 @contextmanager
-def acteur15b(racine,sortie):
+def acteur15b(racine,sortie,*,configurations=None):
     arret=threading.Event()
     prelecture={"octets":0,"terminee":False}
 
@@ -66,7 +66,7 @@ def acteur15b(racine,sortie):
             debut=time.monotonic()
             venv,env=runtime15(Path(temp),racine,sortie)
             installation=time.monotonic()-debut
-            with servir15(venv,env,racine,sortie,parallele=True) as infos:
+            with servir15(venv,env,racine,sortie,parallele=True,configurations=configurations) as infos:
                 arret.set()
                 fil.join(timeout=2)
                 infos.update(installation_s=installation,prelecture=prelecture)
