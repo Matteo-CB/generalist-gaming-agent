@@ -80,7 +80,7 @@ class AgentSSE14(AgentPhase13C):
         self.executant.submit(self._lire_flux14,signal,self.sse14,*args)
         return signal
 
-    def _lire_flux14(self, signal, mesures, jpeg, pointeur, viewport, souris, dyn, stable, systeme, schema):
+    def _lire_flux14(self, signal, mesures, jpeg, pointeur, viewport, souris, dyn, stable, systeme, schema, *, rendu=None):
         t0=perf_counter()
         texte,fin,ttft,depart,plan_early="",None,None,None,None
         cache,tokens=0,0
@@ -92,7 +92,7 @@ class AgentSSE14(AgentPhase13C):
                 pass
 
         try:
-            image=vision13b(jpeg,souris,pointeur,viewport)
+            image=(rendu or vision13b)(jpeg,souris,pointeur,viewport)
             buf=io.BytesIO()
             image.save(buf,format="JPEG",quality=83)
             data={"model":"phase11-qwen","temperature":0,"max_tokens":96,

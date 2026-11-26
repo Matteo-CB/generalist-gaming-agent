@@ -275,6 +275,7 @@ def relais13b(image,dyn,*,systeme,stable,schema=None,coach=False):
 
 
 class AgentPhase13B(AgentPhase12):
+    marge_prefetch13b=.21
     prompt_acteur13b=ACTEUR13B
     construire_schema13b=staticmethod(schema13b)
     client13b=ClientQwen13B
@@ -425,7 +426,7 @@ class AgentPhase13B(AgentPhase12):
                 return
             if GAME_OVER13B.search(see):
                 self.etat_semantique="GAME_OVER"
-            elif self.etat_semantique=="GAME_OVER":
+            elif see and self.etat_semantique=="GAME_OVER":
                 self.etat_semantique="UNKNOWN"
             self.macro_prete=(action,plan,origine_t,origine)
         except ERREURS12 as e:
@@ -437,6 +438,34 @@ class AgentPhase13B(AgentPhase12):
 
     def _soumettre_acteur13b(self, *args):
         return self.executant.submit(self._vision_acteur13b,*args)
+
+    def _macro_applicable13b(self, action, plan, reste):
+        return action if reste<=.42 or action.tool=="skip" else None
+
+    def _suivante13b(self, obs, t, maintenant, w, h, reste):
+        latence=median(list(self.latences_inference_ms)[-12:])/1000 if self.latences_inference_ms else .35
+        if self._acteur_disponible13b() and not self.macro_prete and obs.image and reste<=latence+self.marge_prefetch13b:
+            stable,dyn=self._prompts13b(obs)
+            pointeur=_curseur11((obs.held or {}).get("pointer"))
+            futur=self._soumettre_acteur13b(obs.image,pointeur,(w,h),bool(self.ops12),
+                                          dyn,stable,self.systeme12,self.schema13b)
+            self.a_venir=(self.index_partie,t,maintenant,futur)
+            self.statistiques["demandes"]+=1
+
+    def _apres_macro13b(self, obs, action, plan, t, maintenant, w, h, reste):
+        if action.tool!="skip":
+            self._coach13b(obs,t,maintenant,reste)
+
+    def _proposer_relance13b(self,t,w,h,reste):
+        if (reste<=.05 and self.relance13b and t-self.dernier_changement13b>=3.
+                and t-self.derniere_relance13b>=5. and self.etat_semantique in {"MENU","GAME_OVER"}):
+            cle=self.relance13b[self.statistiques["relances_brief13b"]%len(self.relance13b)]
+            action=compiler13b([cle,cle],self.cap,self.ops12,w,h)
+            if action:
+                self.derniere_relance13b=t
+                self.statistiques["relances_brief13b"]+=1
+                return action
+        return None
 
     def _step10(self,obs,tools,maintenant):
         if self.est_nouvelle_partie(obs):
@@ -463,7 +492,7 @@ class AgentPhase13B(AgentPhase12):
             age=max(t-origine_t,maintenant-origine)
             if age>self.age_max:
                 self.macro_prete=None
-            elif reste<=.42 or action.tool=="skip":
+            elif (action:=self._macro_applicable13b(action,plan,reste)) is not None:
                 self.macro_prete=None
                 if action.tool!="skip":
                     self.ages_application_ms.append(1000*age)
@@ -474,24 +503,12 @@ class AgentPhase13B(AgentPhase12):
                     budget=sum(p["duration_ms"] for p in pas) if pas else HORIZON13B
                     self.programme_fin13b=t+budget/1000
                     self.statistiques["macros_emises"]+=1
-                    self._coach13b(obs,t,maintenant,max(0.,budget/1000))
+                    reste=max(0.,budget/1000)
+                self._apres_macro13b(obs,action,plan,t,maintenant,w,h,reste)
                 return self._commander10(action)
         if self._coach13b(obs,t,maintenant,reste):
             return self._commander10(Action("skip",{},{"phase":"coach13b"}))
-        latence=median(list(self.latences_inference_ms)[-12:])/1000 if self.latences_inference_ms else .35
-        if self._acteur_disponible13b() and not self.macro_prete and obs.image and reste<=latence+.21:
-            stable,dyn=self._prompts13b(obs)
-            pointeur=_curseur11((obs.held or {}).get("pointer"))
-            futur=self._soumettre_acteur13b(obs.image,pointeur,(w,h),bool(self.ops12),
-                                          dyn,stable,self.systeme12,self.schema13b)
-            self.a_venir=(self.index_partie,t,maintenant,futur)
-            self.statistiques["demandes"]+=1
-        if (reste<=.05 and self.relance13b and t-self.dernier_changement13b>=3.
-                and t-self.derniere_relance13b>=5. and self.etat_semantique in {"MENU","GAME_OVER"}):
-            cle=self.relance13b[self.statistiques["relances_brief13b"]%len(self.relance13b)]
-            action=compiler13b([cle,cle],self.cap,self.ops12,w,h)
-            if action:
-                self.derniere_relance13b=t
-                self.statistiques["relances_brief13b"]+=1
-                return self._commander10(action)
+        self._suivante13b(obs,t,maintenant,w,h,reste)
+        if action:=self._proposer_relance13b(t,w,h,reste):
+            return self._commander10(action)
         return self._commander10(Action("skip",{},{"phase":"continuite13b"}))
