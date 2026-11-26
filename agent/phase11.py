@@ -22,14 +22,11 @@ from agent.protocole import Action
 
 
 ACTEUR11 = (
-    'You are a real-time game actor. Play the visible NOW screen using the goal and control list. '
-    'A macro is 4 to 6 timed slots. Return only {"plan":["ArrowLeft","ArrowLeft","wait","ArrowRight"]}, '
-    'with actual legal key names, wait, or allowed pointer tokens. Joins like w+Space hold both keys. '
-    'Repeat a key to keep it held. Use @1/@2/@3/@4 only for 50/100/150/200 ms overrides. '
-    'Coordinates are X,Y on the visible 0–999 grid. Pointer token examples are '
-    '"m500,500", "c500,500", "r500,500", "d500,500". The letters mean move, left click, right click, drag. '
-    'Output coordinates chosen from the image, without labels or comments. Use only permitted operations. '
-    'If the recent approach stalls, choose a different move. Act while the game evolves.'
+    'Play the visible NOW screen using the goal and legal controls. Output only one JSON object '
+    'whose plan is an array of strings. Use exact listed keys, join simultaneous keys with +, '
+    'and repeat a key to keep it held. Wait only for a specific visible reason. '
+    'While playing, prefer sustained useful movement or interaction. '
+    'At a menu, target the visible button or use the brief’s start key. If stalled, vary the action.'
 )
 COACH11 = (
     "Use the four ordered game images and the public brief. Determine the current visible state and "
@@ -56,6 +53,14 @@ def lire_macro11(texte):
         valeur = valeur["plan"]
     return valeur if type(valeur) is list and 1 <= len(valeur) <= 8 and all(
         type(x) is str and 0 < len(x) < 24 for x in valeur) else None
+
+
+def lire_intentions11(texte, slots):
+    plan = lire_macro11(texte)
+    if plan is None or len(plan) > 3:
+        return None
+    taille, supplement = divmod(slots, len(plan))
+    return [action for i, action in enumerate(plan) for _ in range(taille + (i < supplement))]
 
 
 def lire_coach11(texte):
@@ -86,7 +91,7 @@ class ClientQwen11:
                   {"role":"user","content":[{"type":"text","text":texte},
                    {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,"
                     +base64.b64encode(mem.getvalue()).decode("ascii")}}]}]
-        data={"model":"phase11-qwen","messages":messages,"temperature":0,"max_tokens":60 if coach else 48,
+        data={"model":"phase11-qwen","messages":messages,"temperature":0,"max_tokens":60 if coach else 80,
               "chat_template_kwargs":{"enable_thinking":False}}
         requete=Request(self.url,data=json.dumps(data).encode(),
                          headers={"Content-Type":"application/json"})
@@ -177,6 +182,7 @@ class AgentPhase11(AgentPhase10):
         self.coach_pool=ThreadPoolExecutor(max_workers=1) if backend else None
         self.latences_coach_ms=deque(maxlen=1000)
         self.coach_venir=None
+        self.reponses_valides=deque(maxlen=8)
         self.etat11()
 
     def etat11(self):
@@ -256,7 +262,7 @@ class AgentPhase11(AgentPhase10):
                     self.statistiques["coach_ecartes"]+=1
             except (OSError,ValueError,TypeError,RuntimeError,KeyError,IndexError):
                 self.statistiques["coach_erreurs"]+=1
-        if self.coach_pool is not None and self.frames_coach and (t>=self.prochain_coach or (
+        if self.coach_pool is not None and self.a_venir is None and self.frames_coach and (t>=self.prochain_coach or (
                 self.immo>=5 and t-self.dernier_coach>=3.5)):
             contexte=f"Goal {compact_brief10(description,600)}\nControls {compact_brief10(controles,480)}"
             self.coach_venir=(self.index_partie,maintenant,self.coach_pool.submit(
@@ -273,8 +279,14 @@ class AgentPhase11(AgentPhase10):
             if len(points)>=2:
                 x,y,v=(median(c) for c in zip(*points))
                 preuves.append(f"{cle} near {int(x)},{int(y)} Δ{v:.1f}%")
-        horizon=("4–6 slots of 100 ms, 400–600 ms total" if rapide else
-                 "5–6 slots of 200 ms, 900–1200 ms total")
+        horizon="Return exactly 4 slots of 100 ms" if rapide else "Return exactly 5 slots of 200 ms"
+        if cap.souris:
+            horizon = (
+                "Return 1 to 3 ordered intents, repeated by the controller over the next macro. "
+                "A pointer intent has a prefix then integer X,Y on the image grid from 0 to 999. "
+                "Prefixes: m move, c left click, r right click, d drag. Use only allowed controls. "
+                "Choose coordinates from the depicted target. Keep the answer short and close the JSON."
+            )
         return (f"Goal: {compact_brief10(description,480)}. Controls: {compact_brief10(controles,460)}.\n"
                 f"Legal keys: {noms}. Pointer operations: {souris}. {horizon}.\n"
                 f"VERIFIED_CONTROLS (visual correlation): {'; '.join(preuves[:8]) or 'no repeated evidence yet'}.\n"
@@ -321,10 +333,13 @@ class AgentPhase11(AgentPhase10):
             if partie!=self.index_partie or age>self.age_max:
                 self.statistiques["conseils_perimes"]+=1
                 return
-            action,strict=compiler_macro10(texte,cap,w,h,controles,lire=lire_macro11,
+            lire = (lambda entree: lire_intentions11(entree, 4 if rapide else 5)) if cap.souris else lire_macro11
+            action,strict=compiler_macro10(texte,cap,w,h,controles,lire=lire,
                         duree_defaut=2 if rapide else 4, minimum=400 if rapide else 900,
-                        maximum=600 if rapide else 1200,max_pas=6)
+                        maximum=600 if rapide else 1200,max_pas=6,clic_ms=160 if cap.souris else 35)
             self.statistiques["macros_strictes"]+=strict
+            if strict:
+                self.reponses_valides.append(texte[:180])
             if action and action.tool=="sequence":
                 self.statistiques["macros_compilees"]+=1
                 if macro_active10(action):
@@ -371,7 +386,7 @@ class AgentPhase11(AgentPhase10):
             if age>self.age_max:
                 self.statistiques["macros_expirees_en_file"]+=1
                 self.macro_prete=None
-            elif reste<=.18:
+            elif reste<=.22:
                 self.ages_application_ms.append(1000*age)
                 self.macro_prete=None
                 self.statistiques["macros_emises"]+=action.tool=="sequence"

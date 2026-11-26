@@ -55,6 +55,7 @@ def pratiquer11(spec, secondes=34):
         "taux_actif":actives/max(1,observations),"refus_sdk":refus,
         "taux_macros_valides":stats["macros_strictes"]/max(1,stats["reponses"]),
         "compteurs":dict(agent.statistiques),"exemples_rejetes":list(agent.reponses_invalides),
+        "exemples_valides":list(agent.reponses_valides),
         "erreurs_acteur":list(agent.erreurs_vlm), "acteur_ms":list(agent.latences_inference_ms),
         "coach_ms":list(agent.latences_coach_ms),"step_ms":list(agent.latences_step_ms),
         "age_application_ms":list(agent.ages_application_ms)

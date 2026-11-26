@@ -191,7 +191,7 @@ def clavier_macro10(entree, cap):
 
 
 def compiler_macro10(texte, cap, largeur, hauteur, controles, *, lire=lire_macro10,
-                     duree_defaut=4, minimum=800, maximum=1200, max_pas=8):
+                     duree_defaut=4, minimum=800, maximum=1200, max_pas=8, clic_ms=35):
     plan = lire(texte)
     if plan is None:
         return None, False
@@ -210,10 +210,11 @@ def compiler_macro10(texte, cap, largeur, hauteur, controles, *, lire=lire_macro
                 continue
             duree = 50 * int(t or duree_defaut)
             bouton = [] if op == "m" else ["right" if op == "r" else "left"]
+            impulsion = min(clic_ms, duree-15)
             etapes.append({"x": int(x), "y": int(y), "keys": [], "buttons": bouton,
-                           "duration_ms": 35 if op in "clr" else duree})
+                           "duration_ms": impulsion if op in "clr" else duree})
             if op in "clr":
-                etapes.append({"keys": [], "buttons": [], "duration_ms": duree - 35})
+                etapes.append({"keys": [], "buttons": [], "duration_ms": duree - impulsion})
         else:
             strict = False
     if not etapes:

@@ -10,7 +10,7 @@ from unittest.mock import patch
 from PIL import Image
 
 from agent.phase10 import capacites_vlm10, compiler_macro10
-from agent.phase11 import AgentPhase11, lire_coach11, lire_macro11, vision_acteur11
+from agent.phase11 import AgentPhase11, lire_coach11, lire_intentions11, lire_macro11, vision_acteur11
 from agent.protocole import Observation
 from evaluation.phase11_gpu_cellule import seuil_envoi11
 from notebooks.generer_phase11 import agent_phase11_code
@@ -88,6 +88,21 @@ class TestPhase11(unittest.TestCase):
                                        duree_defaut=2,minimum=400,maximum=600,max_pas=6)
         self.assertTrue(strict)
         self.assertEqual(sum(e["duration_ms"] for e in action.params["steps"]),400)
+
+    def test_intentions_souris_courtes_et_actions_toujours_validees(self):
+        self.assertEqual(lire_intentions11('{"plan":["m300,800","c300,800"]}', 5),
+                         ["m300,800"]*3 + ["c300,800"]*2)
+        self.assertIsNone(lire_intentions11('{"plan":["m300,800","c3', 5))
+        controles = "Use the mouse to left-click targets."
+        cap = capacites_vlm10(controles, "", [])
+        action, strict = compiler_macro10('{"plan":["c300,800"]}', cap, 100, 80, controles,
+                                         lire=lambda texte: lire_intentions11(texte, 5), clic_ms=160)
+        self.assertTrue(strict)
+        self.assertEqual(action.params["steps"][0]["buttons"], ["left"])
+        self.assertEqual(action.params["steps"][0]["duration_ms"], 160)
+        self.assertEqual(action.params["steps"][1]["buttons"], [])
+        self.assertFalse(compiler_macro10('{"plan":["r300,800"]}', cap, 100, 80, controles,
+                                          lire=lambda texte: lire_intentions11(texte, 5))[1])
 
     def test_redemarrage_continue_apres_trois_episodes_bloques(self):
         agent=AgentPhase11()
