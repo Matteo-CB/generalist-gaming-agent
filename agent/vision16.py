@@ -155,7 +155,7 @@ class Template16:
                 return s[ph:,pw:]-s[:-ph,pw:]-s[ph:,:-pw]+s[:-ph,:-pw]
             energy=windows(crop*crop)-windows(crop)**2/(ph*pw)
             heat=heat[:energy.shape[0],:energy.shape[1]]/np.sqrt(np.maximum(1e-9,energy*(patch**2).sum()))
-            b,a=np.unravel_index(heat.argmax(),heat.shape)
+            b,a=map(int,np.unravel_index(heat.argmax(),heat.shape))
             confidence=float(heat[b,a])
         if confidence<.55:
             return None

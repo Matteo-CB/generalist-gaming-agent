@@ -39,7 +39,9 @@ def bounded16(value, depth=0):
         raise SandboxError16("Value nesting limit")
     if kind in (bool,type(None)):
         return value
-    if kind in (int,float) and abs(value)<=1_000_000 and math.isfinite(value):
+    if kind in (int,float):
+        if abs(value)>1_000_000_000_000 or not math.isfinite(value):
+            raise SandboxError16("Numeric limit is one trillion; use a smaller sentinel or distance")
         return value
     if kind is str and len(value)<=96:
         return value
@@ -86,6 +88,8 @@ class Sandbox16:
             if isinstance(n,ast.FormattedValue) and (n.format_spec is not None or n.conversion!=-1):
                 raise SandboxError16("Only simple interpolation is supported")
         self.body=fn.body
+        self.uses_grid=any(isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute)
+                           and n.func.attr=="grid_bfs" for n in nodes)
 
     @staticmethod
     def valid_attribute(node):

@@ -240,7 +240,8 @@ class Pilot16:
             if avatar is not None:
                 radius=2*max(self.geom.step_px) if self.geom else .08*min(gray.shape)
                 camera_progress=(self.scene["camera_centered"] and before is not None
-                                 and before.shape==gray.shape and delta15(before,gray)>.015)
+                                 and before.shape==gray.shape
+                                 and np.mean(np.abs(before.astype(np.int16)-gray)>18)>.015)
                 if self.baseline is None or np.linalg.norm(self.state.avatar-self.baseline)>radius or camera_progress:
                     self.progress,self.baseline=t,self.state.avatar
             if t-self.progress>=12:
@@ -336,6 +337,13 @@ def synthese16(architect, adjusted, holdout, timeline, pairs, cap, ops, viewport
                     raise SandboxError16("Primitive fields, role separation or controls failed validation") from exc
                 profile=assainir15(profile,clusters,fit,geom)
             pilot=Pilot16(profile,clusters,geom,scene,fit[-1])
+            warm=perf_counter()
+            try:
+                pilot.plan(fit[-1],0.,dry=True)
+            except SandboxError16:
+                pass
+            warm_ms=1000*(perf_counter()-warm)
+            pilot=Pilot16(profile,clusters,geom,scene,fit[-1])
             details=[]
             for i,rgb in enumerate(reserved):
                 tic=perf_counter()
@@ -345,14 +353,19 @@ def synthese16(architect, adjusted, holdout, timeline, pairs, cap, ops, viewport
             anchors=sum(d["anchor"] for d in details)
             paths=sum(d["legal"] and d["trajet_bfs"] for d in details)
             legal=sum(d["legal"] for d in details)
-            is_grid=not isinstance(profile,tuple) and profile.mode=="grid_bfs"
+            is_grid=profile[1].uses_grid if isinstance(profile,tuple) else profile.mode=="grid_bfs"
+            varied=len({d["plan"] for d in details if d["legal"]})
             good=(len(details)==7 and anchors>=6 and legal>=6 and (not is_grid or paths>=6)
+                  and (is_grid or varied>=2)
                   and all(not d["plan"] or d["legal"] for d in details)
                   and all(d["ms"]<5 for d in details))
             diagnostic=("" if good else
                 f"On seven held-out frames: {anchors} avatar anchors, {legal} legal actions, {paths} legal BFS paths, "
-                f"maximum {max((d['ms'] for d in details),default=0):.2f} ms. Repair the missing evidence.")
-            data={"valide":good,"ancrages":anchors,"trajets_bfs":paths,"details":details,"mode":obj["mode"]}
+                f"{varied} distinct legal actions, maximum {max((d['ms'] for d in details),default=0):.2f} ms. "
+                "Require six legal BFS paths for grid policies or at least two distinct actions for reactive ones. "
+                "Repair the missing evidence, do not replace the policy with a constant move.")
+            data={"valide":good,"ancrages":anchors,"trajets_bfs":paths,"details":details,"mode":obj["mode"],
+                  "actions_distinctes":varied,"temps_prechauffage_ms":warm_ms}
         except (OSError,TypeError,ValueError,AttributeError,KeyError) as exc:
             diagnostic=str(exc) if isinstance(exc,SandboxError16) else f"Candidate failed: {type(exc).__name__}"
             data={"valide":False}
