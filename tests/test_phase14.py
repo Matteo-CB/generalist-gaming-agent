@@ -77,3 +77,18 @@ def test_tracer_notebook_imports_without_running_cli():
     espace={"__name__":"__main__"}
     exec(compile(corps,"traceur-cell.py","exec"),espace)
     assert callable(espace["tracer_html"])
+
+
+def test_legacy_agent_without_action_history_can_be_instrumented():
+    from types import SimpleNamespace
+
+    from gga.protocol import Action
+    from evaluation.phase14_banc import INSTRUMENTATION14
+
+    class AgentAncien:
+        def step(self, obs, tools):
+            return Action("wait",{"duration_ms":50},{"banc_phase13":{}})
+
+    ob={"Agent":AgentAncien,"Action":Action}
+    exec(compile(INSTRUMENTATION14,"instrumentation.py","exec"),ob)
+    assert ob["Agent"]().step(SimpleNamespace(),[]).tool=="wait"

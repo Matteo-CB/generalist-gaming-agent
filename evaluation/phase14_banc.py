@@ -147,9 +147,10 @@ class Agent(Agent):
                     stats["sse_"+nom]=[x[nom] for x in flux if x.get(nom) is not None]
             if hasattr(self,"trail_ms14"):
                 stats["trail_cpu_ms"]=list(self.trail_ms14)
-        if a.tool!="skip" and self.actions_vlm12:
+        historique=getattr(self,"actions_vlm12",())
+        if a.tool!="skip" and historique:
             dernier=(list(self.sse14)[-1] if hasattr(self,"sse14") and self.sse14 else None)
-            meta["phase14_trace"]={"plan":self.actions_vlm12[-1],
+            meta["phase14_trace"]={"plan":historique[-1],
                 "see":dernier.get("see") if dernier else self.see_exemples[-1].get("see") if self.see_exemples else None,
                 "acteur_ms":self.latences_inference_ms[-1] if self.latences_inference_ms else None}
         return Action(a.tool,a.params,meta)
