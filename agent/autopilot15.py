@@ -37,15 +37,15 @@ class Geometrie15:
     discret: bool | None
 
 
-def pixels15(image, taille=112):
+def pixels15(image, taille=112, filtre=Image.Resampling.NEAREST):
     if isinstance(image, bytes):
         with Image.open(io.BytesIO(image)) as ouverte:
             ouverte.draft("RGB", (taille, taille))
-            return pixels15(ouverte, taille)
+            return pixels15(ouverte, taille, filtre)
     w, h = image.size
     facteur = taille / max(w, h)
     return np.asarray(image.convert("RGB").resize(
-        (max(1, round(w * facteur)), max(1, round(h * facteur))), Image.Resampling.NEAREST))
+        (max(1, round(w * facteur)), max(1, round(h * facteur))), filtre))
 
 
 def quantifier15(rgb):
@@ -53,12 +53,15 @@ def quantifier15(rgb):
     return (q[:, :, 0] * 64 + q[:, :, 1] * 8 + q[:, :, 2]).astype(np.int16)
 
 
-def composantes15(codes):
+def composantes15(codes, regions=None):
     """Connected components of equal colors, using vectorized union and compression."""
     h, w = codes.shape
     indices = np.arange(h * w, dtype=np.int32).reshape(h, w)
     horizontal = codes[:, 1:] == codes[:, :-1]
     vertical = codes[1:, :] == codes[:-1, :]
+    if regions is not None:
+        horizontal &= regions[:, 1:]
+        vertical &= regions[1:, :]
     a = np.concatenate((indices[:, 1:][horizontal], indices[1:, :][vertical]))
     b = np.concatenate((indices[:, :-1][horizontal], indices[:-1, :][vertical]))
     parents = indices.ravel().copy()
@@ -97,12 +100,12 @@ def clusters15(frames):
     energie = np.bincount(couleurs[:, change].ravel(), minlength=512)
     note = np.sqrt(hist) * (1 + .6 * energie / np.maximum(hist, 1))
     note *= np.minimum(1., pile.size / 3 * .22 / np.maximum(hist, 1))
-    ids = [c for c in np.argsort(-note, kind="stable")[:12] if hist[c] >= max(5, h * w * .0007)]
+    ids = palette_distincte15(note, hist, couleurs[-1], h, w)
     if not ids:
         return ()
     mesures = []
     courant = couleurs[-1]
-    etiquette = composantes15(courant)
+    etiquette = composantes15(courant, np.isin(courant, ids))
     for code in ids:
         rgb = palette[cumul[code]:cumul[code + 1]]
         mediane = np.median(rgb, axis=0).astype(np.int16)
@@ -122,6 +125,23 @@ def clusters15(frames):
                                   round(100 * int(hist[code]) / (n * h * w), 2),
                                   int(np.count_nonzero(taille >= 2)), avance, point))
     return tuple(mesures)
+
+
+def palette_distincte15(note, hist, courant, h, w):
+    frequences = np.bincount(courant.ravel(), minlength=512)
+    candidats = np.flatnonzero((hist >= max(4, h * w * .0005)) & (frequences >= 2))
+    couleur = np.column_stack((candidats // 64, candidats // 8 % 8, candidats % 8)).astype(float)
+    richesse = note[candidats] ** .28
+    distance = np.full(len(candidats), 3.)
+    choisis = []
+    for _ in range(min(12, len(candidats))):
+        score = richesse * np.minimum(4., distance)
+        k = int(score.argmax())
+        choisis.append(candidats[k])
+        richesse[k] = 0.
+        d = np.linalg.norm(couleur - couleur[k], axis=1)
+        distance = np.minimum(distance, np.maximum(.35, d))
+    return choisis
 
 
 def annoter15(image, clusters):
@@ -161,7 +181,7 @@ def periode15(projection):
     return min(k for k, v in pics.items() if v >= max(.15, .78 * max_corr))
 
 
-def geometrie15(frames, transitions=()):
+def geometrie15(frames, transitions=(), taille_sortie=None):
     """Infer the playfield from motion and tile spacing from repeated scene edges."""
     h, w = frames[0].shape[:2]
     repos = [m for mouvement, m in transitions if not mouvement]
@@ -171,9 +191,16 @@ def geometrie15(frames, transitions=()):
     pile = np.asarray(frames, dtype=np.int16)
     masque = np.max(np.ptp(pile, axis=0), axis=2) > 24
     x0, x1, y0, y1 = 0, w, 0, h
+    bord = np.concatenate((pile[:, 0, :], pile[:, -1, :]), axis=1)
+    fond = np.median(bord.reshape(-1, 3), axis=0)
+    actif = np.max(np.abs(pile - fond), axis=3).mean(axis=0) > 20
+    rx = np.flatnonzero(actif.mean(axis=0) > .27)
+    ry = np.flatnonzero(actif.mean(axis=1) > .27)
+    if len(rx) >= w * .45 and len(ry) >= h * .45:
+        x0, x1, y0, y1 = int(rx[0]), int(rx[-1]+1), int(ry[0]), int(ry[-1]+1)
     xs = np.flatnonzero(masque.mean(axis=0) > .045)
     ys = np.flatnonzero(masque.mean(axis=1) > .045)
-    if len(xs) >= w * .35 and len(ys) >= h * .35:
+    if (x0, x1, y0, y1) == (0, w, 0, h) and len(xs) >= w * .35 and len(ys) >= h * .35:
         x0, x1 = max(0, xs[0] - 2), min(w, xs[-1] + 3)
         y0, y1 = max(0, ys[0] - 2), min(h, ys[-1] + 3)
     vue = pile[:, y0:y1, x0:x1, :]
@@ -182,7 +209,10 @@ def geometrie15(frames, transitions=()):
     if px is None and py is None:
         return None
     px, py = px or py, py or px
-    return Geometrie15((int(x0), int(y0), int(x1), int(y1)), (float(px), float(py)), discret)
+    cible_h, cible_w = taille_sortie or (h, w)
+    sx, sy = cible_w/w, cible_h/h
+    return Geometrie15((round(x0*sx),round(y0*sy),round(x1*sx),round(y1*sy)),
+                       (float(px*sx),float(py*sy)), discret)
 
 
 @dataclass(frozen=True)
@@ -269,7 +299,7 @@ def points15(masque):
     y, x = np.nonzero(masque)
     if not len(x) or len(x) > masque.size * .25:
         return np.empty((0, 2), dtype=float)
-    etiquettes = composantes15(masque)[y, x]
+    etiquettes = composantes15(masque, masque)[y, x]
     _, groupes = np.unique(etiquettes, return_inverse=True)
     compte = np.bincount(groupes)
     order = np.argsort(-compte, kind="stable")[:16]
@@ -344,7 +374,15 @@ def _grille15(p, masques, g, avatar, etat, preuve):
         return (), preuve
     echantillon = np.ix_(ys, xs)
     murs = np.zeros((len(ys), len(xs)), dtype=bool)
-    for k in (*p.wall_ids, *p.hazard_ids):
+    if p.wall_ids:
+        occupation = np.logical_or.reduce([masques[k] for k in p.wall_ids])
+        marge_x, marge_y = max(1, round(dx*.42)), max(1, round(dy*.42))
+        ga, dr = np.maximum(x0, xs-marge_x), np.minimum(x1, xs+marge_x+1)
+        haut, bas = np.maximum(y0, ys-marge_y), np.minimum(y1, ys+marge_y+1)
+        cumul = np.pad(occupation.cumsum(0).cumsum(1), ((1,0),(1,0)))
+        nombre = cumul[np.ix_(bas,dr)]-cumul[np.ix_(haut,dr)]-cumul[np.ix_(bas,ga)]+cumul[np.ix_(haut,ga)]
+        murs |= nombre >= .23*np.outer(bas-haut,dr-ga)
+    for k in p.hazard_ids:
         murs |= masques[k][echantillon]
     depart = (int(np.argmin(np.abs(xs - avatar[0]))), int(np.argmin(np.abs(ys - avatar[1]))))
     if murs[depart[1], depart[0]]:

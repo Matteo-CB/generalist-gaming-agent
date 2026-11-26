@@ -69,14 +69,12 @@ class Architecte15:
 
 
 def synthesiser15(architecte, images, reserves, cap, ops, taille, brief, transitions=()):
-    from time import perf_counter
-    from agent.autopilot15 import verifier_replay15
-
     t0 = perf_counter()
     frames = tuple(map(pixels15, images))
     garde = tuple(map(pixels15, reserves))
     clusters = clusters15(frames)
-    geom = geometrie15(frames, transitions)
+    geometrie_source = tuple(pixels15(jpeg, 256, Image.Resampling.BILINEAR) for jpeg in images)
+    geom = geometrie15(geometrie_source, transitions, frames[0].shape[:2])
     if not clusters:
         return None, clusters, geom, [{"valide": False, "diagnostic": "Aucun cluster disponible"}], 0.
     proposer = architecte.preparer(images, clusters, cap, ops, brief, geom)
@@ -102,7 +100,6 @@ class AgentAutoPilot15(AgentPhase14B):
         self.replay15 = []
         self.transitions15 = []
         self.precedent15 = None
-        self.immobile15 = []
         self.prochain15 = 0.
         self.deja_propose15 = False
         self.resultats15 = []
@@ -154,14 +151,14 @@ class AgentAutoPilot15(AgentPhase14B):
                 self.macro_prete = None
                 self.statistiques["architecte_valide15"] += 1
         self.futur15 = None
+        self.replay15.clear()
 
     def _step10(self, obs, tools, maintenant):
         if self.est_nouvelle_partie(obs):
             self.reinitialiser_partie(obs)
         t = float(obs.elapsed_s)
         w, h = int(obs.info.get("width", 1600)), int(obs.info.get("height", 1000))
-        if obs.image:
-            from time import perf_counter
+        if obs.image and (not self.deja_propose15 or self.futur15 is not None or self.controle15 is not None):
             cpu = perf_counter()
             vue = pixels15(obs.image)
             avant = self.precedent15
