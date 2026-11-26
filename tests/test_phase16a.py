@@ -75,6 +75,20 @@ def test_python_borne_et_memoire_transactionnelle():
         Sandbox16(busy).run({}, {}, {})
 
 
+def test_sandbox_interpolation_et_get_bornes():
+    code=("def step(frame, api, mem):\n"
+          "    where = api.find_template()\n"
+          "    if where is None:\n"
+          "        return mem.get('fallback', 'wait')\n"
+          "    x,y = where\n"
+          "    return 'h'+str(x)+f',{y}'")
+    program=Sandbox16(code)
+    assert program.run({}, {"find_template":lambda:(20,30)}, {})[0]=="h20,30"
+    assert program.run({}, {"find_template":lambda:None}, {"fallback":"a"})[0]=="a"
+    with pytest.raises(SandboxError16):
+        Sandbox16("def step(frame, api, mem): return frame.values()")
+
+
 def test_template_flow_camera_and_diagonal():
     rng=np.random.default_rng(42)
     a=rng.integers(0,255,(64,96),dtype=np.uint8)

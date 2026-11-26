@@ -127,15 +127,18 @@ class Architecte16(Architecte15):
         instruction=(
             "Write one controller for the public objective and legal controls. Use the ranked causal clusters "
             "to identify the controlled avatar, exclude HUD and walkable ground from walls. "
-            "Use grid_bfs or reflex_action if adequate. For a new policy return mode python, avatar_id and "
+            "Prefer grid_bfs for a tile board and reflex_action for a moving scene if adequate. For a new policy return mode python, avatar_id and "
             "source containing def step(frame, api, mem). Return one intent string or a list of at most four "
             "legal intents (e.g. a legal key or h500,500 on the 0..999 pointer grid). "
             "frame is a dict with width, height, time and camera_centered. "
             "api.find_template() returns (x,y) in frame pixels or None; api.color_blobs('C1') returns points; "
             "api.moving_objects() returns x,y,vx,vy,area,ttc,future_x,future_y rows; "
-            "api.grid_bfs(goal_ids,wall_ids,move_keys) returns legal intents; api.dhash_loop() returns bool; "
+            "api.grid_bfs(goal_ids,wall_ids,move_keys) takes at most three goal IDs, three wall IDs and keys in "
+            "[up,down,left,right] order. Do not treat ground as walls. api.dhash_loop() returns bool; "
             "api.handoff('reason') returns control to the actor. mem['key'] stores bounded values. "
-            "Use only bounded for-loops, arithmetic, conditions and direct API calls. No import, while or recursion. "
+            "Keep Python short: at most twelve lines. Allowed: finite for-loops, arithmetic, conditions, direct "
+            "API calls, mem.get, len, abs, min, max, int and str. No import, while or recursion. A pointer intent "
+            "must include an allowed prefix, e.g. 'h'+str(x)+','+str(y). A raw coordinate is invalid. "
             "Return strict JSON.\n"+json.dumps(context,separators=(",",":"),ensure_ascii=False))
         def propose(feedback, previous):
             repair=("\nCounterexample: "+feedback+"\nRepair the failure. Prior candidate: "+previous[:600]) if feedback else ""
@@ -148,6 +151,23 @@ def bounded_plan16(value):
     if type(plan) is not tuple or not 1<=len(plan)<=4 or not all(type(x) is str for x in plan):
         raise SandboxError16("Expected one to four action intents")
     return plan
+
+
+def downward_drift16(clusters, samples):
+    anchor=max((c for c in clusters if not c.in_hud),key=lambda c:c.causal_motion,default=None)
+    if anchor is None or anchor.causal_motion<.18:
+        return False
+    motions=[]
+    for before,command,after in samples:
+        if command is not None:
+            continue
+        a,b=(points15(masque15(frame,anchor)) for frame in (before,after))
+        if not len(a) or not len(b):
+            continue
+        shifts=b-a[0]
+        dx,dy=shifts[np.linalg.norm(shifts,axis=1).argmin()]
+        motions.append(dy>=1. and abs(dx)<=max(1.,dy*.5))
+    return len(motions)>=3 and sum(motions)>=.75*len(motions)
 
 
 class Pilot16:
@@ -229,8 +249,9 @@ class Pilot16:
             return (),evidence
         if isinstance(self.profile,tuple):
             def grid(goals,walls,keys):
-                if not all(type(x) is tuple for x in (goals,walls,keys)) or len(keys)!=4 or len(goals)+len(walls)>8:
+                if not all(type(x) is tuple for x in (goals,walls,keys)) or len(keys)!=4 or max(len(goals),len(walls))>3:
                     raise SandboxError16("Invalid grid parameters")
+                walls=tuple(k for k in walls if not self.table[k].walkable_hint)
                 grid16=Programme15("grid_bfs",self.anchor_id,goals,(),walls,keys)
                 return self.grid(rgb,self.state.avatar,grid16,evidence)
             api={"find_template":lambda:tuple(avatar),"color_blobs":lambda ident:self.blobs(rgb,ident),
@@ -287,6 +308,7 @@ def synthese16(architect, adjusted, holdout, timeline, pairs, cap, ops, viewport
     ordered={i:n for n,i in enumerate(indices)}
     transitions=[(ordered[a],d,ordered[b]) for a,d,b in considered]
     clusters=causaliser15(clusters15(fit),tuple(images.values()) or fit,transitions)
+    scene["avatar_falls_at_rest"]=not scene["camera_centered"] and downward_drift16(clusters,samples)
     geom=geometrie15(fit,[(d is not None,delta15(a,b)) for a,d,b in samples])
     trials=[]
     if not clusters:
@@ -325,6 +347,7 @@ def synthese16(architect, adjusted, holdout, timeline, pairs, cap, ops, viewport
             legal=sum(d["legal"] for d in details)
             is_grid=not isinstance(profile,tuple) and profile.mode=="grid_bfs"
             good=(len(details)==7 and anchors>=6 and legal>=6 and (not is_grid or paths>=6)
+                  and all(not d["plan"] or d["legal"] for d in details)
                   and all(d["ms"]<5 for d in details))
             diagnostic=("" if good else
                 f"On seven held-out frames: {anchors} avatar anchors, {legal} legal actions, {paths} legal BFS paths, "

@@ -21,12 +21,14 @@ OPERATORS16 = {
     ast.Mod: operator.mod, ast.USub: operator.neg, ast.UAdd: operator.pos, ast.Not: operator.not_,
     ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.Lt: operator.lt, ast.LtE: operator.le,
     ast.Gt: operator.gt, ast.GtE: operator.ge, ast.In: lambda a,b:a in b, ast.NotIn: lambda a,b:a not in b,
+    ast.Is: operator.is_, ast.IsNot: operator.is_not,
 }
-BUILTINS16 = {"abs": abs, "min": min, "max": max, "len": len, "int": int, "round": round}
+BUILTINS16 = {"abs": abs, "min": min, "max": max, "len": len, "int": int, "round": round, "str": str}
 ALLOWED16 = (
     ast.FunctionDef, ast.arguments, ast.arg, ast.Return, ast.Assign, ast.If, ast.For, ast.Expr,
     ast.Pass, ast.Name, ast.Load, ast.Store, ast.Constant, ast.Tuple, ast.List, ast.Dict, ast.Subscript,
     ast.Call, ast.Attribute, ast.IfExp, ast.BoolOp, ast.And, ast.Or, ast.BinOp, ast.UnaryOp, ast.Compare,
+    ast.JoinedStr, ast.FormattedValue,
     *OPERATORS16,
 )
 
@@ -64,12 +66,12 @@ class Sandbox16:
                 or any(arg.annotation for arg in a.args)):
             raise SandboxError16("Invalid step signature")
         nodes=list(ast.walk(fn))
-        if len(nodes)>240 or sum(isinstance(n,ast.FunctionDef) for n in nodes)!=1:
+        if len(nodes)>360 or sum(isinstance(n,ast.FunctionDef) for n in nodes)!=1:
             raise SandboxError16("Program structure limit")
         for n in nodes:
             if not isinstance(n,ALLOWED16) or isinstance(n,ast.Name) and (n.id.startswith("_") or n.id=="api" and isinstance(n.ctx,ast.Store)):
                 raise SandboxError16("Forbidden syntax: "+type(n).__name__)
-            if isinstance(n,ast.Attribute) and (not isinstance(n.value,ast.Name) or n.value.id!="api" or n.attr not in METHODS16):
+            if isinstance(n,ast.Attribute) and not self.valid_attribute(n):
                 raise SandboxError16("Forbidden attribute")
             if isinstance(n,ast.Call) and (n.keywords or not (isinstance(n.func,ast.Attribute)
                     or isinstance(n.func,ast.Name) and n.func.id in BUILTINS16)):
@@ -81,12 +83,24 @@ class Sandbox16:
                 raise SandboxError16("Invalid assignment")
             if isinstance(n,ast.Constant):
                 bounded16(n.value)
+            if isinstance(n,ast.FormattedValue) and (n.format_spec is not None or n.conversion!=-1):
+                raise SandboxError16("Only simple interpolation is supported")
         self.body=fn.body
+
+    @staticmethod
+    def valid_attribute(node):
+        if not isinstance(node.value,ast.Name):
+            return False
+        name=node.value.id
+        return (name=="api" and node.attr in METHODS16 or name in {"mem","frame"} and node.attr=="get")
 
     @staticmethod
     def valid_target(target):
         if isinstance(target,ast.Name):
             return target.id not in {"frame","api","mem"}
+        if isinstance(target,ast.Tuple):
+            return 1<=len(target.elts)<=8 and all(
+                isinstance(x,ast.Name) and Sandbox16.valid_target(x) for x in target.elts)
         return (isinstance(target,ast.Subscript) and isinstance(target.value,ast.Name)
                 and target.value.id=="mem" and isinstance(target.slice,ast.Constant)
                 and type(target.slice.value) is str and len(target.slice.value)<=40)
@@ -126,6 +140,11 @@ class Evaluation16:
                 value=self.expr(n.value)
                 if isinstance(target,ast.Name):
                     self.values[target.id]=value
+                elif isinstance(target,ast.Tuple):
+                    if type(value) is not tuple or len(value)!=len(target.elts):
+                        raise SandboxError16("Unpacking requires a matching bounded tuple")
+                    for name,item in zip(target.elts,value):
+                        self.values[name.id]=item
                 else:
                     self.values["mem"][target.slice.value]=value
                     bounded16(self.values["mem"])
@@ -155,6 +174,13 @@ class Evaluation16:
             return self.values[n.id]
         if isinstance(n,(ast.List,ast.Tuple)):
             return bounded16(tuple(self.expr(x) for x in n.elts))
+        if isinstance(n,ast.JoinedStr):
+            return bounded16("".join(self.expr(x) for x in n.values))
+        if isinstance(n,ast.FormattedValue):
+            value=self.expr(n.value)
+            if type(value) not in (int,float,str,bool):
+                raise SandboxError16("Interpolation requires scalar values")
+            return str(value)
         if isinstance(n,ast.Dict):
             return bounded16({self.expr(k):self.expr(v) for k,v in zip(n.keys,n.values)})
         if isinstance(n,ast.Subscript):
@@ -172,6 +198,8 @@ class Evaluation16:
             return bounded16(OPERATORS16[type(n.op)](self.expr(n.operand)))
         if isinstance(n,ast.BinOp):
             a,b=self.expr(n.left),self.expr(n.right)
+            if isinstance(n.op,ast.Add) and type(a) is str and type(b) is str:
+                return bounded16(a+b)
             if type(a) not in (int,float) or type(b) not in (int,float):
                 raise SandboxError16("Arithmetic requires numeric operands")
             return bounded16(OPERATORS16[type(n.op)](a,b))
@@ -189,6 +217,10 @@ class Evaluation16:
                 if n.func.id=="round" and len(args)>1 and (type(args[1]) is not int or abs(args[1])>6):
                     raise SandboxError16("Round precision limit")
                 return bounded16(BUILTINS16[n.func.id](*args))
+            if n.func.attr=="get":
+                if not 1<=len(args)<=2 or type(args[0]) is not str:
+                    raise SandboxError16("Dictionary lookup requires a string key")
+                return self.values[n.func.value.id].get(*args)
             self.api_calls+=1
             if self.api_calls>5:
                 raise SandboxError16("Controller API call limit")
