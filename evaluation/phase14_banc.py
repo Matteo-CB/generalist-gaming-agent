@@ -85,7 +85,7 @@ class TraceEpisode14:
 
 
 def banc14(codes, sortie, *, jeux=tuple(sorted(JEUX_SCORE13)), graines=GRAINES13, bras=("13c","11c"),
-           prefixe="phase14-banc", traces=(), captures=()):
+           prefixe="phase14-banc", traces=(), captures=(), instrumentation=""):
     installer_lecteurs13(REPO,lire_etages=True)
     sortie=Path(sortie)
     sortie.mkdir(parents=True,exist_ok=True)
@@ -94,7 +94,7 @@ def banc14(codes, sortie, *, jeux=tuple(sorted(JEUX_SCORE13)), graines=GRAINES13
     if set(codes)!=set(bras):
         raise ValueError("Les bras doivent correspondre aux sources.")
     for b in bras:
-        (sources/f"{b}.py").write_text(codes[b]+INSTRUMENTATION13+INSTRUMENTATION14,encoding="utf8")
+        (sources/f"{b}.py").write_text(codes[b]+INSTRUMENTATION13+INSTRUMENTATION14+instrumentation,encoding="utf8")
     r={"jeux":jeux,"graines":graines,"durees_s":{j:DUREES14[j] for j in jeux},"bras":bras,"episodes":[]}
     fichier=sortie/(prefixe+".json")
     for i,graine in enumerate(graines):
