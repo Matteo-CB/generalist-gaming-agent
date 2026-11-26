@@ -19,6 +19,10 @@ def aplatir15b(fichier,prefixes=()):
     for n in ast.parse(texte).body:
         if isinstance(n,ast.ImportFrom) and (n.module or "").startswith(("__future__",*prefixes)):
             retirer.update(range(n.lineno,n.end_lineno+1))
+        if (isinstance(n,ast.If) and isinstance(n.test,ast.Compare)
+                and isinstance(n.test.left,ast.Name) and n.test.left.id=="__name__"
+                and ast.literal_eval(n.test.comparators[0])=="__main__"):
+            retirer.update(range(n.lineno,n.end_lineno+1))
     return "\n".join(l for i,l in enumerate(lignes,1) if i not in retirer)+"\n"
 
 

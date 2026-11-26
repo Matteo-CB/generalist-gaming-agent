@@ -115,7 +115,7 @@ def servir15(venv, env, racine, sortie, *, parallele=False):
             "--compilation-config",'{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[1,2]}']
     if parallele:
         base[base.index("--gpu-memory-utilization")+1]=".50"
-        base+=["--kv-cache-memory-bytes",str(3*2**30)]
+        base+=["--kv-cache-memory-bytes",str(3*2**30),"--skip-mm-profiling"]
     opener = build_opener(ProxyHandler({}))
     erreurs=[]
     for mode in ("mtp","sans-mtp"):

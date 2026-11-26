@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import json
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -37,10 +38,42 @@ def parallele15b(*contextes):
 
 @contextmanager
 def acteur15b(racine,sortie):
-    with tempfile.TemporaryDirectory(prefix="phase15b-vllm-") as temp:
-        venv,env=runtime15(Path(temp),racine,sortie)
-        with servir15(venv,env,racine,sortie,parallele=True) as infos:
-            yield infos
+    arret=threading.Event()
+    prelecture={"octets":0,"terminee":False}
+
+    def lire():
+        debut=time.monotonic()
+        try:
+            poids=next(racine.rglob("Qwen3.8-27B-NVFP4/model.safetensors"))
+            tampon=bytearray(16*2**20)
+            for p in (poids,poids.with_name("model_mtp.safetensors")):
+                with p.open("rb",buffering=0) as fd:
+                    while not arret.is_set():
+                        n=fd.readinto(tampon)
+                        if not n:
+                            break
+                        prelecture["octets"]+=n
+            prelecture["terminee"]=not arret.is_set()
+        except (OSError,StopIteration) as exc:
+            prelecture["erreur"]=str(exc)
+        finally:
+            prelecture["duree_s"]=time.monotonic()-debut
+
+    fil=threading.Thread(target=lire,daemon=True)
+    fil.start()
+    try:
+        with tempfile.TemporaryDirectory(prefix="phase15b-vllm-") as temp:
+            debut=time.monotonic()
+            venv,env=runtime15(Path(temp),racine,sortie)
+            installation=time.monotonic()-debut
+            with servir15(venv,env,racine,sortie,parallele=True) as infos:
+                arret.set()
+                fil.join(timeout=2)
+                infos.update(installation_s=installation,prelecture=prelecture)
+                yield infos
+    finally:
+        arret.set()
+        fil.join(timeout=2)
 
 
 def ram15b():
