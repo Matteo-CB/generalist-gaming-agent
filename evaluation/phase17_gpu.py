@@ -71,11 +71,11 @@ def replays17(root):
     return replays16(root,architect=Architecte17,synthesis=synthese17,decode=trace_direction17)
 
 
-def gates17(report):
+def gates17(report, *, phase="17", coach_zero=False, global_min=.315, global_matches=0):
     """Preserve conservative score bounds and separate calibration from technical readiness."""
-    base=gates16(report,phase="17")
+    base=gates16(report,phase=phase,coach_zero=coach_zero)
     comparison=report["live"]["comparaison"]
-    episodes=[e for e in report["live"]["episodes"] if e["bras"]=="17"]
+    episodes=[e for e in report["live"]["episodes"] if e["bras"]==phase]
     matches={(e["jeu"],e["graine"]) for e in episodes}
     expected={(jeu,graine) for jeu in ("asteroid_capitalist","blarglike","cavebots","off_line")
               for graine in (18997,61073)}
@@ -84,16 +84,18 @@ def gates17(report):
               ram=report["ram_apres_gio"] is not None and report["ram_apres_gio"]<110,
               vram=report["acteur"]["pic_vram_mio"]/1024<88,sdk=base["technique"]["sdk"],
               macros=base["strictes"]>=.95)
+    if coach_zero:
+        tech["coach"]=base["coach_erreurs"]==0
     check={}
     equal_or_better=[]
     if complet:
         per_game=comparison["par_jeu"]
         equal_or_better=[game for game,scores in per_game.items()
-                         if scores["bornes"]["17"][0]>=scores["bornes"]["14b-27b"][0]]
-        hors=comparison["moyenne_3_jeux_hors_offline"]["bornes"]["17"][0]
-        overall=comparison["moyenne_4_jeux"]["bornes"]["17"][0]
-        offline=per_game["off_line"]["bornes"]["17"][0]
-        check={"A_hors_off_line":hors>=.153,"B_global":overall>=.315,
+                         if scores["bornes"][phase][0]>=scores["bornes"]["14b-27b"][0]]
+        hors=comparison["moyenne_3_jeux_hors_offline"]["bornes"][phase][0]
+        overall=comparison["moyenne_4_jeux"]["bornes"][phase][0]
+        offline=per_game["off_line"]["bornes"][phase][0]
+        check={"A_hors_off_line":hors>=.153,"B_global":overall>=global_min and len(equal_or_better)>=global_matches,
                "C_etalonnage":len(equal_or_better)>=2 and hors>=.130 and offline>=.50}
     return {**base,"technique":tech,"competitif":check,"jeux_au_moins_egaux":equal_or_better,
             "seuil_envoi":all(tech.values()) and any(check.values())}

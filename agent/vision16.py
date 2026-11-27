@@ -24,8 +24,8 @@ def image16(jpeg, side=224):
     return frame
 
 
-def view16(jpeg, pointer=False, position=None, viewport=(1, 1), *, decision=False):
-    image = image16(jpeg, 896 if decision else 448)
+def view16(jpeg, pointer=False, position=None, viewport=(1, 1), *, decision=False, side=None):
+    image = image16(jpeg, side or (896 if decision else 448))
     if pointer:
         w, h = image.size
         draw = ImageDraw.Draw(image, "RGBA")

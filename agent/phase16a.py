@@ -520,7 +520,7 @@ class AgentPhase16A(AgentPhase15B):
         return not self.a_venir
 
     def _soumettre_acteur13b(self,*args):
-        large=self._large16()
+        large=self._actor_scale16()
         signal=Future()
         measurements=self.sse14
         def run():
@@ -534,6 +534,9 @@ class AgentPhase16A(AgentPhase15B):
                         pass
         self.stream_task16=self.executant.submit(run)
         return signal
+
+    def _actor_scale16(self):
+        return self._large16()
 
     def _large16(self):
         return self.decision16.active or self.scene_state16 in ("MENU","SHOP","GAME_OVER")

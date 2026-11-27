@@ -197,11 +197,13 @@ class Revision17:
 
 
 class AgentPhase17(AgentPhase16B):
+    use_menu_buttons17=True
+    architect_type17=Architecte17
     prompt_acteur13b=ACTEUR17
     _synthese16=staticmethod(synthese17)
 
     def __init__(self,backend=None,architect=None):
-        super().__init__(backend,architect or Architecte17())
+        super().__init__(backend,architect or self.architect_type17())
 
     def etat13b(self):
         super().etat13b()
@@ -235,7 +237,7 @@ class AgentPhase17(AgentPhase16B):
     def _observe16(self,obs,t):
         if self.delta16>=.003:
             self.menu_buttons17=()
-        elif (self.menu14b.probable(t) and t-self.checked_buttons17>=1.
+        elif (self.use_menu_buttons17 and self.menu14b.probable(t) and t-self.checked_buttons17>=1.
                 and self.menu14b.still_count>=4):
             self.menu_buttons17=buttons17(image16(obs.image,224))
             self.checked_buttons17=t
@@ -286,7 +288,7 @@ class AgentPhase17(AgentPhase16B):
                 expert=self.inkling16
                 original_request=expert.request
                 # Use a separate architect so the ordinary generation pipeline and endpoint stay intact.
-                class RevisionArchitect17(Architecte17):
+                class RevisionArchitect17(self.architect_type17):
                     def request(inner_expert,text,images,limit,schema=None):
                         tail=[jpeg_block16(image16(frame,224),75) for frame in frames[-4:]]
                         return original_request(text+"\n"+context,[*images,*tail],limit,schema)

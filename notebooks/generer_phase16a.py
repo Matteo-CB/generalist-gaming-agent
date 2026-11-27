@@ -28,10 +28,12 @@ def preparer16(source, reference, destination, pins, revision, nature, phase="16
     meta["kernel_sources"]=["matteobiyikli/gga-phase14a-diagnostic"] if nature=="replay" else []
     fixed=extraire14b(reference)
     modules=("autopilot15","phase15a","phase15b","vision16","sandbox16","phase16a")
-    if phase in ("16b","17"):
+    if phase in ("16b","17","17b"):
         modules+=("phase16b",)
-    if phase=="17":
+    if phase in ("17","17b"):
         modules+=("vision17","phase17")
+    if phase=="17b":
+        modules+=("phase17b",)
     candidate=fixed+"\n"+"\n".join(aplatir15b(f"agent/{name}.py",("agent.",)) for name in modules)
     codes={"14b-27b":fixed,phase:candidate}
     for name,code in codes.items():
@@ -45,8 +47,10 @@ def preparer16(source, reference, destination, pins, revision, nature, phase="16
             "evaluation/phase16a_gpu.py")
     if phase=="16b":
         blocks+=("evaluation/phase16b_gpu.py",)
-    if phase=="17":
+    if phase in ("17","17b"):
         blocks+=("evaluation/phase17_gpu.py",)
+    if phase=="17b":
+        blocks+=("evaluation/phase17b_gpu.py",)
     evaluator="\n".join(aplatir15b(f,("agent.","evaluation.","outils.")) for f in blocks)
     preload=f"""module16=type(sys)("agent_fixe16")
 sys.modules[module16.__name__]=module16
@@ -56,9 +60,9 @@ direction16=module16.direction16
 """
     if phase=="16b":
         preload+="Architecte16B,synthese16b=module16.Architecte16B,module16.synthese16b\n"
-    if phase=="17":
+    if phase in ("17","17b"):
         preload+="Architecte17,synthese17,executed_direction17,Action=module16.Architecte17,module16.synthese17,module16.executed_direction17,module16.Action\n"
-    fonction={"16b":"campagne16b","17":"campagne17"}.get(phase,"campagne16")
+    fonction={"16b":"campagne16b","17":"campagne17","17b":"campagne17b"}.get(phase,"campagne16")
     option=f",speculator={speculator!r}" if phase=="17" else ""
     call=f"{fonction}({revision!r},{hashes!r},{codes!r},{pins!r},Path('/kaggle/working'),{nature!r},debut16{option})"
     notebook["cells"]=[cellule15("phase16-chrono","from time import monotonic\ndebut16=monotonic()\n"),cells["gga-setup"]]
@@ -80,7 +84,7 @@ def main():
         parser.add_argument(name,type=Path)
     parser.add_argument("revision")
     parser.add_argument("nature",choices=("replay","banc","qualification"))
-    parser.add_argument("--phase",choices=("16a","16b","17"),default="16a")
+    parser.add_argument("--phase",choices=("16a","16b","17","17b"),default="16a")
     parser.add_argument("--speculator",choices=("auto","mtp3","dflash2"),default="auto")
     a=parser.parse_args()
     print(json.dumps(preparer16(a.source,a.reference,a.destination,

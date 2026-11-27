@@ -189,6 +189,7 @@ def synthese16b(architect,adjusted,holdout,timeline,pairs,cap,ops,viewport,brief
 
 
 class AgentPhase16B(AgentPhase16A):
+    coach_interval16b=20.
     prompt_acteur13b=ACTEUR16B
     construire_schema13b=staticmethod(schema16b)
     _synthese16=staticmethod(synthese16b)
@@ -202,7 +203,7 @@ class AgentPhase16B(AgentPhase16A):
         self.decision16=Decision16B()
         self.pilot_start16b=None
         self.stream_task16=None
-        self.next_coach16=20.
+        self.next_coach16=self.coach_interval16b
         self.evo_future16b=None
         self.urgent_coached16b=0
 
@@ -257,19 +258,22 @@ class AgentPhase16B(AgentPhase16A):
         super(AgentPhase16A,self)._recevoir_coach12(maintenant)
         self.etat_semantique=self.scene_state16
 
+    def _coach_has_coverage16b(self,reste):
+        return reste>=.55 or self._large16()
+
     def _coach13b(self,obs,t,maintenant,reste):
         if (self.pilot16 is not None or self.coach_venir is not None or not self._actor_idle16b()
                 or not obs.image or len(self.recent16)<2):
             return False
         urgent=(self.scene_state16=="GAME_OVER" and self.evo16.deaths>self.urgent_coached16b
                 and t-self.dernier_coach>=8.)
-        if not urgent and (t<self.next_coach16 or reste<.55 and not self._large16()):
+        if not urgent and (t<self.next_coach16 or not self._coach_has_coverage16b(reste)):
             return False
         stable,dynamic=self._prompts13b(obs)
         frames=tuple(self.recent16)[-3:]
         task=self.coach_pool.submit(AgentPhase13B._vision_coach13b,self,frames,dynamic,stable,self.systeme_coach13b)
         self.coach_venir=(self.index_partie,maintenant,task)
-        self.dernier_coach,self.next_coach16=t,t+20.
+        self.dernier_coach,self.next_coach16=t,t+self.coach_interval16b
         if urgent:
             self.urgent_coached16b=self.evo16.deaths
         self.statistiques["coach_demandes"]+=1
@@ -305,11 +309,14 @@ class AgentPhase16B(AgentPhase16A):
     def _architecte_occupe16(self):
         return False
 
+    def _pilot_loop16b(self,t):
+        return self.in_loop16
+
     def _live16(self,obs,t,viewport):
         start=perf_counter()
         if self.pilot_start16b is not None and self.decision16.should_wake(t,self.pilot_start16b):
             raise Handoff16("decision_screen")
-        if self.in_loop16:
+        if self._pilot_loop16b(t):
             raise Handoff16("loop")
         pilot=self.pilot16
         if obs.program_left_s>.05 and is_grid16b(pilot.profile):
