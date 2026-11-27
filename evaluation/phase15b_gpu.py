@@ -66,7 +66,8 @@ def acteur15b(racine,sortie,*,configurations=None):
             debut=time.monotonic()
             venv,env=runtime15(Path(temp),racine,sortie)
             installation=time.monotonic()-debut
-            with servir15(venv,env,racine,sortie,parallele=True,configurations=configurations) as infos:
+            plans=configurations(venv,env) if callable(configurations) else configurations
+            with servir15(venv,env,racine,sortie,parallele=True,configurations=plans) as infos:
                 arret.set()
                 fil.join(timeout=2)
                 infos.update(installation_s=installation,prelecture=prelecture)
@@ -83,7 +84,7 @@ def ram15b():
         return None
 
 
-def chronologie15b(chemin,exclus,direction=None):
+def chronologie15b(chemin,exclus,direction=None,decode=None):
     direction = direction or direction_commande15
     lignes=[json.loads(ligne) for ligne in chemin.read_text(encoding="utf8").splitlines()]
     images,paires=[],[]
@@ -105,9 +106,12 @@ def chronologie15b(chemin,exclus,direction=None):
             commandes=cles[0] if cles and len(set(cles))==1 else ()
             if not etapes:
                 commandes=tuple(action.get("held",{}).get("keys") or ())
-            d=direction(commandes) if a.get("sdk") else None
-            if (commandes and d is not None) or not commandes and not cles:
-                paires.append((i-1,d,i))
+            if decode is not None:
+                paires.append((i-1,decode(avant,item),i))
+            else:
+                d=direction(commandes) if a.get("sdk") else None
+                if (commandes and d is not None) or not commandes and not cles:
+                    paires.append((i-1,d,i))
         avant=item
     return tuple(images),tuple(paires)
 

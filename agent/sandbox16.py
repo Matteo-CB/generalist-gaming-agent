@@ -15,20 +15,51 @@ class Handoff16(SandboxError16):
     pass
 
 
-METHODS16 = frozenset({"find_template","color_blobs","moving_objects","grid_bfs","dhash_loop","handoff","to_grid"})
+class Break16(Exception):
+    pass
+
+
+class Continue16(Exception):
+    pass
+
+
+def range16(*args):
+    if not 1 <= len(args) <= 3 or any(type(arg) is not int or abs(arg) > 10**20 for arg in args):
+        raise SandboxError16("Range requires bounded integers")
+    values = range(*args)
+    if len(values) > 64:
+        raise SandboxError16("Range may have at most 64 values")
+    return values
+
+
+def enumerate16(values):
+    if type(values) not in (tuple,list,range):
+        raise SandboxError16("Enumerate requires a bounded sequence")
+    return enumerate(values)
+
+
+def float16(value):
+    if type(value) is str and value != "inf":
+        raise SandboxError16("Only the positive infinity sentinel accepts text")
+    return float(value)
+
+
+METHODS16 = frozenset({"find_template","color_blobs","moving_objects","grid_bfs","dhash_loop","handoff","to_grid",
+                       "predict_intercept","safe_direction","find_buttons","fast_movers","hud_delta"})
 COLLECTION_METHODS16 = {dict: {"get", "items", "keys", "values", "copy"},
                         list: {"append", "extend", "copy"}}
 OPERATORS16 = {
     ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
-    ast.Mod: operator.mod, ast.USub: operator.neg, ast.UAdd: operator.pos, ast.Not: operator.not_,
+    ast.Pow: operator.pow, ast.Mod: operator.mod, ast.USub: operator.neg, ast.UAdd: operator.pos, ast.Not: operator.not_,
     ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.Lt: operator.lt, ast.LtE: operator.le,
     ast.Gt: operator.gt, ast.GtE: operator.ge, ast.In: lambda a,b:a in b, ast.NotIn: lambda a,b:a not in b,
     ast.Is: operator.is_, ast.IsNot: operator.is_not,
 }
-BUILTINS16 = {"abs": abs, "min": min, "max": max, "len": len, "int": int, "round": round, "str": str}
+BUILTINS16 = {"abs": abs, "min": min, "max": max, "len": len, "int": int, "round": round, "str": str,
+              "float": float16, "bool": bool, "range": range16, "enumerate": enumerate16}
 ALLOWED16 = (
     ast.FunctionDef, ast.arguments, ast.arg, ast.Return, ast.Assign, ast.If, ast.For, ast.Expr,
-    ast.Pass, ast.Name, ast.Load, ast.Store, ast.Constant, ast.Tuple, ast.List, ast.Dict, ast.Subscript,
+    ast.Pass, ast.Break, ast.Continue, ast.AugAssign, ast.Name, ast.Load, ast.Store, ast.Constant, ast.Tuple, ast.List, ast.Dict, ast.Subscript,
     ast.Call, ast.Attribute, ast.IfExp, ast.BoolOp, ast.And, ast.Or, ast.BinOp, ast.UnaryOp, ast.Compare,
     ast.JoinedStr, ast.FormattedValue, ast.keyword,
     *OPERATORS16,
@@ -42,8 +73,8 @@ def bounded16(value, depth=0, *, mutable=False):
     if kind in (bool,type(None)):
         return value
     if kind in (int,float):
-        if abs(value)>1_000_000_000_000 or not math.isfinite(value):
-            raise SandboxError16("Numeric limit is one trillion; use a smaller sentinel or distance")
+        if not math.isfinite(value) or abs(value)>10**20:
+            raise SandboxError16("Numeric limit is 1e20")
         return value
     if kind is str and len(value)<=96:
         return value
@@ -73,7 +104,17 @@ class Sandbox16:
         nodes=list(ast.walk(fn))
         if len(nodes)>320 or sum(isinstance(n,ast.FunctionDef) for n in nodes)!=1:
             raise SandboxError16("Program structure limit")
+        parents={child:parent for parent in nodes for child in ast.iter_child_nodes(parent)}
         for n in nodes:
+            if isinstance(n,(ast.Break,ast.Continue)):
+                parent=parents.get(n)
+                while parent is not None and not isinstance(parent,ast.For):
+                    parent=parents.get(parent)
+                if parent is None:
+                    raise SandboxError16("Loop control requires a for-loop")
+            if isinstance(n,ast.AugAssign) and (not isinstance(n.op,(ast.Add,ast.Sub))
+                    or not isinstance(n.target,(ast.Name,ast.Subscript)) or not self.valid_target(n.target)):
+                raise SandboxError16("Only bounded += and -= are supported")
             if not isinstance(n,ALLOWED16) or isinstance(n,ast.Name) and (n.id.startswith("_") or n.id=="api" and isinstance(n.ctx,ast.Store)):
                 raise SandboxError16("Forbidden syntax: "+type(n).__name__)
             if isinstance(n,ast.Attribute) and not self.valid_attribute(n):
@@ -90,6 +131,7 @@ class Sandbox16:
                 bounded16(n.value)
             if isinstance(n,ast.FormattedValue) and (n.format_spec is not None or n.conversion!=-1):
                 raise SandboxError16("Only simple interpolation is supported")
+        self.source=source
         self.body=fn.body
         self.uses_grid=any(isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute)
                            and n.func.attr=="grid_bfs" for n in nodes)
@@ -98,7 +140,10 @@ class Sandbox16:
     def valid_keywords(node):
         f=node.func
         return not node.keywords or (isinstance(f,ast.Attribute) and f.attr=="grid_bfs"
-            and node.keywords[0].arg=="keys" and len(node.keywords)==1 and len(node.args)==2)
+            and node.keywords[0].arg=="keys" and len(node.keywords)==1 and len(node.args)==2) or (
+            isinstance(f,ast.Attribute) and isinstance(f.value,ast.Name) and f.value.id=="api"
+            and len(node.keywords)==1 and (f.attr,node.keywords[0].arg,len(node.args)) in
+            {("predict_intercept","speed",1),("safe_direction","target",2)})
 
     @staticmethod
     def valid_attribute(node):
@@ -128,7 +173,9 @@ class Sandbox16:
             if not returned:
                 raise SandboxError16("Missing action return")
             return bounded16(result), bounded16(vm.values["mem"],mutable=True)
-        except (ArithmeticError, IndexError, KeyError, TypeError, RecursionError) as exc:
+        except SandboxError16:
+            raise
+        except (ArithmeticError, IndexError, KeyError, TypeError, RecursionError, ValueError) as exc:
             raise SandboxError16("Invalid operation: "+type(exc).__name__) from exc
 
 
@@ -157,6 +204,16 @@ class Evaluation16:
             self.values["mem"][target.slice.value]=value
             bounded16(self.values["mem"])
 
+    @staticmethod
+    def arithmetic(op,a,b):
+        if isinstance(op,ast.Add) and type(a) is str and type(b) is str:
+            return bounded16(a+b)
+        if type(a) not in (int,float) or type(b) not in (int,float):
+            raise SandboxError16("Arithmetic requires numeric operands")
+        if isinstance(op,ast.Pow) and not 0<=b<=4:
+            raise SandboxError16("Exponent must be between 0 and 4")
+        return bounded16(OPERATORS16[type(op)](a,b))
+
     def block(self, body):
         for n in body:
             self.check()
@@ -164,18 +221,29 @@ class Evaluation16:
                 return True,self.expr(n.value) if n.value else None
             if isinstance(n,ast.Assign):
                 self.assign(n.targets[0],self.expr(n.value))
+            elif isinstance(n,ast.AugAssign):
+                self.assign(n.target,self.arithmetic(n.op,self.expr(n.target),self.expr(n.value)))
+            elif isinstance(n,ast.Break):
+                raise Break16
+            elif isinstance(n,ast.Continue):
+                raise Continue16
             elif isinstance(n,ast.If):
                 returned,value=self.block(n.body if self.expr(n.test) else n.orelse)
                 if returned:
                     return True,value
             elif isinstance(n,ast.For):
                 items=self.expr(n.iter)
-                if type(items) not in (tuple,list):
+                if type(items) not in (tuple,list,range,enumerate):
                     raise SandboxError16("Loop must iterate over a finite tuple or list")
                 for value in tuple(items):
                     self.check()
                     self.assign(n.target,value)
-                    returned,result=self.block(n.body)
+                    try:
+                        returned,result=self.block(n.body)
+                    except Break16:
+                        break
+                    except Continue16:
+                        continue
                     if returned:
                         return True,result
             elif isinstance(n,ast.Expr):
@@ -215,11 +283,7 @@ class Evaluation16:
             return bounded16(OPERATORS16[type(n.op)](self.expr(n.operand)))
         if isinstance(n,ast.BinOp):
             a,b=self.expr(n.left),self.expr(n.right)
-            if isinstance(n.op,ast.Add) and type(a) is str and type(b) is str:
-                return bounded16(a+b)
-            if type(a) not in (int,float) or type(b) not in (int,float):
-                raise SandboxError16("Arithmetic requires numeric operands")
-            return bounded16(OPERATORS16[type(n.op)](a,b))
+            return self.arithmetic(n.op,a,b)
         if isinstance(n,ast.Compare):
             a=self.expr(n.left)
             for op, child in zip(n.ops,n.comparators):
@@ -235,7 +299,10 @@ class Evaluation16:
             if isinstance(n.func,ast.Name):
                 if n.func.id=="round" and len(args)>1 and (type(args[1]) is not int or abs(args[1])>6):
                     raise SandboxError16("Round precision limit")
-                return bounded16(BUILTINS16[n.func.id](*args))
+                result=BUILTINS16[n.func.id](*args)
+                if type(result) in (range,enumerate) or n.func.id=="float" and args==["inf"]:
+                    return result
+                return bounded16(result)
             if n.func.value.id!="api":
                 return self.collection(n.func.value.id,n.func.attr,args)
             self.api_calls+=1

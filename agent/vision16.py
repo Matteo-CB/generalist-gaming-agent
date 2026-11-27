@@ -164,6 +164,9 @@ class Template16:
 
 
 class Flow16:
+    resolution=(96,64)
+    min_area=4
+
     def __init__(self):
         self.dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_ULTRAFAST) if cv2 is not None else None
 
@@ -171,7 +174,8 @@ class Flow16:
         if before is None or before.shape!=after.shape or self.dis is None or not .01<=seconds<=1.:
             return ()
         h, w = after.shape
-        a,b = (cv2.resize(x,(96,64),interpolation=cv2.INTER_AREA) for x in (before,after))
+        fw,fh=self.resolution
+        a,b = (cv2.resize(x,self.resolution,interpolation=cv2.INTER_AREA) for x in (before,after))
         change=cv2.absdiff(a,b)>16
         if not change.any():
             return ()
@@ -188,16 +192,16 @@ class Flow16:
         result = []
         for i in sorted(range(1,count),key=lambda i: -stats[i,4])[:8]:
             area = int(stats[i,4])
-            if area<4 or area>1600:
+            if area<self.min_area or area>fw*fh*.26:
                 continue
-            x, y = centres[i] * (w/96,h/64)
-            vx, vy = np.median(vectors[labels==i],axis=0) * (w/96/seconds,h/64/seconds)
+            x, y = centres[i] * (w/fw,h/fh)
+            vx, vy = np.median(vectors[labels==i],axis=0) * (w/fw/seconds,h/fh/seconds)
             ttc = 99.
             if avatar is not None:
                 dx, dy = avatar[0]-x,avatar[1]-y
                 norm = vx*vx+vy*vy
                 approach = (dx*vx+dy*vy)/max(.01,norm)
-                radius = max(4., (area*w*h/(96*64))**.5)
+                radius = max(4., (area*w*h/(fw*fh))**.5)
                 if approach>=0 and hypot(dx-approach*vx,dy-approach*vy)<=radius:
                     ttc = min(99.,approach)
             result.append((float(x),float(y),float(vx),float(vy),area,float(ttc),

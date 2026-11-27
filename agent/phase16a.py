@@ -90,9 +90,9 @@ def wheel16(plan, ops, width, height, held):
     return action
 
 
-def jpeg_block16(image):
+def jpeg_block16(image, quality=83):
     out=io.BytesIO()
-    image.save(out,"JPEG",quality=83)
+    image.save(out,"JPEG",quality=quality)
     return {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,"+base64.b64encode(out.getvalue()).decode("ascii")}}
 
 
@@ -123,7 +123,7 @@ class Architecte16(Architecte15):
         alternatives=schema15(clusters,tuple(cap.cles.values()),ops)["oneOf"]
         py={"mode":{"const":"python"},"avatar_id":{"type":"string","enum":[c.identifiant for c in clusters]},
             "source":{"type":"string","maxLength":2400}}
-        schema={"oneOf":[*alternatives,{"type":"object","properties":py,"required":list(py),"additionalProperties":False}]}
+        schema=self.controller_schema({"oneOf":[*alternatives,{"type":"object","properties":py,"required":list(py),"additionalProperties":False}]})
         instruction=(
             "Write one controller for the public objective and legal controls. Use the ranked causal clusters "
             "to identify the controlled avatar, exclude HUD and walkable ground from walls. "
@@ -145,6 +145,9 @@ class Architecte16(Architecte15):
             repair=("\nCounterexample: "+feedback+"\nRepair the failure. Prior candidate: "+previous[:600]) if feedback else ""
             return self.request(instruction+repair,[image],1536,schema)
         return propose
+
+    def controller_schema(self, schema):
+        return schema
 
     def controller_instructions(self, instruction, cap, ops, geometry):
         return instruction
@@ -175,6 +178,8 @@ def downward_drift16(clusters, samples):
 
 
 class Pilot16:
+    template_type=Template16
+
     def __init__(self, profile, clusters, geom, scene, warm):
         self.profile,self.geom,self.scene=profile,geom,scene
         self.table={c.identifiant:c for c in clusters}
@@ -192,7 +197,7 @@ class Pilot16:
         self.fixed=False
         avatar=self.blobs(warm,self.anchor_id)
         if avatar:
-            self.template=Template16(gray16(warm),avatar[0])
+            self.template=self.template_type(gray16(warm),avatar[0])
 
     def blobs(self, frame, ident):
         return tuple(tuple(float(x) for x in pt) for pt in points15(masque15(frame,self.table[ident]))[:8])
@@ -209,7 +214,7 @@ class Pilot16:
             point=min(candidates,key=lambda x:float(np.linalg.norm(x-self.state.avatar)))
         else:
             point=candidates[0]
-        self.template=Template16(gray,point)
+        self.template=self.template_type(gray,point)
         return point
 
     def grid(self, rgb, avatar, profile, evidence):
@@ -230,6 +235,7 @@ class Pilot16:
         if intermediate is not None:
             ti,frame=intermediate
             before,delay=gray16(frame),t-ti
+        self.observe_motion(before,gray,delay,avatar)
         self.previous,self.time=gray,t
         if avatar is not None:
             self.state.avatar=np.asarray(avatar)
@@ -279,6 +285,9 @@ class Pilot16:
                 return (p.move_keys[flee],),evidence
         plan,_=_reflexe15(p,masks,self.state.avatar,self.state,evidence,rgb.shape[:2])
         return plan,evidence
+
+    def observe_motion(self, before, gray, delay, avatar):
+        pass
 
     def bind_api(self, api, rgb, avatar, evidence):
         return api
@@ -334,6 +343,12 @@ def synthese16(architect, adjusted, holdout, timeline, pairs, cap, ops, viewport
         try:
             previous=propose(diagnostic,previous)
             obj=json.loads(previous)
+            if type(obj) is not dict:
+                raise SandboxError16("Controller JSON must be an object")
+            if (getattr(architect,"can_abstain",False) and obj.get("mode")=="vlm_only"
+                    and type(obj.get("reason")) is str and len(obj["reason"])<=160):
+                trials.append({"valide":False,"mode":"vlm_only","reponse":previous,"diagnostic":obj["reason"]})
+                break
             anchor=next((c for c in clusters if c.identifiant==obj.get("avatar_id")),None)
             if anchor is None or anchor.in_hud:
                 raise SandboxError16("Select a measured, non-HUD avatar ID")
@@ -384,7 +399,8 @@ def synthese16(architect, adjusted, holdout, timeline, pairs, cap, ops, viewport
             if require_pointer and not is_grid and not pointer_count:
                 diagnostic+=" No legal pointer action was emitted; use api.to_grid(x,y) and a permitted pointer operation."
             data={"valide":good,"ancrages":anchors,"trajets_bfs":paths,"details":details,"mode":obj["mode"],
-                  "actions_distinctes":varied,"temps_prechauffage_ms":warm_ms,"pointeur":pointer_count}
+                  "actions_distinctes":varied,"temps_prechauffage_ms":warm_ms,"pointeur":pointer_count,
+                  "avatar_causal_motion":anchor.causal_motion}
         except (OSError,TypeError,ValueError,AttributeError,KeyError) as exc:
             diagnostic=str(exc) if isinstance(exc,SandboxError16) else f"Candidate failed: {type(exc).__name__}"
             data={"valide":False}
@@ -525,6 +541,10 @@ class AgentPhase16A(AgentPhase15B):
     def _actor_payload16(self,plan,parsed=None):
         return {"plan":plan,"s":(parsed or {}).get("s","P")}
 
+    def _actor_messages16(self, image, dyn, stable, systeme):
+        return [{"role":"system","content":systeme},{"role":"user",
+                 "content":[{"type":"text","text":stable+"\n"+dyn},jpeg_block16(image)]}]
+
     def _stream16(self,signal,jpeg,pointer,viewport,mouse,dyn,stable,systeme,schema,*,large,measurements):
         start=perf_counter()
         image=self._actor_image16(jpeg,pointer,viewport,mouse,large)
@@ -537,8 +557,7 @@ class AgentPhase16A(AgentPhase15B):
         data={"model":"phase11-qwen","temperature":0,"max_tokens":64,
               "chat_template_kwargs":{"enable_thinking":False},"stream":True,
               "stream_options":{"include_usage":True},"response_format":schema,
-              "messages":[{"role":"system","content":systeme},{"role":"user",
-                  "content":[{"type":"text","text":stable+"\n"+dyn},jpeg_block16(image)]}]}
+              "messages":self._actor_messages16(image,dyn,stable,systeme)}
         req=Request(self.vlm.url,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
         full,finish,first,early="",None,None,None
         tokens,cache=0,0
@@ -568,7 +587,7 @@ class AgentPhase16A(AgentPhase15B):
                 signal.set_result((full,cache,tokens,finish,complete))
             measurements.append({"premier_token_ms":first,"plan_ms":early,"complet_ms":complete,
                 "strict_complet":bool(plan),"plan":plan,"see":state,"finish":finish,
-                "tokens_cache":cache,"tokens_prompt":tokens,"image_px":max(image.size)})
+                "tokens_cache":cache,"tokens_prompt":tokens,"image_px":max(image.size),"early":early is not None})
         except (OSError,KeyError,TypeError,ValueError) as exc:
             measurements.append({"strict_complet":False,"erreur":type(exc).__name__})
             raise
@@ -645,6 +664,9 @@ class AgentPhase16A(AgentPhase15B):
         if self.scene_state16!="GAME_OVER" and (not self.recent16 or self.tour%4==0):
             self.recent16.append(obs.image)
 
+    def _capture_direction16(self,obs):
+        return direction16((obs.held or {}).get("keys",()))
+
     def _synth16(self,obs,t,viewport):
         if self.futur15 is not None:
             if self.futur15.done():
@@ -668,7 +690,7 @@ class AgentPhase16A(AgentPhase15B):
         if self.scene_state16 in ("MENU","GAME_OVER","SHOP") or self.decision16.active:
             return
         if len(self.collecte15b.observations)<70 or t-self.last_synth16<25 or self._architecte_occupe16():
-            d=direction16((obs.held or {}).get("keys",()))
+            d=self._capture_direction16(obs)
             self.futur_capture15b=self.vision_pool15b.submit(self.collecte15b.ajouter,t,obs.image,d)
             return
         replay=self.collecte15b
@@ -680,8 +702,10 @@ class AgentPhase16A(AgentPhase15B):
         self.synth_count16+=1
         self.last_synth16=t
         self.synth_scene16=self.scene_id16
-        self.futur15=self.pool15.submit(lambda:self._synthese16(
-            self.inkling16,*replay.preparer(),cap,ops,viewport,brief))
+        self.futur15=self.pool15.submit(self._train_pilot16,replay,cap,ops,viewport,brief)
+
+    def _train_pilot16(self,replay,cap,ops,viewport,brief):
+        return self._synthese16(self.inkling16,*replay.preparer(),cap,ops,viewport,brief)
 
     _synthese16=staticmethod(synthese16)
 

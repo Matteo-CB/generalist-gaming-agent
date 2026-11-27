@@ -119,7 +119,8 @@ def servir15(venv, env, racine, sortie, *, parallele=False, configurations=None)
     opener = build_opener(ProxyHandler({}))
     erreurs=[]
     variantes = configurations or (("mtp", 1, None), ("sans-mtp", 0, None))
-    for mode, profondeur, graphes in variantes:
+    for mode, profondeur, graphes, *options in variantes:
+        spec,limite=options[0] if options else ({},175 if profondeur>1 else 265)
         args = list(base)
         if graphes is not None:
             index = args.index("--compilation-config") + 1
@@ -127,12 +128,12 @@ def servir15(venv, env, racine, sortie, *, parallele=False, configurations=None)
             config_graphes["cudagraph_capture_sizes"] = graphes
             args[index] = json.dumps(config_graphes, separators=(",", ":"))
         if profondeur:
-            args += ["--speculative-config", json.dumps({"method":"mtp","num_speculative_tokens":profondeur})]
+            args += ["--speculative-config", json.dumps({"method":"mtp","num_speculative_tokens":profondeur,**spec})]
         debut=time.monotonic()
         with (sortie/f"phase15a-vllm-{mode}.log").open("w",encoding="utf8") as f:
             p=subprocess.Popen(args,env=env,stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
             try:
-                while time.monotonic()-debut < (175 if profondeur>1 else 265):
+                while time.monotonic()-debut < limite:
                     if p.poll() is not None:
                         erreurs.append({"mode":mode,"code":p.returncode})
                         break
@@ -150,7 +151,8 @@ def servir15(venv, env, racine, sortie, *, parallele=False, configurations=None)
                        "backend_lineaire":"cutlass","cpu_offload_gb":0,
                        "erreurs_tentatives":erreurs,"quantification_config":quant}
                 if configurations:
-                    infos.update(mtp_tokens=profondeur, cuda_graphes=graphes, http_health=200)
+                    infos.update(mtp_tokens=profondeur if mode.startswith("mtp") else None,
+                                 speculative_tokens=profondeur,cuda_graphes=graphes,http_health=200)
                 infos["pic_vram_mio"]=infos["vram"]["utilisee_mio"]
                 arret=threading.Event()
                 def suivre():

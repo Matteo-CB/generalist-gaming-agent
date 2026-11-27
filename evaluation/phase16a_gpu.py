@@ -44,7 +44,7 @@ def acteur16(racine, sortie):
             yield engine
 
 
-def replays16(root, *, architect=None, synthesis=None):
+def replays16(root, *, architect=None, synthesis=None, decode=None):
     architect=architect or Architecte16
     synthesis=synthesis or synthese16
     stems={"asteroid_capitalist":"phase14-pilote-13c-asteroid_capitalist-18997",
@@ -61,12 +61,13 @@ def replays16(root, *, architect=None, synthesis=None):
         images=[(folder/Path(x["image"]).name).read_bytes() for x in index]
         fit=(2,5,8)
         held=[x["t_s"] for i,x in enumerate(index) if i not in fit]
-        chronology,pairs=chronologie15b(folder.with_name(stem+".jsonl"),held,direction16)
+        chronology,pairs=chronologie15b(folder.with_name(stem+".jsonl"),held,direction16,decode=decode)
         pilot,trials,ms=synthesis(
             architect(),tuple(images[i] for i in fit),tuple(x for i,x in enumerate(images) if i not in fit),
             chronology,pairs,cap,ops,viewport,brief+"\n"+controls)
         evidence[game]={"essais":trials,"temps_total_ms":ms,"paires":len(pairs),
                         "premier_essai":bool(trials and trials[0].get("valide")),
+                        "paires_commandes":sum(d is not None for _,d,_ in pairs),
                         "programme_accepte":pilot is not None}
         print(json.dumps({"jeu":game,"premier_essai":evidence[game]["premier_essai"],
               "essais":[{k:x.get(k) for k in ("valide","ancrages","trajets_bfs","pointeur","diagnostic")} for x in trials]}),flush=True)
@@ -135,7 +136,7 @@ class Agent(Agent):
 
 
 def campagne16(revision, hashes, codes, pins, sortie, nature, origine, *, phase="16a", moteur=None,
-               replay=None, gates=None):
+               replay=None, gates=None, instrumentation=None):
     sortie=Path(sortie)
     racine=Path("/kaggle/input")
     etat={"revision":revision,"hashes":hashes,"nature":nature}
@@ -170,7 +171,7 @@ def campagne16(revision, hashes, codes, pins, sortie, nature, origine, *, phase=
                              for game in ("asteroid_capitalist","blarglike","cavebots","off_line")
                              if seed==18997 or game=="off_line")
                 etat["live"]=banc14(codes,sortie,bras=("14b-27b",phase),prefixe=f"phase{phase}-live",
-                                     traces=traces,instrumentation=INSTRUMENTATION16)
+                                     traces=traces,instrumentation=instrumentation or INSTRUMENTATION16)
                 etat["seuils"]=gates(etat)
                 print(json.dumps(etat["seuils"],ensure_ascii=False),flush=True)
     except Exception as exc:
