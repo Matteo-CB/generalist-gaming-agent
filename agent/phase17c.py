@@ -1,6 +1,7 @@
 """Phase 17C: verified corrections to the Phase 17B actor, coach and bounded controllers."""
 from __future__ import annotations
 
+import json
 import re
 from collections import deque
 from concurrent.futures import CancelledError
@@ -36,6 +37,8 @@ SEE17C = 42
 HOLD17C = 240
 VALIDATION17C = 25.
 EJECT17C = 30.
+EVO17C = {"type":"object","properties":{"advice":{"type":"string","minLength":1,"maxLength":240}},
+          "required":["advice"],"additionalProperties":False}
 ERRORS17C = (OSError,ValueError,KeyError,TypeError,CancelledError)
 ACTEUR17C = (ACTEUR16B.replace('"blue on green line"','"avatar left, goal right"')
              .replace("at most 24 characters",f"at most {SEE17C} characters")
@@ -82,7 +85,8 @@ def example17c(ops, board=False):
 
 class Architecte17C(Architecte17B):
     controller_tokens=896
-    source_limit=1600
+    # Twelve lines fit in 1200 characters: reasoning plus source then stay under the token limit.
+    source_limit=1200
 
     def controller_instructions(self, instruction, cap, ops, geometry):
         prompt=super().controller_instructions(instruction,cap,ops,geometry)
@@ -251,6 +255,7 @@ class Pilot17C(Pilot17):
         self.defer=False
         self.acked=False
         self.edge_age=0
+        self.edge_view=None
         self.cover_ref=(cover17c(warm,self.table[self.anchor_id],self.template.point)
                         if self.template is not None else 0.)
 
@@ -297,13 +302,25 @@ class Pilot17C(Pilot17):
         if self.dry or self.geom is None or avatar is None:
             return super().grid(rgb,avatar,profile,evidence)
         pending=state.attente
+        view=self.playfield(rgb)
+        changed=False
         if pending is not None:
             self.edge_age+=1
-            state.avance_confirmee=self.acked and self.edge_age>=self.confirm_ticks
+            before=self.edge_view
+            changed=bool(before is not None and before.shape==view.shape
+                         and np.mean(np.abs(view.astype(np.int16)-before)>18)>=.002)
+            # A tap that changed the scene was not blocked, whatever the screen tile of the body.
+            state.avance_confirmee=not changed and self.acked and self.edge_age>=self.confirm_ticks
         plan=super().grid(rgb,avatar,profile,evidence)
         origin=state.depart
         if pending is not None and state.attente is not None:
-            if origin!=pending[0] or self.edge_age>self.confirm_ticks:
+            if changed and origin==pending[0]:
+                # The view scrolled under a centred body: walls stored in screen tiles are stale.
+                state.attente=None
+                if state.murs_observes:
+                    state.murs_observes.clear()
+                    plan=super().grid(rgb,avatar,profile,evidence)
+            elif origin!=pending[0] or self.edge_age>self.confirm_ticks:
                 state.attente=None
             else:
                 # Same tile one frame after the tap: wait for the next frame before learning a wall.
@@ -315,7 +332,15 @@ class Pilot17C(Pilot17):
             state.attente=(origin,(origin[0]+dx,origin[1]+dy))
             state.avance_confirmee=False
             self.edge_age,self.acked=0,False
+            self.edge_view=view
         return plan
+
+    @staticmethod
+    def playfield(rgb):
+        """Gray play area without the top and bottom HUD bands, to tell a blocked tap from a step."""
+        gray=gray16(rgb)
+        band=max(1,round(.08*gray.shape[0]))
+        return gray[band:-band]
 
     def reset_map(self):
         state=self.state
@@ -323,6 +348,7 @@ class Pilot17C(Pilot17):
         state.murs_observes.clear()
         state.attente,state.avance_confirmee=None,False
         self.edge_age,self.acked=0,False
+        self.edge_view=None
 
     def bind_api(self, api, rgb, avatar, evidence):
         api=super().bind_api(api,rgb,avatar,evidence)
@@ -737,9 +763,12 @@ class AgentPhase17C(AgentPhase17B):
 
     def _evo17c(self, lease, frames, playbook):
         images=[jpeg_block16(image16(frame,320)) for frame in frames]
-        return lease.request(
-            "Review these public frames before failure. Return one concise, testable change to the playbook in English. "
-            "Prior strategy: "+playbook[:300],images,512)
+        # A bounded JSON field keeps the answer short: free text was cut at the token limit.
+        reply=lease.request(
+            "Review these public frames before failure. Return one concise, testable change to the playbook in English "
+            "as JSON {\"advice\":\"...\"}. Prior strategy: "+playbook[:300],images,512,EVO17C)
+        advice=json.loads(reply).get("advice","")
+        return advice if type(advice) is str else ""
 
     def _scene_open17c(self):
         return (not self.scene_closed17c and self.abstentions17c<2 and self.scene_failures17c<2

@@ -625,7 +625,7 @@ def test_defaut13_contrats_api_et_prompt(make):
         example = text.split("Exact usage example:\n", 1)[1].split("\n{", 1)[0]
         ast.parse(example)
         assert ("api.to_grid(best[6], best[7])" in example) == pointer
-        assert limit == 896 and schema["oneOf"][2]["properties"]["source"]["maxLength"] == 1600
+        assert limit == 896 and schema["oneOf"][2]["properties"]["source"]["maxLength"] == 1200
         assert "never search the avatar in api.moving_objects()" in text and "never points or rows" in text
     assert prompts[Architecte17B, True][1] == 1536
     # A tile board gets the grid idiom with cluster IDs, never the reactive example.
@@ -675,6 +675,29 @@ def test_defaut14_un_mur_invisible_est_appris_en_un_essai():
     for i in range(4):
         old.plan(still, .2*i)
     assert not old.state.murs_observes and old.state.attente is None
+    # A real step on a fixed view keeps the walls already learned.
+    walled = pilots(GRID, geometry)[1]
+    learnt_key = walled.plan(still, 0.)[0][0]
+    walled.acked = True
+    walled.plan(still, .2)
+    escape = walled.plan(still, .4)[0][0]
+    known = set(walled.state.murs_observes)
+    assert known and escape != learnt_key
+    shift = {"ArrowLeft": (-12, 0), "ArrowRight": (12, 0), "ArrowUp": (0, -12), "ArrowDown": (0, 12)}[escape]
+    stepped = frame(60+shift[0]) if shift[0] else np.roll(still, shift[1], axis=0)
+    walled.acked = True
+    assert walled.plan(stepped, .6)[0] and walled.state.murs_observes >= known
+    # Cycle 2 trace: under a scrolling view the body keeps its screen tile. A step that moved the scene
+    # is not a wall, and the controller keeps moving instead of walling itself in after four taps.
+    scrolling = pilots(GRID, geometry)[1]
+    for i in range(8):
+        view = frame()
+        view[25:100, 130:137] = FOND
+        view[25:100, 130-6*i:137-6*i] = (110, 130, 140)
+        scrolling.acked = True
+        moves, evidence = scrolling.plan(view, .2*i)
+        assert moves and moves != ("continue",) and not evidence.get("attente")
+        assert not scrolling.state.murs_observes
     new.reset_map()
     assert not new.state.murs_observes and not new.state.visites and new.state.attente is None
     dry = pilots(GRID, geometry)[1]
@@ -956,7 +979,7 @@ def test_defauts21_22_25_delais_prefix_cache_et_budget_de_raisonnement(monkeypat
     with gpu17c.acteur17c(tmp_path, tmp_path) as info:
         assert info["prefix_switch"].startswith("refused: vLLM indisponible") and attempts == [False, False, None]
     assert (Architecte17B.controller_tokens, Architecte17C.controller_tokens) == (1536, 896)
-    assert (Architecte17B.source_limit, Architecte17C.source_limit) == (2400, 1600)
+    assert (Architecte17B.source_limit, Architecte17C.source_limit) == (2400, 1200)
 
 
 class Recorder(Architecte17C):
@@ -964,6 +987,8 @@ class Recorder(Architecte17C):
 
     def request(self, text, images, limit, schema=None):
         type(self).calls.append((text, len(images), limit))
+        if schema is not None and "advice" in schema.get("properties", {}):
+            return '{"advice":"Leave the wall earlier"}'
         return '{"mode":"vlm_only","reason":"semantic"}'
 
 
@@ -1037,8 +1062,9 @@ def test_defauts24_25_mutation_a_trois_images_et_896_tokens(make):
     assert result[0] is None and result[1][0]["mode"] == "vlm_only"
     assert (images, limit) == (3, 896) and "SOURCE:\ndef step(frame, api, mem)" in text and "(12.0, 0.5)" in text
     Recorder.calls = []
-    assert after._submit17c("evo", after._evo17c, frames[-3:], "prior").result(timeout=20)
-    assert Recorder.calls[-1][1:] == (3, 512)
+    # The playbook review is a bounded JSON field: free text was cut at 512 tokens in cycles 1 and 2.
+    assert after._submit17c("evo", after._evo17c, frames[-3:], "prior").result(timeout=20) == "Leave the wall earlier"
+    assert Recorder.calls[-1][1:] == (3, 512) and '{"advice":"..."}' in Recorder.calls[-1][0]
 
 
 def test_defaut26_molette_non_redivisee_et_resolution_stable(make):
