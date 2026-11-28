@@ -66,27 +66,33 @@ ALLOWED16 = (
 )
 
 
-def bounded16(value, depth=0, *, mutable=False):
+def bounded16(value, depth=0, *, mutable=False, limit=16, infinite=False):
     kind = type(value)
     if depth>3:
         raise SandboxError16("Value nesting limit")
     if kind in (bool,type(None)):
         return value
     if kind in (int,float):
+        if infinite and kind is float and math.isinf(value):
+            return value
         if not math.isfinite(value) or abs(value)>10**20:
             raise SandboxError16("Numeric limit is 1e20")
         return value
     if kind is str and len(value)<=96:
         return value
-    if kind in (tuple,list) and len(value)<=16:
+    if kind in (tuple,list) and len(value)<=limit:
         construct=list if mutable and kind is list else tuple
-        return construct(bounded16(v,depth+1,mutable=mutable) for v in value)
-    if kind is dict and len(value)<=16 and all(type(k) is str and len(k)<=40 for k in value):
-        return {k:bounded16(v,depth+1,mutable=mutable) for k,v in value.items()}
+        return construct(bounded16(v,depth+1,mutable=mutable,limit=limit,infinite=infinite) for v in value)
+    if kind is dict and len(value)<=limit and all(type(k) is str and len(k)<=40 for k in value):
+        return {k:bounded16(v,depth+1,mutable=mutable,limit=limit,infinite=infinite) for k,v in value.items()}
     raise SandboxError16("Value outside sandbox limits")
 
 
 class Sandbox16:
+    allowed=ALLOWED16
+    node_limit=320
+    budget_cap_ms=8.
+
     def __init__(self, source):
         if type(source) is not str or len(source)>4800:
             raise SandboxError16("Program size limit")
@@ -102,7 +108,7 @@ class Sandbox16:
                 or any(arg.annotation for arg in a.args)):
             raise SandboxError16("Invalid step signature")
         nodes=list(ast.walk(fn))
-        if len(nodes)>320 or sum(isinstance(n,ast.FunctionDef) for n in nodes)!=1:
+        if len(nodes)>self.node_limit or sum(isinstance(n,ast.FunctionDef) for n in nodes)!=1:
             raise SandboxError16("Program structure limit")
         parents={child:parent for parent in nodes for child in ast.iter_child_nodes(parent)}
         for n in nodes:
@@ -115,7 +121,7 @@ class Sandbox16:
             if isinstance(n,ast.AugAssign) and (not isinstance(n.op,(ast.Add,ast.Sub))
                     or not isinstance(n.target,(ast.Name,ast.Subscript)) or not self.valid_target(n.target)):
                 raise SandboxError16("Only bounded += and -= are supported")
-            if not isinstance(n,ALLOWED16) or isinstance(n,ast.Name) and (n.id.startswith("_") or n.id=="api" and isinstance(n.ctx,ast.Store)):
+            if not isinstance(n,self.allowed) or isinstance(n,ast.Name) and (n.id.startswith("_") or n.id=="api" and isinstance(n.ctx,ast.Store)):
                 raise SandboxError16("Forbidden syntax: "+type(n).__name__)
             if isinstance(n,ast.Attribute) and not self.valid_attribute(n):
                 raise SandboxError16("Forbidden attribute")
@@ -131,10 +137,17 @@ class Sandbox16:
                 bounded16(n.value)
             if isinstance(n,ast.FormattedValue) and (n.format_spec is not None or n.conversion!=-1):
                 raise SandboxError16("Only simple interpolation is supported")
+            self.validate_node(n)
         self.source=source
         self.body=fn.body
         self.uses_grid=any(isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute)
                            and n.func.attr=="grid_bfs" for n in nodes)
+
+    def validate_node(self, node):
+        pass
+
+    def machine(self, frame, api, memory, budget):
+        return Evaluation16(frame,api,memory,budget)
 
     @staticmethod
     def valid_keywords(node):
@@ -166,13 +179,13 @@ class Sandbox16:
                 and type(target.slice.value) is str and len(target.slice.value)<=40)
 
     def run(self, frame, api, memory, *, budget_ms=4.):
-        vm=Evaluation16(frame,api,memory, min(8.,budget_ms))
+        vm=self.machine(frame,api,memory,min(self.budget_cap_ms,budget_ms))
         try:
             returned, result=vm.block(self.body)
             vm.check()
             if not returned:
                 raise SandboxError16("Missing action return")
-            return bounded16(result), bounded16(vm.values["mem"],mutable=True)
+            return bounded16(result,limit=vm.size_limit), bounded16(vm.values["mem"],mutable=True,limit=vm.size_limit)
         except SandboxError16:
             raise
         except (ArithmeticError, IndexError, KeyError, TypeError, RecursionError, ValueError) as exc:
@@ -180,17 +193,34 @@ class Sandbox16:
 
 
 class Evaluation16:
+    fuel_start=320
+    api_limit=5
+    size_limit=16
+    infinite=False
+    operators=OPERATORS16
+
     def __init__(self, frame, api, memory, budget):
         self.deadline=perf_counter()+budget/1000
-        self.fuel=320
+        self.fuel=self.fuel_start
         self.api_calls=0
         self.api=api
-        self.values={"frame":bounded16(frame,mutable=True),"mem":bounded16(memory,mutable=True)}
+        self.values={"frame":self.bound(frame,mutable=True,infinite=False),
+                     "mem":self.bound(memory,mutable=True,infinite=False)}
+
+    def bound(self, value, depth=0, **options):
+        options.setdefault("infinite",self.infinite)
+        return bounded16(value,depth,limit=self.size_limit,**options)
+
+    def exhausted(self):
+        return SandboxError16("Controller budget exceeded")
+
+    def arguments(self, values):
+        return values
 
     def check(self):
         self.fuel-=1
         if self.fuel<0 or perf_counter()>self.deadline:
-            raise SandboxError16("Controller budget exceeded")
+            raise self.exhausted()
 
     def assign(self, target, value):
         if isinstance(target,ast.Name):
@@ -202,17 +232,16 @@ class Evaluation16:
                 self.values[name.id]=item
         else:
             self.values["mem"][target.slice.value]=value
-            bounded16(self.values["mem"])
+            self.bound(self.values["mem"],infinite=False)
 
-    @staticmethod
-    def arithmetic(op,a,b):
+    def arithmetic(self,op,a,b):
         if isinstance(op,ast.Add) and type(a) is str and type(b) is str:
-            return bounded16(a+b)
+            return self.bound(a+b)
         if type(a) not in (int,float) or type(b) not in (int,float):
             raise SandboxError16("Arithmetic requires numeric operands")
         if isinstance(op,ast.Pow) and not 0<=b<=4:
             raise SandboxError16("Exponent must be between 0 and 4")
-        return bounded16(OPERATORS16[type(op)](a,b))
+        return self.bound(self.operators[type(op)](a,b))
 
     def block(self, body):
         for n in body:
@@ -258,16 +287,16 @@ class Evaluation16:
             return self.values[n.id]
         if isinstance(n,(ast.List,ast.Tuple)):
             kind=list if isinstance(n,ast.List) else tuple
-            return bounded16(kind(self.expr(x) for x in n.elts),mutable=True)
+            return self.bound(kind(self.expr(x) for x in n.elts),mutable=True)
         if isinstance(n,ast.JoinedStr):
-            return bounded16("".join(self.expr(x) for x in n.values))
+            return self.bound("".join(self.expr(x) for x in n.values))
         if isinstance(n,ast.FormattedValue):
             value=self.expr(n.value)
             if type(value) not in (int,float,str,bool):
                 raise SandboxError16("Interpolation requires scalar values")
             return str(value)
         if isinstance(n,ast.Dict):
-            return bounded16({self.expr(k):self.expr(v) for k,v in zip(n.keys,n.values)},mutable=True)
+            return self.bound({self.expr(k):self.expr(v) for k,v in zip(n.keys,n.values)},mutable=True)
         if isinstance(n,ast.Subscript):
             return self.expr(n.value)[self.expr(n.slice)]
         if isinstance(n,ast.IfExp):
@@ -280,7 +309,7 @@ class Evaluation16:
                     break
             return result
         if isinstance(n,ast.UnaryOp):
-            return bounded16(OPERATORS16[type(n.op)](self.expr(n.operand)))
+            return self.bound(self.operators[type(n.op)](self.expr(n.operand)))
         if isinstance(n,ast.BinOp):
             a,b=self.expr(n.left),self.expr(n.right)
             return self.arithmetic(n.op,a,b)
@@ -290,7 +319,7 @@ class Evaluation16:
                 b=self.expr(child)
                 if isinstance(op,(ast.Is,ast.IsNot)) and a is not None and b is not None:
                     raise SandboxError16("Identity checks require None")
-                if not OPERATORS16[type(op)](a,b):
+                if not self.operators[type(op)](a,b):
                     return False
                 a=b
             return True
@@ -302,17 +331,17 @@ class Evaluation16:
                 result=BUILTINS16[n.func.id](*args)
                 if type(result) in (range,enumerate) or n.func.id=="float" and args==["inf"]:
                     return result
-                return bounded16(result)
+                return self.bound(result)
             if n.func.value.id!="api":
                 return self.collection(n.func.value.id,n.func.attr,args)
             self.api_calls+=1
-            if self.api_calls>5:
+            if self.api_calls>self.api_limit:
                 raise SandboxError16("Controller API call limit")
             if n.func.attr=="handoff":
                 raise Handoff16("handoff")
             if n.keywords:
                 args.append(self.expr(n.keywords[0].value))
-            result=bounded16(self.api[n.func.attr](*args))
+            result=self.bound(self.api[n.func.attr](*self.arguments(args)),infinite=False)
             self.check()
             return result
         raise SandboxError16("Unsupported expression")
@@ -329,12 +358,12 @@ class Evaluation16:
             if len(args)!=1 or method=="extend" and type(args[0]) not in (tuple,list):
                 raise SandboxError16("Expected bounded collection argument")
             values=args if method=="append" else args[0]
-            if len(target)+len(values)>16:
+            if len(target)+len(values)>self.size_limit:
                 raise SandboxError16("List size limit")
-            target.extend(bounded16(v,1,mutable=True) for v in tuple(values))
-            bounded16(target)
+            target.extend(self.bound(v,1,mutable=True) for v in tuple(values))
+            self.bound(target)
             return None
         if args:
             raise SandboxError16("Collection method takes no arguments")
         result=getattr(target,method)()
-        return bounded16(result if method=="copy" else tuple(result),mutable=True)
+        return self.bound(result if method=="copy" else tuple(result),mutable=True)

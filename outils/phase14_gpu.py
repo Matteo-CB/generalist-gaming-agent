@@ -32,7 +32,7 @@ class SGLangDeux14(SGLangLocal13):
 
 
 @contextmanager
-def inkling14(empreintes, sortie, *, raisonner=None):
+def inkling14(empreintes, sortie, *, raisonner=None, delai=250):
     racine=Path("/kaggle/input")
     source=next(p for p in racine.rglob(empreintes["repertoire"]) if p.is_dir())
     poids=next(racine.rglob("Inkling-2-Mini-UD-Q4_K_XL.gguf"))
@@ -87,7 +87,7 @@ def inkling14(empreintes, sortie, *, raisonner=None):
         with (sortie/"phase14-inkling.log").open("w",encoding="utf8") as log:
             proc=subprocess.Popen([str(binaire),*options],env=env,cwd=dest,stdout=log,stderr=subprocess.STDOUT)
             try:
-                while time.monotonic()-debut<250:
+                while time.monotonic()-debut<delai:
                     if proc.poll() is not None:
                         raise RuntimeError(f"llama-server retour {proc.returncode}")
                     try:

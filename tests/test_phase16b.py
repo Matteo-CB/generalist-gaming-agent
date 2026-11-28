@@ -151,7 +151,9 @@ def test_python_collections_none_and_bounds():
 
 @pytest.mark.parametrize(("controls","keys"),[("Use the arrow keys.",TOUCHES),("Use WASD.",("w","s","a","d"))])
 @pytest.mark.parametrize("argument",["",", keys=['up','down','left','right']"])
-def test_grid_aliases_and_walkable_origin(controls,keys,argument):
+def test_grid_aliases_and_walkable_origin(controls,keys,argument,monkeypatch):
+    # The 8 ms production budget is unchanged. A frozen clock keeps this logic test independent of CPU speed.
+    monkeypatch.setattr("agent.sandbox16.perf_counter",lambda:0.)
     cap,ops=capacites16a(controls,"",tools(800,600))
     assert directions16b(cap)==keys
     program=Sandbox16("def step(frame, api, mem):\n    return api.grid_bfs([], ['C1','C3']"+argument+")")

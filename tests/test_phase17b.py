@@ -27,7 +27,10 @@ def agent():
 
 
 @pytest.mark.parametrize("activation", ["synthese", "mutation", "rollback"])
-def test_bfs_pilot_ignores_vlm_loop_at_activation(agent, activation):
+def test_bfs_pilot_ignores_vlm_loop_at_activation(agent, activation, monkeypatch):
+    # Production budgets (4 ms sandbox, 8 ms live) are unchanged. Frozen clocks remove the CPU-speed dependence.
+    monkeypatch.setattr("agent.sandbox16.perf_counter", lambda: 0.)
+    monkeypatch.setattr("agent.phase16b.perf_counter", lambda: 0.)
     viewport = (800,600)
     agent.cap,agent.ops12 = capacites16a("Use arrow keys.", "", tools(*viewport))
     agent.scene_state16 = "PLAYING"

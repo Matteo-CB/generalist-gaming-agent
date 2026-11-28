@@ -97,6 +97,9 @@ def jpeg_block16(image, quality=83):
 
 
 class Architecte16(Architecte15):
+    controller_tokens=1536
+    source_limit=2400
+
     def request(self, text, images, limit, schema=None):
         data={"model":"inkling","temperature":0,"max_tokens":limit,
               "messages":[{"role":"user","content":[{"type":"text","text":text},*images]}]}
@@ -122,7 +125,7 @@ class Architecte16(Architecte15):
                  **scene,"grid_step_px":geometry.step_px if geometry else None,"clusters":rows}
         alternatives=schema15(clusters,tuple(cap.cles.values()),ops)["oneOf"]
         py={"mode":{"const":"python"},"avatar_id":{"type":"string","enum":[c.identifiant for c in clusters]},
-            "source":{"type":"string","maxLength":2400}}
+            "source":{"type":"string","maxLength":self.source_limit}}
         schema=self.controller_schema({"oneOf":[*alternatives,{"type":"object","properties":py,"required":list(py),"additionalProperties":False}]})
         instruction=(
             "Write one controller for the public objective and legal controls. Use the ranked causal clusters "
@@ -143,7 +146,7 @@ class Architecte16(Architecte15):
         instruction=self.controller_instructions(instruction,cap,ops,geometry)
         def propose(feedback, previous):
             repair=("\nCounterexample: "+feedback+"\nRepair the failure. Prior candidate: "+previous[:600]) if feedback else ""
-            return self.request(instruction+repair,[image],1536,schema)
+            return self.request(instruction+repair,[image],self.controller_tokens,schema)
         return propose
 
     def controller_schema(self, schema):
@@ -179,6 +182,8 @@ def downward_drift16(clusters, samples):
 
 class Pilot16:
     template_type=Template16
+    budget_live_ms=4.
+    budget_dry_ms=8.
 
     def __init__(self, profile, clusters, geom, scene, warm):
         self.profile,self.geom,self.scene=profile,geom,scene
@@ -243,7 +248,7 @@ class Pilot16:
         if not dry:
             if self.absent>=5:
                 raise Handoff16("ancre_absente")
-            if self.fixed:
+            if self.loop_fault(t):
                 raise Handoff16("loop")
             if self.progress is None:
                 self.progress=t
@@ -270,8 +275,9 @@ class Pilot16:
                  "grid_bfs":grid,"dhash_loop":lambda:self.fixed}
             api=self.bind_api(api,rgb,avatar,evidence)
             frame={"width":gray.shape[1],"height":gray.shape[0],"time":t,"camera_centered":self.scene["camera_centered"]}
-            value,self.memory=self.profile[1].run(frame,api,self.memory,budget_ms=8 if dry else 4)
-            return bounded_plan16(value),evidence
+            value,self.memory=self.profile[1].run(
+                frame,api,self.memory,budget_ms=self.budget_dry_ms if dry else self.budget_live_ms)
+            return self.coerce(value),evidence
         p=self.profile
         if p.mode=="grid_bfs":
             return self.grid(rgb,self.state.avatar,p,evidence),evidence
@@ -288,6 +294,12 @@ class Pilot16:
 
     def observe_motion(self, before, gray, delay, avatar):
         pass
+
+    def loop_fault(self, t):
+        return self.fixed
+
+    def coerce(self, value):
+        return bounded_plan16(value)
 
     def bind_api(self, api, rgb, avatar, evidence):
         return api
@@ -315,7 +327,8 @@ def compile_pilot16(profile, plan, cap, ops, width, height):
 
 
 def synthese16(architect, adjusted, holdout, timeline, pairs, cap, ops, viewport, brief, *,
-              pilot_factory=None, compiler=None, pixels=None, geometry_pixels=None, require_pointer=False):
+              pilot_factory=None, compiler=None, pixels=None, geometry_pixels=None, require_pointer=False,
+              max_ms=5., sandbox=Sandbox16):
     started=perf_counter()
     pixels=pixels or (lambda j:np.asarray(image16(j)))
     pilot_factory=pilot_factory or Pilot16
@@ -356,7 +369,7 @@ def synthese16(architect, adjusted, holdout, timeline, pairs, cap, ops, viewport
             if anchor.causal_motion<.12 and best>=.24 and not scene["camera_centered"]:
                 raise SandboxError16("Selected avatar does not respond to input. Use top_causal_clusters.")
             if obj.get("mode")=="python" and set(obj)=={"mode","avatar_id","source"}:
-                profile=(anchor.identifiant,Sandbox16(obj["source"]))
+                profile=(anchor.identifiant,sandbox(obj["source"]))
             else:
                 try:
                     eligible=tuple(replace(x,causal_motion=0.) for x in clusters) if scene["camera_centered"] else clusters
@@ -390,7 +403,7 @@ def synthese16(architect, adjusted, holdout, timeline, pairs, cap, ops, viewport
                   and (is_grid or varied>=2)
                   and (not require_pointer or is_grid or pointer_count>=1)
                   and all(not d["plan"] or d["legal"] for d in details)
-                  and all(d["ms"]<5 for d in details))
+                  and all(d["ms"]<max_ms for d in details))
             diagnostic=("" if good else
                 f"On seven held-out frames: {anchors} avatar anchors, {legal} legal actions, {paths} legal BFS paths, "
                 f"{varied} distinct legal actions, maximum {max((d['ms'] for d in details),default=0):.2f} ms. "
@@ -467,6 +480,7 @@ class EvoTest16:
 
 
 class AgentPhase16A(AgentPhase15B):
+    actor_max_tokens16=64
     prompt_acteur13b=CONTROLS16
     construire_schema13b=staticmethod(schema16a)
 
@@ -557,7 +571,7 @@ class AgentPhase16A(AgentPhase15B):
             payload=self._actor_payload16(payload.get("plan",["wait"]),payload)
             signal.set_result((json.dumps(payload),*result[1:],1000*(perf_counter()-start)))
             return
-        data={"model":"phase11-qwen","temperature":0,"max_tokens":64,
+        data={"model":"phase11-qwen","temperature":0,"max_tokens":self.actor_max_tokens16,
               "chat_template_kwargs":{"enable_thinking":False},"stream":True,
               "stream_options":{"include_usage":True},"response_format":schema,
               "messages":self._actor_messages16(image,dyn,stable,systeme)}

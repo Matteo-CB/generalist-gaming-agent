@@ -100,7 +100,7 @@ def runtime15(dossier, racine, sortie):
 
 
 @contextmanager
-def servir15(venv, env, racine, sortie, *, parallele=False, configurations=None):
+def servir15(venv, env, racine, sortie, *, parallele=False, configurations=None, cache_prefixe=True):
     poids = next(racine.rglob("Qwen3.8-27B-NVFP4/model.safetensors"))
     if poids.stat().st_size != 22568192096:
         raise ValueError(f"Taille du checkpoint divergente: {poids.stat().st_size}")
@@ -113,6 +113,8 @@ def servir15(venv, env, racine, sortie, *, parallele=False, configurations=None)
             "--linear-backend","cutlass","--attention-backend","TRITON_ATTN","--gdn-prefill-backend","triton",
             "--kernel-config",'{"enable_flashinfer_autotune":false}',"--enable-prefix-caching",
             "--compilation-config",'{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[1,2]}']
+    if not cache_prefixe:
+        base.remove("--enable-prefix-caching")
     if parallele:
         base[base.index("--gpu-memory-utilization")+1]=".50"
         base+=["--kv-cache-memory-bytes",str(3*2**30),"--skip-mm-profiling"]
