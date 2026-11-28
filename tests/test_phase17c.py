@@ -553,6 +553,14 @@ def test_defaut12_bornes_du_sandbox():
                       "def step(frame, api, mem):\n    while True:\n        pass"):
         with pytest.raises(SandboxError16):
             Sandbox17C(forbidden)
+    # Cycle 1 trace: the architect compares rows by identity to skip the avatar.
+    same = ("def step(frame, api, mem):\n    rows = api.color_blobs('C1')\n    me = rows[0]\n    kept = []\n"
+            "    for o in rows:\n        if o is me:\n            continue\n        if o is not me:\n"
+            "            kept.append(o)\n    return str(len(kept))")
+    blobs = {"color_blobs": lambda ident: ((1., 2.), (5., 6.), (7., 8.))}
+    with pytest.raises(SandboxError16, match="Identity checks require None"):
+        Sandbox16(same).run({}, blobs, {})
+    assert Sandbox17C(same).run({}, blobs, {}, budget_ms=25.)[0] == "2"
     # A try block never hides the budget or a requested hand-off.
     greedy = "def step(frame, api, mem):\n    try:\n        for i in range(64):\n            for j in range(64):\n                n = 1\n    except Exception:\n        return 'ArrowUp'\n    return 'ArrowDown'"
     with pytest.raises(Budget17C):
@@ -583,6 +591,16 @@ def test_defaut13_contrats_api_et_prompt(make):
     assert all(0 <= x < 224 and 0 <= y < 140 for x, y in new.memory["b"]) and new.memory["g"] == "50,50"
     with pytest.raises(SandboxError16, match="Unpacking"):
         pilots("def step(frame, api, mem):\n    gx, gy = api.to_grid(10, 10)\n    return 'ArrowUp'")[1].plan(frame(), 0.)
+    # Cycle 1 trace: points and object rows given to grid_bfs silently became an aimless exploration.
+    geometry = Geometrie15((0, 0, 224, 140), (12, 12), True)
+    for wrong in ("api.grid_bfs(api.find_buttons(), api.color_blobs('C1'))", "api.grid_bfs([(1.0, 2.0, 0.0, 0.0)], [])",
+                  "api.grid_bfs('C3', [])"):
+        old, new = pilots("def step(frame, api, mem):\n    mem['b'] = api.find_buttons()\n    return "+wrong, geometry)
+        if "find_buttons" in wrong:
+            assert old.plan(frame(), 0.)[1]["trajet_bfs"]
+        with pytest.raises(SandboxError16, match="cluster ID strings"):
+            new.plan(frame(), 0.)
+    assert pilots("def step(frame, api, mem):\n    return api.grid_bfs(['C3', 'C9'], ['C1'])", geometry)[1].plan(frame(), 0.)[1]["anchor"]
     prompts = {}
     for kind in (Architecte17B, Architecte17C):
         class Recorder(kind):
@@ -608,7 +626,22 @@ def test_defaut13_contrats_api_et_prompt(make):
         ast.parse(example)
         assert ("api.to_grid(best[6], best[7])" in example) == pointer
         assert limit == 896 and schema["oneOf"][2]["properties"]["source"]["maxLength"] == 1600
+        assert "never search the avatar in api.moving_objects()" in text and "never points or rows" in text
     assert prompts[Architecte17B, True][1] == 1536
+    # A tile board gets the grid idiom with cluster IDs, never the reactive example.
+    board = {}
+
+    class Board(Architecte17C):
+        def request(self, text, images, limit, schema=None):
+            board["text"] = text
+            return ""
+    cap, ops = capacites16a(ARROWS, "", tools(*VIEW))
+    Board().prepare((jpeg(frame()),), table(), cap, ops, "Brief", {"camera_centered": False},
+                    Geometrie15((0, 0, 224, 140), (12, 12), True))("", "")
+    shown = board["text"].split("Exact usage example, with the cluster IDs of your goals and walls:\n", 1)[1]
+    ast.parse(shown)
+    assert "api.grid_bfs(['GOAL_ID'], ['WALL_ID'])" in shown and "moving_objects" not in shown
+    assert "safe_direction" in prompts[Architecte17C, False][0].split("Exact usage example:\n", 1)[1]
 
 
 GRID = "def step(frame, api, mem):\n    return api.grid_bfs([], [])"
@@ -891,25 +924,37 @@ def test_defauts21_22_25_delais_prefix_cache_et_budget_de_raisonnement(monkeypat
         commands.append([str(a) for a in args])
         raise RuntimeError("stop")
     monkeypatch.setattr(phase15a_gpu.subprocess, "Popen", refused)
-    for cache in (True, False):
+    for cache in (True, False, None):
         with pytest.raises(RuntimeError, match="stop"):
             with phase15a_gpu.servir15(tmp_path, {}, tmp_path, tmp_path, parallele=True,
                                        configurations=gpu17c.MTP17C, cache_prefixe=cache):
                 pass
-    assert "--enable-prefix-caching" in commands[0] and "--enable-prefix-caching" not in commands[1]
+    assert "--enable-prefix-caching" in commands[0] and "--no-enable-prefix-caching" not in commands[0]
+    # Cycle 1 log: the engine caches prefixes by default, so the switch must be explicit.
+    assert "--no-enable-prefix-caching" in commands[1] and "--enable-prefix-caching" not in commands[1]
+    assert not [a for a in commands[2] if "prefix-caching" in a]
     graphs = json.loads(commands[1][commands[1].index("--compilation-config")+1])
     assert graphs["cudagraph_capture_sizes"] == [1, 2, 4] and "--speculative-config" in commands[1]
     forwarded = {}
 
+    attempts = []
+
     @contextmanager
     def actor(racine, sortie, **options):
         forwarded.update(options)
+        attempts.append(options["cache_prefixe"])
+        if options["cache_prefixe"] is False and len(attempts) > 1:
+            raise RuntimeError("vLLM indisponible hors ligne: unrecognized arguments")
         (tmp_path/"phase15a-vllm-mtp3.log").write_text("Graph capturing finished in 1 secs\nenable_prefix_caching=False")
         yield {"mode": "mtp3"}
     monkeypatch.setattr(gpu17c, "acteur15b", actor)
     with gpu17c.acteur17c(tmp_path, tmp_path) as info:
         assert info["cuda_graph_confirmed"] and info["cuda_graph_sizes"] == [1, 2, 4] and not info["prefix_caching"]
+        assert info["prefix_switch"] == "--no-enable-prefix-caching"
     assert forwarded == {"configurations": gpu17c.MTP17C, "cache_prefixe": False}
+    # An engine that refuses the switch still starts, and the report says so.
+    with gpu17c.acteur17c(tmp_path, tmp_path) as info:
+        assert info["prefix_switch"].startswith("refused: vLLM indisponible") and attempts == [False, False, None]
     assert (Architecte17B.controller_tokens, Architecte17C.controller_tokens) == (1536, 896)
     assert (Architecte17B.source_limit, Architecte17C.source_limit) == (2400, 1600)
 
@@ -1213,5 +1258,9 @@ def test_seuils_17c_cibles_et_audit_zero_defaut():
     gates = gpu17c.gates17c(report(good, budget=1, veto=3, diagnostics=("Forbidden syntax: ListComp",)))
     assert not gates["succes"] and gates["zero_defauts"]["reveils_budget"] == 8
     assert gates["zero_defauts"]["veto_clic"] == 24 and gates["zero_defauts"]["crashs_syntaxe_ou_contrat"] == 8
+    assert gpu17c.gates17c(report(good, diagnostics=("Identity checks require None",)))["zero_defauts"]["crashs_syntaxe_ou_contrat"] == 8
+    cached = report(good)
+    cached["acteur"]["prefix_caching"] = True
+    assert not gpu17c.gates17c(cached)["preuves"]["prefix_caching_retire"]
     assert not gpu17c.gates17c(report(good, macros=0))["technique"]["autopilot_blarglike"]
     assert "essais17c=list(getattr(self,'essais17c',()))" in gpu17c.INSTRUMENTATION17C

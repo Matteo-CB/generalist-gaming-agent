@@ -22,6 +22,7 @@ class Evaluation17C(Evaluation16):
     api_limit=16
     size_limit=64
     infinite=True
+    identity_any=True
     operators=OPERATORS17C
 
     def exhausted(self):

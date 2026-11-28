@@ -113,8 +113,11 @@ def servir15(venv, env, racine, sortie, *, parallele=False, configurations=None,
             "--linear-backend","cutlass","--attention-backend","TRITON_ATTN","--gdn-prefill-backend","triton",
             "--kernel-config",'{"enable_flashinfer_autotune":false}',"--enable-prefix-caching",
             "--compilation-config",'{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[1,2]}']
-    if not cache_prefixe:
+    if cache_prefixe is None:
         base.remove("--enable-prefix-caching")
+    elif not cache_prefixe:
+        # The engine caches prefixes by default: removing the flag is not enough.
+        base[base.index("--enable-prefix-caching")]="--no-enable-prefix-caching"
     if parallele:
         base[base.index("--gpu-memory-utilization")+1]=".50"
         base+=["--kv-cache-memory-bytes",str(3*2**30),"--skip-mm-profiling"]

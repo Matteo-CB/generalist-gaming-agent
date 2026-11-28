@@ -21,7 +21,7 @@ RAISONNEMENT17C = 256
 MTP17C = (("mtp3", 3, [1, 2, 4], ({}, 260)),)
 REFERENCE_11C17C = {"moyenne_4_jeux": .3644, "moyenne_3_hors_off_line": .1526}
 CIBLES17C = {"moyenne_4_jeux": .42, "moyenne_3_hors_off_line": .20, "cavebots": .320}
-CRASH17C = re.compile(r"ListComp|Try|Lambda|Unpacking|Expected one to four|list", re.I)
+CRASH17C = re.compile(r"ListComp|Try|Lambda|Unpacking|Expected one to four|Identity checks|list", re.I)
 INSTRUMENTATION17C = INSTRUMENTATION17.replace(
     "evotest17=list(self.revision17.events))",
     "evotest17=list(self.revision17.events),essais17c=list(getattr(self,'essais17c',())))")
@@ -40,7 +40,14 @@ def architecte17c(pins, sortie, moteur=inkling14):
 
 @contextmanager
 def acteur17c(racine, sortie):
-    with acteur15b(racine, sortie, configurations=MTP17C, cache_prefixe=False) as moteur:
+    """Actor engine with prefix caching explicitly disabled. An engine refusing the switch starts without it."""
+    with ExitStack() as pile:
+        try:
+            moteur = pile.enter_context(acteur15b(racine, sortie, configurations=MTP17C, cache_prefixe=False))
+            moteur["prefix_switch"] = "--no-enable-prefix-caching"
+        except RuntimeError as exc:
+            moteur = pile.enter_context(acteur15b(racine, sortie, configurations=MTP17C, cache_prefixe=None))
+            moteur["prefix_switch"] = f"refused: {exc}"[:200]
         journal = (Path(sortie)/f"phase15a-vllm-{moteur['mode']}.log").read_text(errors="replace")
         moteur.update(cuda_graph_confirmed="Graph capturing finished" in journal,
                       cuda_graph_sizes=MTP17C[0][2], prefix_caching="enable_prefix_caching=True" in journal)

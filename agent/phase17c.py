@@ -53,7 +53,9 @@ CONTRACT17C = (
      "A raw coordinate is invalid. api.to_grid(x,y) returns one STRING 'XX,YY': concatenate it, never unpack it."),
     ("No import, while or recursion.",
      "One-level list comprehensions, try/except, // and slices are supported. No import, while, recursion or "
-     "lambda, and no min/max(..., key=...): use a plain for-loop to find a minimum. At most 16 API calls per step."),
+     "lambda, and no min/max(..., key=...): use a plain for-loop to find a minimum. At most 16 API calls per step. "
+     "The avatar position is api.find_template(): never search the avatar in api.moving_objects(). "
+     "api.grid_bfs(goal_ids,wall_ids) takes lists of cluster ID strings such as 'C3', never points or rows."),
 )
 
 
@@ -63,9 +65,12 @@ def schema17c(cap, ops):
     return spec
 
 
-def example17c(ops):
-    """One exact, minimal usage example that only names an operation legal in this game."""
+def example17c(ops, board=False):
+    """One exact, minimal usage example in the idiom of the scene, naming only operations legal in this game."""
     op=next((code for code in ("h","c","m") if code in ops),None)
+    if board and op is None:
+        return ("\nExact usage example, with the cluster IDs of your goals and walls:\ndef step(frame, api, mem):\n"
+                "    key = api.grid_bfs(['GOAL_ID'], ['WALL_ID'])\n    return key if key else 'continue'\n")
     if op is None:
         return ("\nExact usage example:\ndef step(frame, api, mem):\n    for o in api.moving_objects():\n"
                 "        if o[5] < 1.0:\n            return api.safe_direction(api.find_template(), [o])\n"
@@ -83,7 +88,7 @@ class Architecte17C(Architecte17B):
         prompt=super().controller_instructions(instruction,cap,ops,geometry)
         for old,new in CONTRACT17C:
             prompt=prompt.replace(old,new)
-        return prompt+example17c(ops)
+        return prompt+example17c(ops,bool(geometry and all(directions16b(cap))))
 
 
 class Cancelled17C(OSError):
@@ -322,7 +327,17 @@ class Pilot17C(Pilot17):
     def bind_api(self, api, rgb, avatar, evidence):
         api=super().bind_api(api,rgb,avatar,evidence)
         h,w=rgb.shape[:2]
-        return {**api,
+        search=api["grid_bfs"]
+
+        def grid(goals, walls, keys=None):
+            # Points or object rows silently became an aimless exploration. Say so instead.
+            for group in (goals,walls):
+                if type(group) not in (tuple,list) or any(type(k) is not str for k in group):
+                    raise SandboxError16("grid_bfs takes cluster ID strings such as 'C3' for goals and walls, "
+                                         "not points or rows")
+            return search(goals,walls,keys)
+
+        return {**api,"grid_bfs":grid,
                 "predict_intercept":lambda obj,speed=0:intercept17c(obj,avatar,(h,w),speed,self.gravity),
                 "find_buttons":lambda:tuple((x*w/1000,y*h/1000) for x,y in buttons17(rgb))}
 

@@ -197,6 +197,7 @@ class Evaluation16:
     api_limit=5
     size_limit=16
     infinite=False
+    identity_any=False
     operators=OPERATORS16
 
     def __init__(self, frame, api, memory, budget):
@@ -317,7 +318,7 @@ class Evaluation16:
             a=self.expr(n.left)
             for op, child in zip(n.ops,n.comparators):
                 b=self.expr(child)
-                if isinstance(op,(ast.Is,ast.IsNot)) and a is not None and b is not None:
+                if isinstance(op,(ast.Is,ast.IsNot)) and a is not None and b is not None and not self.identity_any:
                     raise SandboxError16("Identity checks require None")
                 if not self.operators[type(op)](a,b):
                     return False
