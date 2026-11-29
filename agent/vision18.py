@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import io
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 
 COTES18 = (576, 768, 1024)
@@ -27,6 +27,26 @@ def decoder18(jpeg):
 def miniature18(cadre):
     """Grey 64x40 view used for every motion measure."""
     return None if cadre is None else cadre.convert("L").resize((64, 40), Image.Resampling.BOX)
+
+
+def fine18(cadre):
+    """Grey 160x100 view, fine enough to tell where a small change happened."""
+    return None if cadre is None else cadre.convert("L").resize((160, 100), Image.Resampling.BOX)
+
+
+def masque18(avant, apres):
+    """Where the scene changed between two fine views, widened by one pixel."""
+    if avant is None or apres is None:
+        return None
+    return ImageChops.difference(avant, apres).point(lambda n: 255 if n > 18 else 0).filter(ImageFilter.MaxFilter(3))
+
+
+def meme_endroit18(a, b, seuil=.8):
+    """True when two change masks cover the same place: the input repeated one small change, it did not advance."""
+    if a is None or b is None:
+        return False
+    union = ImageChops.lighter(a, b).histogram()[255]
+    return union > 0 and ImageChops.darker(a, b).histogram()[255]/union >= seuil
 
 
 class Regime18:

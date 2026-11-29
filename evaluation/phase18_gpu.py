@@ -29,7 +29,8 @@ class Agent(Agent):
                 "ages_sdk_ms": list(self.ages_application_sdk_ms), "plan_ms": list(self.latences_inference_ms),
                 "cote": regime.cote if regime else None, "bascules": regime.bascules if regime else 0,
                 "discret": self.discret18.actif, "etat": self.etat_semantique, "notes": dict(self.notes18),
-                "start_macro": list(self.start_macro18 or ()), "journal": self.journal18.texte()}
+                "start_macro": list(self.start_macro18 or ()), "journal": self.journal18.texte(),
+                "coach": [list(x) for x in self.historique18]}
         return a
 '''
 
@@ -65,6 +66,7 @@ def mesures18(episodes):
         "zones_bloquees": somme("zones_bloquees18"), "taps": somme("taps18"), "loop_alert": somme("loop_alert18"),
         "start_macro": somme("start_macro18"), "relances": somme("relances_macro18")+somme("relances_brief13b"),
         "unstick": somme("unstick18"), "game_over_local": somme("game_over_local18"),
+        "stagnations": somme("stagnations18"),
         "age_sdk_ms": centiles18(ages), "plan_ms": centiles18([m.get("plan_ms") for m in flux]),
         "premier_token_ms": centiles18([m.get("premier_token_ms") for m in flux]),
         "complet_ms": centiles18([m.get("complet_ms") for m in flux]),

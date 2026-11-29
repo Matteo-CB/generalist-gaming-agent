@@ -289,10 +289,15 @@ def utile(cote):
     return vision18.cote_utile18(cote, L)
 
 
-def scene(x=100, fond=(12, 14, 24), y=200, decor=None):
+def scene(x=100, fond=(12, 14, 24), y=200, decor=None, hud=None):
     image = Image.new("RGB", (L, H), fond)
     for i in range(0, L, 80):
         image.paste((40, 44, 60), (i, 0, i+2, H))
+    if hud is not None:
+        # A counter that changes in place at every input, and a message line shown after the first bump.
+        image.paste((230, 230, 230) if hud[0] % 2 else (120, 120, 120), (20, 8, 64, 22))
+        if hud[1]:
+            image.paste((200, 200, 210), (20, 440, 260, 452))
     if decor is not None:
         image.paste((90, 200, 120), (decor % (L-200), 300, decor % (L-200)+200, 500))
     image.paste((250, 240, 40), (x, y, x+70, y+70))
@@ -343,7 +348,7 @@ class Monde:
         self.agent.horloge18 = Horloge(options.get("latence", .25))
         self.info = {"width": L, "height": H, "description": "Reach the exit.", "controls": controles, "remaining_s": 99}
         self.outils = tools(L, H)
-        self.t, self.x, self.y, self.fond, self.decor = 0., 100, 200, (12, 14, 24), None
+        self.t, self.x, self.y, self.fond, self.decor, self.hud = 0., 100, 200, (12, 14, 24), None, None
         self.programme, self.debut, self.recu, self.derniere = [], 0., None, {}
         self.regle = regle or Monde.continu
         self.actions, self.clics = [], []
@@ -387,7 +392,7 @@ class Monde:
                     self.programme, self.debut = [{"keys": [], "buttons": [], "duration_ms": action.params["duration_ms"]}], self.t
             courant, total = self.etat()
             tenu = {"keys": list(courant.get("keys", ())), "buttons": list(courant.get("buttons", ())), "pointer": None}
-            obs = Observation(image=scene(self.x, self.fond, self.y, self.decor), elapsed_s=self.t, info=self.info, held=tenu,
+            obs = Observation(image=scene(self.x, self.fond, self.y, self.decor, self.hud), elapsed_s=self.t, info=self.info, held=tenu,
                               program_left_s=max(0., self.debut+total-self.t), last_action=self.derniere)
             action = self.agent.step(obs, self.outils)
             validate(action.tool, action.params, L, H)
@@ -879,6 +884,103 @@ def test_streaming_backend_returns_the_plan_before_the_see_field(monde):
     texte, image = envoi["messages"][1]["content"]
     assert texte["text"].startswith("STATE: UNKNOWN\nPlaybook: ") and image["image_url"]["url"].startswith("data:image/jpeg")
     assert "MOVERS" not in texte["text"] and "Flow" not in texte["text"]
+
+
+def test_score_rule_of_the_brief_reaches_both_prompts(monde):
+    brief = ("Dig out and hold off the attacks from the east. Score is the number of whole seconds your base "
+             "survives in your best battle: the clock starts at PLAY. Destroying the enemy base wins.")
+    assert phase18.regle_score18(brief) == ("Score is the number of whole seconds your base survives in your best "
+                                            "battle: the clock starts at PLAY.")
+    assert phase18.regle_score18("Reach the exit.") == ""
+    backend = Acteur()
+    m = monde(backend, regle=Monde.piste)
+    m.info["description"] = brief
+    m.pas(40)
+    regle = "SCORE_RULE: Score is the number of whole seconds your base survives"
+    assert regle in backend.appels[0]["systeme"] and backend.appels[0]["systeme"] == backend.appels[-1]["systeme"]
+    assert regle in backend.appels_coach[0]["systeme"] and "STRATEGY must maximise SCORE_RULE" in backend.appels_coach[0]["systeme"]
+    assert backend.appels[0]["systeme"].index("Legal keys:") < backend.appels[0]["systeme"].index("SCORE_RULE:")
+
+
+def test_no_input_is_sent_when_the_game_is_about_to_end(monde):
+    backend = Acteur()
+    m = monde(backend, regle=Monde.piste).pas(10)
+    demandes, emises = m.agent.statistiques["demandes"], len(m.emises())
+    m.info["remaining_s"] = .4
+    m.pas(4)
+    assert m.agent.statistiques["demandes"] == demandes and len(m.emises()) == emises
+    m.info["remaining_s"] = 30.
+    m.pas(3)
+    assert len(m.emises()) > emises
+
+
+def test_start_input_is_learned_even_after_a_missed_click_moved_the_screen(monde):
+    def menu(monde_, touches, nouvelle):
+        vus = getattr(monde_, "vus", 0)
+        nouveaux, monde_.vus = monde_.clics[vus:], len(monde_.clics)
+        if getattr(monde_, "en_jeu", False):
+            monde_.x = (monde_.x+20) % 600
+        elif any(abs(x-500*(L-1)//999) < 20 for x, _ in nouveaux):
+            monde_.en_jeu, monde_.fond = True, (90, 60, 150)
+        elif nouveaux:
+            monde_.y += 30
+
+    backend = Acteur(plans=[["c200,200"], ["c200,200"], ["c500,620"]], see="start button in centre", coach="not a verdict")
+    m = monde(backend, controles=SOURIS, regle=menu).pas(30)
+    assert m.agent.derniere_activite18 > 0 and m.en_jeu
+    assert m.agent.start_macro18 == ("c500,620",) and m.agent.etat_semantique == "PLAYING"
+
+
+def test_a_bump_that_only_changes_a_counter_is_reported_as_blocked(monde):
+    def donjon(monde_, touches, nouvelle):
+        if not nouvelle:
+            return
+        compteur, message = monde_.hud
+        avance = "ArrowRight" in nouvelle and monde_.x < 420
+        monde_.x += 80*avance
+        monde_.hud = (compteur+1, message or not avance)
+
+    backend = Acteur(coach="not a verdict")
+    m = monde(backend, regle=donjon)
+    m.hud = (0, False)
+    m.pas(70)
+    agent = m.agent
+    assert m.x == 420 and agent.discret18.actif and agent.statistiques["stagnations18"] >= 3
+    journal = agent.journal18.texte()
+    assert journal.count("blocked (only the same") >= 3 and "ArrowRight -> blocked (only the same" in backend.appels[-1]["dyn"]
+    assert "LAST: ArrowRight -> NO_EFFECT" in backend.appels[-1]["dyn"]
+    # The four real steps before the wall were all reported as moves.
+    assert any("ArrowRight -> moved" in appel["dyn"] and "blocked" not in appel["dyn"] for appel in backend.appels[:12])
+    assert agent.sans_effet18 >= 3
+
+
+def test_same_place_test_separates_a_repeated_counter_from_a_step():
+    base = decoder18(scene(100, hud=(0, False)))
+    pas1, pas2 = decoder18(scene(180, hud=(1, False))), decoder18(scene(260, hud=(2, False)))
+    choc1, choc2, choc3 = (decoder18(scene(260, hud=(n, True))) for n in (3, 4, 5))
+    vues = [vision18.fine18(c) for c in (base, pas1, pas2, choc1, choc2, choc3)]
+    masques = [vision18.masque18(a, b) for a, b in zip(vues, vues[1:])]
+    assert not vision18.meme_endroit18(masques[0], masques[1])
+    assert not vision18.meme_endroit18(masques[1], masques[2])
+    assert not vision18.meme_endroit18(masques[2], masques[3])
+    assert vision18.meme_endroit18(masques[3], masques[4])
+    assert not vision18.meme_endroit18(None, masques[4]) and not vision18.meme_endroit18(masques[4], vision18.masque18(vues[5], vues[5]))
+
+
+def test_pointer_hold_in_a_moving_scene_lasts_one_decision_cycle(monde):
+    def tir(monde_, touches, nouvelle):
+        monde_.decor = (monde_.decor or 0)+60
+
+    backend = Acteur(plans=[["ArrowRight+h700,400"]], coach="not a verdict")
+    m = monde(backend, controles=CLAVIER+" Hold the left mouse button to fire. Click to shoot.", regle=tir).pas(30)
+    derniere = m.emises()[-1][1].params["steps"]
+    assert [p["duration_ms"] for p in derniere] == [400] and derniere[0]["buttons"] == ["left"]
+    assert m.agent.regime18.cote == 768
+
+
+def test_coach_history_is_kept_for_the_post_mortem(monde):
+    m = monde(Acteur(coach="STATE: PLAYING\nSTRATEGY: stay in the tunnel"), regle=Monde.piste).pas(45)
+    assert list(m.agent.historique18)[0][1:] == ("PLAYING", "stay in the tunnel")
 
 
 def test_agent_sources_name_no_public_game():

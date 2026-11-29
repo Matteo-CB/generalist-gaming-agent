@@ -20,7 +20,8 @@ from agent.phase13c import preparer_plan13c
 from agent.phase14 import AgentSSE14, evenements_sse14, plan_partiel14
 from agent.phase14b import REPRISE14B, boutons14b
 from agent.protocole import Action, grille_vers_pixels
-from agent.vision18 import CALME18, Regime18, bandes18, decoder18, encoder18, miniature18, rendre18
+from agent.vision18 import (CALME18, Regime18, bandes18, decoder18, encoder18, fine18, masque18, meme_endroit18,
+                            miniature18, rendre18)
 
 
 ATTENTE18 = .45
@@ -41,6 +42,9 @@ BLOCAGE18 = 10.
 FIGE18 = 2.
 ETATS18 = ("MENU", "PLAYING", "GAME_OVER", "SHOP")
 CHAMPS18 = ("MECHANICS", "STRATEGY", "AVOID", "VERIFIED_CONTROLS")
+DERNIER18 = .45
+STAGNANT18 = .03
+SCORE18 = re.compile(r"[^.!?\n]*\b(?:score|scoring|points?)\b[^.!?\n]*[.!?]?", re.I)
 MENU18 = re.compile(r"\b(?:main menu|title screen|start screen|press start|menu)\b", re.I)
 ACTEUR18 = (
     'Play toward the public goal. Read NOW and return one line of compact JSON with the plan first: '
@@ -54,17 +58,27 @@ ACTEUR18 = (
     'and on LOOP_ALERT choose a direction or target outside the loop. '
     'Never click a region listed in AVOID_NOW. MENU_CANDIDATES are optional button hints: choose visually. '
     'On a menu or game-over screen act on the visible start or retry control, or press the key the brief names. '
-    'Use wait only when releasing input helps.'
+    'Use wait only when releasing input helps. '
+    'SCORE_RULE says what the score counts: choose the plan that raises it and never endanger what it says '
+    'must survive or be kept.'
 )
 COACH_SYSTEME18 = (
     "You coach a player of an unfamiliar browser game. The first images are chronological captures, the last "
     "capture is NOW; the final image shows the top and bottom HUD bands of NOW at full resolution. Use the public "
     "brief, your previous notes and the input journal. Keep previous mechanics that still hold and never guess. "
+    "STRATEGY must maximise SCORE_RULE: when the score counts survival or time, protect what must survive and "
+    "keep it away from threats; when it counts things gathered or destroyed, go for them. "
     "Reply with exactly these five lines, short phrases:\n"
     "STATE: MENU|PLAYING|GAME_OVER|SHOP\nMECHANICS: what the inputs do\n"
     "STRATEGY: one practical tactic for the next seconds\nAVOID: what failed or cost progress\n"
     "VERIFIED_CONTROLS: inputs confirmed by a visible effect"
 )
+
+
+def regle_score18(description):
+    """The sentences of the public brief that say what the score counts."""
+    phrases = [compact_brief10(m[0], 220) for m in SCORE18.finditer(str(description))]
+    return compact_brief10(" ".join(dict.fromkeys(p for p in phrases if p)), 280)
 
 
 def schema18(cap, ops):
@@ -188,15 +202,23 @@ class Journal18:
     def __init__(self):
         self.entrees = deque(maxlen=6)
 
-    def noter(self, plan, effet):
-        self.entrees.append((" > ".join(plan), effet))
+    def noter(self, plan, effet, stagnant=False):
+        self.entrees.append((" > ".join(plan), effet, stagnant))
+
+    @staticmethod
+    def echec(entree):
+        return entree[1] < DELTA13B or entree[2]
 
     def texte(self):
-        return " | ".join(f"{action} -> {'moved' if effet >= DELTA13B else 'blocked'} ({100*effet:.1f}%)"
-                          for action, effet in self.entrees)
+        def verdict(entree):
+            if entree[2]:
+                return f"blocked (only the same {100*entree[1]:.1f}% change as before)"
+            return f"{'moved' if entree[1] >= DELTA13B else 'blocked'} ({100*entree[1]:.1f}%)"
+
+        return " | ".join(f"{entree[0]} -> {verdict(entree)}" for entree in self.entrees)
 
     def boucle(self):
-        actions = [action for action, _ in self.entrees][-4:]
+        actions = [entree[0] for entree in self.entrees][-4:]
         if len(actions) == 4 and actions[0] == actions[2] and actions[1] == actions[3] and actions[0] != actions[1]:
             return actions[0], actions[1]
         return None
@@ -205,10 +227,10 @@ class Journal18:
         """Keys of a single-key input that failed on its last two uses."""
         if len(self.entrees) < 2:
             return ()
-        (a, effet_a), (b, effet_b) = list(self.entrees)[-2:]
-        if a != b or effet_a >= DELTA13B or effet_b >= DELTA13B:
+        a, b = list(self.entrees)[-2:]
+        if a[0] != b[0] or not self.echec(a) or not self.echec(b):
             return ()
-        intention = intention13b(b, touches, ops)
+        intention = intention13b(b[0], touches, ops)
         return tuple(intention[0]) if intention and intention[1] is None else ()
 
 
@@ -245,6 +267,10 @@ class AgentPhase18(AgentSSE14):
         self.sse14 = deque(maxlen=2048)
         self.cadre18 = None
         self.cadre_precedent18 = None
+        self.fin18 = None
+        self.masques18 = {}
+        self.historique18 = deque(maxlen=60)
+        self.restant18 = None
         self.regime18 = None
         self.attente18 = None
         self.programme18 = None
@@ -285,6 +311,7 @@ class AgentPhase18(AgentSSE14):
     def _observer18(self, obs, t):
         self.cadre_precedent18, self.cadre18 = self.cadre18, decoder18(obs.image)
         avant, vue = self.precedent_visuel, miniature18(self.cadre18)
+        self.fin18 = fine18(self.cadre18)
         delta = fraction_mouvement12(avant, vue) if avant is not None and vue is not None else 0.
         if vue is not None:
             self.precedent_visuel = vue
@@ -382,7 +409,7 @@ class AgentPhase18(AgentSSE14):
             if ok is not True:
                 self.programme18 = None
                 return
-            p["effet_t"], p["avant"] = t, vue
+            p["effet_t"], p["avant"], p["avant_fin"] = t, vue, self.fin18
             if p["mesure"]:
                 self.ages_application_sdk_ms.append(1000*(t-p["origine_t"]))
             return
@@ -400,9 +427,16 @@ class AgentPhase18(AgentSSE14):
             self._clore18(p, 0., t)
 
     def _juger18(self, p, effet, t):
-        self.dernier18 = (p["plan"], effet)
-        self.journal18.noter(p["plan"], effet)
-        self.sans_effet18 = 0 if effet >= DELTA13B else self.sans_effet18+1
+        stagnant = False
+        if p["clavier"] and len(p["plan"]) == 1 and DELTA13B <= effet < STAGNANT18:
+            # A key that only repeats the same small change (a counter, a message) did not move anything.
+            masque = masque18(p.get("avant_fin"), self.fin18)
+            stagnant = meme_endroit18(self.masques18.get(p["plan"]), masque)
+            self.masques18[p["plan"]] = masque
+            self.statistiques["stagnations18"] += stagnant
+        self.dernier18 = (p["plan"], effet, stagnant)
+        self.journal18.noter(p["plan"], effet, stagnant)
+        self.sans_effet18 = 0 if effet >= DELTA13B and not stagnant else self.sans_effet18+1
         if len(p["plan"]) == 1 and p["clavier"]:
             self.verifies18.setdefault(p["plan"][0], deque(maxlen=8)).append(effet)
         if p["point"] is not None and p["genre"] == "clic" and self.veto18.observer(p["point"], effet, t):
@@ -426,9 +460,10 @@ class AgentPhase18(AgentSSE14):
         if self.dernier18 is None:
             lignes.append("LAST: unknown")
         else:
-            plan, effet = self.dernier18
-            lignes.append(f"LAST: {' > '.join(plan)} -> " + (f"moved {100*effet:.1f}%" if effet >= DELTA13B else
-                          "NO_EFFECT (blocked or missed; choose a different direction, key or exact grid X,Y)"))
+            plan, effet, stagnant = self.dernier18
+            lignes.append(f"LAST: {' > '.join(plan)} -> " + (
+                f"moved {100*effet:.1f}%" if effet >= DELTA13B and not stagnant else
+                "NO_EFFECT (blocked or missed; choose a different direction, key or exact grid X,Y)"))
         if self.journal18.entrees and (self.discret18.actif or self.regime18.lisse < 2*CALME18):
             lignes.append("JOURNAL: "+self.journal18.texte())
             if boucle := self.journal18.boucle():
@@ -524,6 +559,8 @@ class AgentPhase18(AgentSSE14):
     def _besoin18(self, t, reste):
         if self.attente18 is not None or self.cadre18 is None or self.emis18:
             return False
+        if isinstance(self.restant18, (int, float)) and self.restant18 < DERNIER18:
+            return False
         if self.rupture18 is not None and self.rupture18 >= self.derniere_demande18 and t-self.derniere_demande18 >= .39:
             return True
         p = self.programme18
@@ -541,7 +578,10 @@ class AgentPhase18(AgentSSE14):
         signal = Future()
         self.executant.submit(self._flux18, signal, self.cadre18, self.cadre_precedent18 if rapide else None, cote,
                               _curseur11((obs.held or {}).get("pointer")), self.systeme12, stable, dyn, self.schema13b)
-        self.attente18 = (self.index_partie, t, maintenant, signal, self._fixe18(t))
+        # An input sent on a fixed screen, a menu or an opening of unknown state may be the one that starts play.
+        menu = (self._fixe18(t) or self.etat_semantique in {"MENU", "GAME_OVER"}
+                or self.etat_semantique == "UNKNOWN" and self.start_macro18 is None and t < 10.)
+        self.attente18 = (self.index_partie, t, maintenant, signal, menu)
         self.derniere_demande18 = t
         self.vetoes18 = None
         self.statistiques["demandes"] += 1
@@ -557,12 +597,14 @@ class AgentPhase18(AgentSSE14):
         if pointeur is None:
             if self.discret18.actif:
                 return TAP18+PAUSE18, True, "tap"
-            # Keyboard-only play in a moving scene gets the short hold, whatever image size the motion selects.
-            rapide = not self.ops12 and self.regime18.lisse >= CALME18
-            return (HORIZON_RAPIDE18 if rapide else HORIZON_NORMAL18), False, "maintien"
+            return self._maintien18(), False, "maintien"
         if pointeur[0] in {"c", "r"}:
             return (CLIC18, False, "clic") if not cles else (HORIZON_NORMAL18, False, "sequence")
-        return HORIZON_NORMAL18, False, ("sequence" if pointeur[0] == "d" else "maintien")
+        return (HORIZON_NORMAL18, False, "sequence") if pointeur[0] == "d" else (self._maintien18(), False, "maintien")
+
+    def _maintien18(self):
+        """A hold lasts one decision cycle in a moving scene, whatever image size the motion selects."""
+        return HORIZON_RAPIDE18 if self.regime18.lisse >= CALME18 else HORIZON_NORMAL18
 
     def _appliquer18(self, obs, t, maintenant, largeur, hauteur):
         """Turn a resolved actor reply into the program to play, or into a skip."""
@@ -668,6 +710,7 @@ class AgentPhase18(AgentSSE14):
         self.etat_semantique, self.etat_coach18 = notes["STATE"], (notes["STATE"], t)
         self.verrou18 = notes["STATE"] in {"MENU", "GAME_OVER"}
         self.playbook = " | ".join(f"{nom}: {notes[nom]}" for nom in CHAMPS18[:3] if notes.get(nom))
+        self.historique18.append((round(t, 1), notes["STATE"], notes.get("STRATEGY", "")[:100]))
         self.statistiques["coach_appliques"] += 1
 
     def _coach18(self, obs, t, maintenant):
@@ -695,7 +738,7 @@ class AgentPhase18(AgentSSE14):
 
     def _relancer18(self, obs, t, largeur, hauteur, reste):
         """Replay the input that started play before, then the restart keys of the brief."""
-        if not self._fixe18(t) or self.etat_semantique not in {"MENU", "GAME_OVER"}:
+        if self.etat_semantique not in {"MENU", "GAME_OVER"} or not (self._fixe18(t) or self.journal18.boucle()):
             return None
         plan = self.start_macro18
         if plan and t-self.derniere_relance13b >= 5.:
@@ -755,9 +798,12 @@ class AgentPhase18(AgentSSE14):
         self.dernier_temps = t = float(obs.elapsed_s)
         largeur, hauteur = int(obs.info.get("width", 1600)), int(obs.info.get("height", 1000))
         self.statistiques["decisions"] += 1
+        self.restant18 = obs.info.get("remaining_s")
         if self.cap is None:
             self._init13b(obs, tools)
             self.regime18 = Regime18(self.ops12)
+            if regle := regle_score18(obs.info.get("description", "")):
+                self.systeme12 += "\nSCORE_RULE: "+regle
         delta, vue = self._observer18(obs, t)
         self._suivre18(obs, t, delta, vue)
         self._recevoir_coach18(t, maintenant)
