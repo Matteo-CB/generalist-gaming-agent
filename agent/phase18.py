@@ -45,7 +45,10 @@ CHAMPS18 = ("MECHANICS", "STRATEGY", "AVOID", "VERIFIED_CONTROLS")
 DERNIER18 = .45
 STAGNANT18 = .03
 SCORE18 = re.compile(r"[^.!?\n]*\b(?:score|scoring|points?)\b[^.!?\n]*[.!?]?", re.I)
-MENU18 = re.compile(r"\b(?:main menu|title screen|start screen|press start|menu)\b", re.I)
+MENU18 = re.compile(r"\b(?:main menu|title screen|start screen|press start|menu|credits|settings|options|paused?)\b", re.I)
+FAIBLE18 = .6
+CONFIRMATION18 = 1.
+REJEUX18 = 3
 ACTEUR18 = (
     'Play toward the public goal. Read NOW and return one line of compact JSON with the plan first: '
     '{"plan":["KEY"],"see":"avatar near left edge"}. see names location, target or danger in 3-7 words, '
@@ -60,7 +63,7 @@ ACTEUR18 = (
     'On a menu or game-over screen act on the visible start or retry control, or press the key the brief names. '
     'Use wait only when releasing input helps. '
     'SCORE_RULE says what the score counts: choose the plan that raises it and never endanger what it says '
-    'must survive or be kept.'
+    'must survive or be kept. When it counts survival time, do not move what must survive toward threats.'
 )
 COACH_SYSTEME18 = (
     "You coach a player of an unfamiliar browser game. The first images are chronological captures, the last "
@@ -68,6 +71,7 @@ COACH_SYSTEME18 = (
     "brief, your previous notes and the input journal. Keep previous mechanics that still hold and never guess. "
     "STRATEGY must maximise SCORE_RULE: when the score counts survival or time, protect what must survive and "
     "keep it away from threats; when it counts things gathered or destroyed, go for them. "
+    "Never advise moving or exposing what must survive unless it is being hit where it stands. "
     "Reply with exactly these five lines, short phrases:\n"
     "STATE: MENU|PLAYING|GAME_OVER|SHOP\nMECHANICS: what the inputs do\n"
     "STRATEGY: one practical tactic for the next seconds\nAVOID: what failed or cost progress\n"
@@ -202,8 +206,8 @@ class Journal18:
     def __init__(self):
         self.entrees = deque(maxlen=6)
 
-    def noter(self, plan, effet, stagnant=False):
-        self.entrees.append((" > ".join(plan), effet, stagnant))
+    def noter(self, plan, effet, stagnant=False, reference=None):
+        self.entrees.append((" > ".join(plan), effet, stagnant, reference))
 
     @staticmethod
     def echec(entree):
@@ -211,6 +215,8 @@ class Journal18:
 
     def texte(self):
         def verdict(entree):
+            if entree[2] and entree[3]:
+                return f"blocked (only {100*entree[1]:.1f}%, a full step changes about {100*entree[3]:.1f}%)"
             if entree[2]:
                 return f"blocked (only the same {100*entree[1]:.1f}% change as before)"
             return f"{'moved' if entree[1] >= DELTA13B else 'blocked'} ({100*entree[1]:.1f}%)"
@@ -286,6 +292,9 @@ class AgentPhase18(AgentSSE14):
         self.verifies18 = {}
         self.start_macro18 = None
         self.transition18 = None
+        self.rejeux18 = 0
+        self.pas18 = deque(maxlen=12)
+        self.faibles18 = 0
         self.derniere_activite18 = 0.
         self.derniere_demande18 = -9.
         self.rupture18 = None
@@ -338,10 +347,11 @@ class AgentPhase18(AgentSSE14):
             mesure = self.sse14[self.lus18]
             self.lus18 += 1
             see = mesure.get("see") or ""
+            # A see field is dated by the frame it describes, not by the tick that reads it.
             if GAME_OVER13B.search(see) or REPRISE14B.search(see):
-                self.see_fin18 = t
+                self.see_fin18 = mesure.get("t_s", t)
             elif MENU18.search(see):
-                self.see_menu18 = t
+                self.see_menu18 = mesure.get("t_s", t)
         return delta, vue
 
     def _fixe18(self, t):
@@ -380,20 +390,30 @@ class AgentPhase18(AgentSSE14):
 
     def _suivre18(self, obs, t, delta, vue):
         if self.transition18 is not None:
-            plan, instant = self.transition18
-            if t > instant and delta >= CALME18:
-                # The fixed screen gave way to a moving scene: this input starts play.
-                self.start_macro18, self.transition18 = plan, None
-                self.statistiques["start_macro18"] += 1
-                self.verrou18 = False
-                if self.etat_semantique in {"MENU", "GAME_OVER", "UNKNOWN"}:
-                    self.etat_semantique = "PLAYING"
-            elif t-instant > 1.5:
+            plan, instant, avant, mobile = self.transition18
+            mobile = mobile or delta >= CALME18
+            self.transition18 = (plan, instant, avant, mobile)
+            if t-instant >= CONFIRMATION18-.001:
+                # The input starts play when the screen it opened is still there one second later
+                # and the actor, looking at that screen, did not describe another menu.
+                tenu = mobile or (vue is not None and fraction_mouvement12(avant, vue) > TRANSITION18)
+                menu = max(self.see_menu18, self.see_fin18) >= instant-.001
                 self.transition18 = None
+                if tenu and not menu:
+                    self.start_macro18, self.rejeux18 = plan, 0
+                    self.statistiques["start_macro18"] += 1
+                    self.verrou18 = False
+                    if self.etat_semantique in {"MENU", "GAME_OVER", "UNKNOWN"}:
+                        self.etat_semantique = "PLAYING"
         p = self.programme18
         if p is None:
             return
         if p["effet_t"] is None:
+            ancien = self.ancien18
+            if ancien is not None and ancien["effet_t"] is not None:
+                # The program still playing keeps being measured while its successor waits for its grid point.
+                cle = "debut" if t-ancien["effet_t"] <= .25 else "suite"
+                ancien[cle] = max(ancien[cle], delta)
             if not self.emis18:
                 return
             self.emis18 = False
@@ -434,15 +454,30 @@ class AgentPhase18(AgentSSE14):
             stagnant = meme_endroit18(self.masques18.get(p["plan"]), masque)
             self.masques18[p["plan"]] = masque
             self.statistiques["stagnations18"] += stagnant
+        reference = None
+        if p["genre"] == "tap" and p["clavier"] and len(p["plan"]) == 1 and effet < TRANSITION18:
+            # In turn-based play a step much smaller than the usual one only moved counters or other actors.
+            normal = max(self.pas18, default=0.)
+            if normal >= 2*DELTA13B and DELTA13B <= effet < FAIBLE18*normal:
+                stagnant, reference = True, normal
+                self.statistiques["pas_faibles18"] += 1
+                self.faibles18 += 1
+                if self.faibles18 >= self.pas18.maxlen:
+                    # Twelve weak steps in a row: the scale of a step changed, the reference starts again.
+                    self.pas18.clear()
+                    self.faibles18 = 0
+            else:
+                self.pas18.append(effet)
+                self.faibles18 = 0
         self.dernier18 = (p["plan"], effet, stagnant)
-        self.journal18.noter(p["plan"], effet, stagnant)
+        self.journal18.noter(p["plan"], effet, stagnant, reference)
         self.sans_effet18 = 0 if effet >= DELTA13B and not stagnant else self.sans_effet18+1
         if len(p["plan"]) == 1 and p["clavier"]:
             self.verifies18.setdefault(p["plan"][0], deque(maxlen=8)).append(effet)
         if p["point"] is not None and p["genre"] == "clic" and self.veto18.observer(p["point"], effet, t):
             self.statistiques["zones_bloquees18"] += 1
-        if p["menu"] and effet > TRANSITION18:
-            self.transition18 = (p["plan"], t)
+        if p["menu"] and effet > TRANSITION18 and self.transition18 is None:
+            self.transition18 = (p["plan"], t, p["avant"], False)
 
     # ------------------------------------------------------------------ prompts
 
@@ -485,7 +520,7 @@ class AgentPhase18(AgentSSE14):
 
     # ------------------------------------------------------------------ actor
 
-    def _flux18(self, signal, cadre, precedent, cote, pointeur, systeme, stable, dyn, schema):
+    def _flux18(self, signal, t, cadre, precedent, cote, pointeur, systeme, stable, dyn, schema):
         """Worker: resolves the signal when the plan closes, then keeps reading the see field."""
         debut = self.horloge18()
         texte, fin, premier, depart, plan_tot = "", None, None, None, None
@@ -505,7 +540,7 @@ class AgentPhase18(AgentSSE14):
                 complet = 1000*(self.horloge18()-debut)
                 self.sse14.append({"premier_token_ms": None, "plan_ms": None, "complet_ms": complet, "see": see,
                                    "plan": plan, "strict_complet": bool(plan), "finish": fin, "cote": cote,
-                                   "tokens_cache": cache, "tokens_prompt": tokens})
+                                   "tokens_cache": cache, "tokens_prompt": tokens, "t_s": t})
                 repondre({"plan": plan, "ms": complet, "texte": texte, "fin": fin})
                 return
             corps = {"model": "phase11-qwen", "temperature": 0, "max_tokens": 96, "stream": True,
@@ -540,7 +575,7 @@ class AgentPhase18(AgentSSE14):
             see, plan = lire18(texte, fin)
             self.sse14.append({"premier_token_ms": premier, "plan_ms": depart, "complet_ms": complet, "see": see,
                                "plan": plan or plan_tot, "strict_complet": bool(plan), "finish": fin, "cote": cote,
-                               "tokens_cache": cache, "tokens_prompt": tokens})
+                               "tokens_cache": cache, "tokens_prompt": tokens, "t_s": t})
             repondre({"plan": plan, "ms": complet, "texte": texte, "fin": fin})
         except Exception as exc:
             self.sse14.append({"plan_ms": depart, "complet_ms": 1000*(self.horloge18()-debut),
@@ -576,7 +611,7 @@ class AgentPhase18(AgentSSE14):
         cote = self.regime18.cote
         rapide = cote == 576
         signal = Future()
-        self.executant.submit(self._flux18, signal, self.cadre18, self.cadre_precedent18 if rapide else None, cote,
+        self.executant.submit(self._flux18, signal, t, self.cadre18, self.cadre_precedent18 if rapide else None, cote,
                               _curseur11((obs.held or {}).get("pointer")), self.systeme12, stable, dyn, self.schema13b)
         # An input sent on a fixed screen, a menu or an opening of unknown state may be the one that starts play.
         menu = (self._fixe18(t) or self.etat_semantique in {"MENU", "GAME_OVER"}
@@ -741,6 +776,9 @@ class AgentPhase18(AgentSSE14):
         if self.etat_semantique not in {"MENU", "GAME_OVER"} or not (self._fixe18(t) or self.journal18.boucle()):
             return None
         plan = self.start_macro18
+        if plan and self.rejeux18 >= REJEUX18:
+            self.start_macro18 = plan = None
+            self.statistiques["start_macro_oublie18"] += 1
         if plan and t-self.derniere_relance13b >= 5.:
             intention = intention13b(plan[0], self.cap.cles.values(), self.ops12) if len(plan) == 1 else None
             point = intention[1][1][0] if intention and intention[1] and intention[1][0] in {"c", "r"} else None
@@ -749,6 +787,7 @@ class AgentPhase18(AgentSSE14):
                 action = compiler18(list(plan), self.cap, self.ops12, largeur, hauteur, horizon=duree, tap=tap)
                 if action is not None and action.tool != "skip":
                     self.derniere_relance13b = t
+                    self.rejeux18 += 1
                     self.statistiques["relances_macro18"] += 1
                     return self._programmer18(action, plan, t, genre, intention, point, duree)
         if self.sans_effet18 >= 3 and t-self.derniere_activite18 >= 4.:

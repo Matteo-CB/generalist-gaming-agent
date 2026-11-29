@@ -289,7 +289,7 @@ def utile(cote):
     return vision18.cote_utile18(cote, L)
 
 
-def scene(x=100, fond=(12, 14, 24), y=200, decor=None, hud=None):
+def scene(x=100, fond=(12, 14, 24), y=200, decor=None, hud=None, etroit=False):
     image = Image.new("RGB", (L, H), fond)
     for i in range(0, L, 80):
         image.paste((40, 44, 60), (i, 0, i+2, H))
@@ -298,7 +298,9 @@ def scene(x=100, fond=(12, 14, 24), y=200, decor=None, hud=None):
         image.paste((230, 230, 230) if hud[0] % 2 else (120, 120, 120), (20, 8, 64, 22))
         if hud[1]:
             image.paste((200, 200, 210), (20, 440, 260, 452))
-    if decor is not None:
+    if decor is not None and etroit:
+        image.paste((240, 90, 120), (decor % (L-40), 60, decor % (L-40)+24, 84))
+    elif decor is not None:
         image.paste((90, 200, 120), (decor % (L-200), 300, decor % (L-200)+200, 500))
     image.paste((250, 240, 40), (x, y, x+70, y+70))
     tampon = io.BytesIO()
@@ -392,7 +394,8 @@ class Monde:
                     self.programme, self.debut = [{"keys": [], "buttons": [], "duration_ms": action.params["duration_ms"]}], self.t
             courant, total = self.etat()
             tenu = {"keys": list(courant.get("keys", ())), "buttons": list(courant.get("buttons", ())), "pointer": None}
-            obs = Observation(image=scene(self.x, self.fond, self.y, self.decor, self.hud), elapsed_s=self.t, info=self.info, held=tenu,
+            obs = Observation(image=scene(self.x, self.fond, self.y, self.decor, self.hud,
+                                          getattr(self, "decor_etroit", False)), elapsed_s=self.t, info=self.info, held=tenu,
                               program_left_s=max(0., self.debut+total-self.t), last_action=self.derniere)
             action = self.agent.step(obs, self.outils)
             validate(action.tool, action.params, L, H)
@@ -764,7 +767,7 @@ def test_start_step_learns_the_start_input_and_replays_it_after_death(monde):
             if monde_.x >= 500:
                 monde_.en_jeu, monde_.x, monde_.fond = False, 100, (12, 14, 24)
         elif clic:
-            monde_.en_jeu, monde_.fond = True, (200, 220, 240)
+            monde_.en_jeu, monde_.fond = True, (90, 60, 150)
 
     backend = Acteur(plans=[["c500,620"]], see="start button in centre", coach="not a verdict")
     m = monde(backend, controles=SOURIS, regle=bouton)
@@ -981,6 +984,65 @@ def test_pointer_hold_in_a_moving_scene_lasts_one_decision_cycle(monde):
 def test_coach_history_is_kept_for_the_post_mortem(monde):
     m = monde(Acteur(coach="STATE: PLAYING\nSTRATEGY: stay in the tunnel"), regle=Monde.piste).pas(45)
     assert list(m.agent.historique18)[0][1:] == ("PLAYING", "stay in the tunnel")
+
+
+def test_start_input_is_learned_on_a_game_screen_that_does_not_move(monde):
+    def calme(monde_, touches, nouvelle):
+        vus = getattr(monde_, "vus", 0)
+        nouveaux, monde_.vus = monde_.clics[vus:], len(monde_.clics)
+        if not getattr(monde_, "en_jeu", False) and any(abs(x-500*(L-1)//999) < 20 for x, _ in nouveaux):
+            monde_.en_jeu, monde_.fond = True, (90, 60, 150)
+
+    backend = Acteur(plans=[["c500,620"], ["wait"]], see="start button in centre", coach="not a verdict")
+    m = monde(backend, controles=SOURIS, regle=calme).pas(4)
+    backend.see = "base in a quiet tunnel"
+    m.pas(12)
+    assert m.en_jeu and m.agent.start_macro18 == ("c500,620",) and m.agent.statistiques["start_macro18"] == 1
+
+
+def test_a_click_that_opens_another_menu_is_not_learned_as_the_start_input(monde):
+    def credits(monde_, touches, nouvelle):
+        vus = getattr(monde_, "vus", 0)
+        nouveaux, monde_.vus = monde_.clics[vus:], len(monde_.clics)
+        if nouveaux:
+            monde_.fond = (90, 60, 150) if monde_.fond == (12, 14, 24) else (12, 14, 24)
+
+    backend = Acteur(plans=[["c500,690"]], see="OK button on Credits screen", coach="not a verdict")
+    m = monde(backend, controles=SOURIS, regle=credits).pas(40)
+    assert m.agent.start_macro18 is None and m.agent.statistiques["start_macro18"] == 0
+    assert phase18.MENU18.search("Settings screen with sliders") and not phase18.MENU18.search("dig block east of core")
+
+
+def test_a_start_input_that_stops_working_is_forgotten(monde):
+    backend = Acteur(plans=[["c200,200"]], see="GAME OVER retry button", coach="STATE: GAME_OVER\nSTRATEGY: retry")
+    m = monde(backend, controles=SOURIS, regle=lambda *a: None)
+    m.pas(2)
+    m.agent.start_macro18 = ("c500,620",)
+    m.pas(140)
+    assert m.agent.statistiques["relances_macro18"] == phase18.REJEUX18
+    assert m.agent.start_macro18 is None and m.agent.statistiques["start_macro_oublie18"] == 1
+
+
+def test_a_step_much_weaker_than_usual_is_reported_as_blocked(monde):
+    def donjon(monde_, touches, nouvelle):
+        """Other actors move at every turn, so a bump still changes the screen, only less than a step."""
+        if not nouvelle:
+            return
+        monde_.decor = (monde_.decor or 0)+40
+        if "ArrowRight" in nouvelle and monde_.x < 660:
+            monde_.x += 80
+
+    backend = Acteur(coach="not a verdict")
+    # This double applies a reply one tick later, so the injected latency is kept under one tick as well.
+    m = monde(backend, regle=donjon, latence=.05)
+    m.decor_etroit = True
+    m.pas(42)
+    agent = m.agent
+    assert m.x == 660 and agent.discret18.actif and agent.statistiques["pas_faibles18"] >= 3
+    assert agent.statistiques["taps18"] > agent.statistiques["pas_faibles18"]
+    assert "a full step changes about" in agent.journal18.texte()
+    assert "ArrowRight -> blocked (only" in backend.appels[-1]["dyn"] and "LAST: ArrowRight -> NO_EFFECT" in backend.appels[-1]["dyn"]
+    assert agent.sans_effet18 >= 3
 
 
 def test_agent_sources_name_no_public_game():
