@@ -156,3 +156,382 @@ def test_corpus_notebook_is_cpu_only_and_its_policy_names_no_game(tmp_path):
     texte = g20.CORPUS20.lower()
     assert not any(mot in texte for mot in ("asteroid", "blarglike", "cavebots", "off_line", "esquive", "donjon"))
     compile(g20.CORPUS20, "corpus", "exec")
+
+
+# ---------------------------------------------------------------- the Phase 20 agent
+import ast
+import json
+import random
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+pytest.importorskip("gga.protocol")
+import agent.perception20 as per20
+import agent.phase20 as p20
+from agent.sandbox16 import SandboxError16
+from tests.test_phase18 import CLAVIER, Acteur, Horloge, Monde
+from tests.test_phase19 import jusqua
+
+REMAP = {"ArrowLeft": (1, 0), "ArrowRight": (-1, 0), "ArrowUp": (0, 1), "ArrowDown": (0, -1)}
+INTERDITS = ("asteroid", "blarglike", "cavebots", "off_line", "offline", "esquive", "donjon", "caisses", "colonie",
+             "menus20", "tir20", "inverse20", "meteor", "crypt", "crate", "outpost", "catcher", "compass")
+
+
+def scene(ax, ay, autres=(), fond=(20, 30, 60), taille=(448, 280)):
+    a = np.zeros((taille[1], taille[0], 3), np.uint8)
+    a[:] = fond
+    a[:20] = (10, 10, 10)
+    a[5:15, 10:60] = (255, 255, 255)
+    for x, y in autres:
+        a[int(y)-8:int(y)+8, int(x)-8:int(x)+8] = (160, 90, 50)
+    a[int(ay)-9:int(ay)+9, int(ax)-9:int(ax)+9] = (90, 200, 255)
+    return Image.fromarray(a)
+
+
+def jouer(suivi, carte, pas=260, graine=1, avec_touches=True, chute=True):
+    """A body moved by `carte`, two bodies falling at constant speed; returns the share of frames located."""
+    rng = random.Random(graine)
+    ax, ay, autres = 220, 150, [[100, 30], [300, 80]]
+    courante = precedente = None
+    fin, trouves, comptes = 0., 0, 0
+    for i in range(pas):
+        t = i*.2
+        if t >= fin:
+            courante = rng.choice([None, *carte]) if avec_touches else None
+            fin = t+rng.choice((.4, .8, 1.2))
+        if precedente:
+            dx, dy = carte[precedente]
+            ax, ay = min(430, max(20, ax+dx*18)), min(260, max(40, ay+dy*18))
+        if courante:
+            suivi.touche(t, [courante])
+        precedente = courante
+        for m in autres:
+            m[1] += 14 if chute else 0
+            if m[1] > 270:
+                m[0], m[1] = rng.uniform(20, 430), 30
+        suivi.observer(scene(ax, ay, autres), t)
+        if i > 80:
+            p = suivi.position()
+            comptes += 1
+            trouves += p is not None and abs(p[0]*448-ax) < 14 and abs(p[1]*280-ay) < 14
+    return trouves/max(1, comptes)
+
+
+def test_run_labelling_matches_a_flood_fill():
+    rng = np.random.default_rng(0)
+
+    def remplissage(masque):
+        reste, sortie = masque.copy(), []
+        for y, x in zip(*np.nonzero(masque)):
+            if reste[y, x]:
+                pile, n = [(y, x)], 0
+                reste[y, x] = False
+                while pile:
+                    cy, cx = pile.pop()
+                    n += 1
+                    for ny, nx in ((cy+1, cx), (cy-1, cx), (cy, cx+1), (cy, cx-1)):
+                        if 0 <= ny < masque.shape[0] and 0 <= nx < masque.shape[1] and reste[ny, nx]:
+                            reste[ny, nx] = False
+                            pile.append((ny, nx))
+                if n >= per20.AIRE_MIN20:
+                    sortie.append(n)
+        return sorted(sortie, reverse=True)
+
+    for _ in range(60):
+        masque = rng.random((18, 26)) < rng.uniform(.1, .6)
+        assert [c[0] for c in per20.corps20(masque, limite=999)] == remplissage(masque)
+
+
+def test_tracker_learns_remapped_controls_and_follows_the_avatar():
+    suivi = per20.Suivi20()
+    assert jouer(suivi, REMAP) > .9
+    table = suivi.table
+    assert set(table) == set(REMAP)
+    for touche, (dx, dy) in REMAP.items():
+        assert table[touche][0]*dx+table[touche][1]*dy > .9
+    effets = suivi.controles()
+    assert all(effets[k]["effect"] == "moved_avatar" for k in REMAP)
+    assert suivi.objets() and all(len(o) == 8 for o in suivi.objets())
+
+
+def test_uniform_movers_are_never_elected_without_keys_or_with_them():
+    sans = per20.Suivi20()
+    jouer(sans, REMAP, avec_touches=False)
+    assert sans.avatar is None and not sans.table
+    immobile = per20.Suivi20()
+    jouer(immobile, {k: (0, 0) for k in REMAP})          # keys that move nothing: only the falling bodies move
+    assert immobile.avatar is None and not immobile.table
+
+
+def test_avatar_is_recognised_again_after_it_disappears():
+    suivi = per20.Suivi20()
+    jouer(suivi, REMAP, pas=160)
+    premier = suivi.avatar
+    assert premier is not None
+    for i in range(12):                                   # the body is gone for a while (a death)
+        suivi.observer(scene(-50, -50), 40+i*.2)
+    assert suivi.position() is None
+    x, t = 100, 43.
+    for i in range(10):                                   # it comes back elsewhere and answers a known key
+        suivi.observer(scene(x, 200), t)
+        if i >= 2:
+            suivi.touche(t, ["ArrowLeft"])
+            x += 18
+        t += .2
+    assert suivi.avatar is not None and suivi.avatar != premier and suivi.position() is not None
+
+
+def test_scene_cut_restarts_the_background_and_ghosts_are_healed():
+    suivi = per20.Suivi20()
+    for i in range(6):
+        suivi.observer(scene(100, 100), i*.2)
+    for i in range(6, 12):                                # another screen altogether
+        suivi.observer(scene(300, 200, fond=(200, 180, 90)), i*.2)
+    assert suivi.coupures == 1 and not suivi.camera
+    depart = per20.Suivi20()
+    depart.observer(scene(100, 100), 0.)                  # the avatar is part of the first background
+    depart.touche(0., ["ArrowLeft"])
+    depart.observer(scene(160, 100), .2)                  # it left: what remains at the old place is a ghost
+    assert len(depart.corps) == 1 and abs(next(iter(depart.corps.values())).x-160*160/448) < 4
+
+
+def test_progress_rates_count_hud_changes_and_new_scenes():
+    progres = per20.Progres20()
+    base = np.asarray(scene(100, 100).resize((per20.L20, per20.H20)))
+    for i in range(10):
+        progres.observer(base, i*.2)
+    assert progres.taux(.3, 2.) == 0.
+    hud = base.copy()
+    hud[1:5, 100:140] = (255, 255, 0)
+    progres.observer(hud, 2.2)
+    assert progres.taux(2., 2.4) > 0.
+    assert progres.taux(0., 60.) == pytest.approx(1.5)    # the first scene and one HUD change in a minute
+
+
+def test_sandbox_accepts_the_tracker_api_only():
+    p20.Sandbox20("def step(frame, api, mem):\n    p = api.player()\n    return api.key_toward((p[0], p[1]))")
+    p20.Sandbox20("def step(frame, api, mem):\n    return 'wait' if api.threats() or api.targets() or api.objects() "
+                  "else 'ArrowLeft'")
+    with pytest.raises(SandboxError16):
+        p20.Sandbox20("def step(frame, api, mem):\n    return api.secret()")
+
+
+def test_key_effect_text_and_direction_names():
+    table = {"ArrowLeft": {"effect": "moved_avatar", "dx": 1., "dy": 0.}, "w": {"effect": "no_op", "n": 4},
+             "ArrowUp": {"effect": "moved_avatar", "dx": .1, "dy": .9}}
+    texte = p20.texte_controles20(table)
+    assert "ArrowLeft=right" in texte and "ArrowUp=down" in texte and texte.endswith("no effect: w")
+    assert p20.texte_controles20({"w": {"effect": "no_op", "n": 4}}) == ""
+
+
+class Monde20(Monde):
+    def __init__(self, backend, controles=CLAVIER, regle=None, **options):
+        super().__init__(backend, controles, regle, **options)
+        self.agent.fermer18()
+        self.agent = p20.AgentPhase20(backend)
+        self.agent.attente_sync18 = options.get("attente", 60.)
+        self.agent.horloge18 = Horloge(options.get("latence", .25))
+
+
+def remappe(monde, touches, nouvelle):
+    monde.x = max(40, min(560, monde.x-24*(("ArrowRight" in touches)-("ArrowLeft" in touches))))
+    monde.y = max(60, min(340, monde.y-24*(("ArrowDown" in touches)-("ArrowUp" in touches))))
+
+
+class Auteur:
+    """Controller author double: steers with the tracker API, records what the agent handed to it."""
+
+    source = ("def step(frame, api, mem):\n    p = api.player()\n    if int(frame['time']*5) % 2 == 0:\n"
+              "        return api.key_toward((p[0]+40, p[1]))\n    return api.key_toward((p[0], p[1]+40))")
+
+    def __init__(self):
+        self.appels, self.journal, self.vues = 0, [], []
+        self.controles20, self.couleur20, self.revision20 = {}, None, None
+
+    def prepare(self, images, clusters, cap, ops, brief, scene_, geom):
+        meilleur = max((c for c in clusters if not c.in_hud), key=lambda c: c.causal_motion)
+        self.vues.append({"controles": dict(self.controles20), "revision": self.revision20})
+
+        def proposer(diagnostic, precedent):
+            self.appels += 1
+            self.journal.append({"ms": 12.})
+            return json.dumps({"mode": "python", "avatar_id": meilleur.identifiant, "source": self.source})
+        return proposer
+
+
+@pytest.fixture
+def monde20():
+    crees = []
+
+    def fabriquer(*args, **options):
+        crees.append(Monde20(*args, **options))
+        return crees[-1]
+
+    yield fabriquer
+    for m in crees:
+        m.agent.fermer18()
+
+
+def test_probes_measure_remapped_keys_and_the_tracked_controller_takes_over(monde20):
+    backend = Acteur(plans=[["ArrowRight"], ["ArrowLeft"], ["ArrowUp"], ["ArrowDown"]],
+                     coach="STATE: PLAYING\nMECHANICS: arrows move")
+    m = monde20(backend, regle=remappe)
+    auteur = Auteur()
+    m.agent.fabrique_architecte19 = lambda: auteur
+    assert jusqua(m, lambda: m.agent.pilote19 is not None, 60), list(m.agent.essais19)
+    a, stats = m.agent, m.agent.statistiques
+    assert 1 <= stats["sondes20"] <= 12
+    for touche, (dx, dy) in REMAP.items():
+        assert a.suivi20.table[touche][0]*dx+a.suivi20.table[touche][1]*dy > .8
+    assert auteur.vues[0]["controles"] == {"ArrowLeft": "right", "ArrowRight": "left", "ArrowUp": "down",
+                                           "ArrowDown": "up"}
+    assert stats["controles_dans_prompt20"] >= 1 and stats["positions_suivies20"] >= 6
+    assert isinstance(a.pilote19, p20.Pilot20) and a.version20 == 1 and a.source20 == Auteur.source
+    x0, y0 = m.x, m.y
+    m.pas(6)
+    assert a.pilote19.suivis20 >= 5 and a.pilote19.replis20 == 0
+    assert m.x > x0 or m.y > y0                          # steering with the measured keys, not the nominal ones
+    assert {ac.meta["phase"] for _, ac in m.actions[-6:]} <= {"pilote19", "pilote19_continuite"}
+    bilan = a.bilan19()["phase20"]
+    assert bilan["version"] == 1 and bilan["suivi"]["avatar"] is not None
+
+
+def test_controller_is_withdrawn_when_it_progresses_less_than_the_actor_then_rewritten(monde20):
+    backend = Acteur(plans=[["ArrowRight"], ["ArrowLeft"]], coach="STATE: PLAYING\nMECHANICS: arrows move")
+    m = monde20(backend, regle=Monde.continu)
+    auteur = Auteur()
+    m.agent.fabrique_architecte19 = lambda: auteur
+    assert jusqua(m, lambda: m.agent.pilote19 is not None, 60), list(m.agent.essais19)
+    a = m.agent
+    t = m.t
+    a.reference20, a.revue20, a.debut_pilote20 = 30., t, t-20.   # the actor made 30 events per minute
+    a.progres20.evenements.clear()
+    retrait = a._comparer20(a.derniere_observation20, t)
+    assert retrait is not None and a.pilote19 is None
+    assert a.statistiques["battus20"] == 1 and a.decisions20[-1]["verdict"].startswith("battu")
+    revision = a.revision20
+    assert revision["version"] == 1 and revision["source"] == Auteur.source and revision["raison"].startswith("battu")
+    assert revision["trace"]["progress_per_min_actor"] == 30.
+    assert revision["trace"]["progress_per_min_controller"] == 0. and 19.5 <= revision["trace"]["played_s"] <= 20.5
+    assert jusqua(m, lambda: len(auteur.vues) >= 2, m.t+60)
+    assert auteur.vues[1]["revision"]["version"] == 1 and a.statistiques["revisions20"] == 1
+
+
+def test_controller_is_kept_while_it_matches_the_actor(monde20):
+    backend = Acteur(plans=[["ArrowRight"], ["ArrowLeft"]], coach="STATE: PLAYING\nMECHANICS: arrows move")
+    m = monde20(backend, regle=Monde.continu)
+    auteur = Auteur()
+    m.agent.fabrique_architecte19 = lambda: auteur
+    assert jusqua(m, lambda: m.agent.pilote19 is not None, 60)
+    a, t = m.agent, m.t
+    a.reference20, a.revue20, a.debut_pilote20 = 6., t, t-20.
+    a.progres20.evenements.extend((t-k, 1.) for k in range(1, 9))
+    assert a._comparer20(a.derniere_observation20, t) is None
+    assert a.pilote19 is not None and a.decisions20[-1]["verdict"] == "garde" and a.statistiques["gardes20"] == 1
+
+
+def test_architect_prompt_carries_api_controls_revision_and_rising_temperature():
+    envois = []
+
+    class Reponse:
+        def __init__(self, corps):
+            self.corps = corps
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, *a):
+            return self.corps
+
+    class Ouvreur:
+        def open(self, requete, timeout):
+            envois.append(json.loads(requete.data))
+            return Reponse(json.dumps({"choices": [{"message": {"content": json.dumps(
+                {"mode": "python", "avatar_id": "C0", "lines": ["return 'wait'"]})}, "finish_reason": "stop"}],
+                "usage": {"completion_tokens": 9}}).encode())
+
+    architecte = p20.Architecte20("http://x", Ouvreur())
+    architecte.controles20 = {"ArrowLeft": "right"}
+    architecte.revision20 = {"version": 2, "raison": "battu 1.0<5.0/min", "source": "def step(frame, api, mem):\n"
+                             "    return 'ArrowLeft'", "trace": {"played_s": 22.}}
+
+    class Cap:
+        cles = {"arrowleft": "ArrowLeft"}
+
+    texte = architecte.controller_instructions("source containing def step(frame, api, mem)", Cap(), (), None)
+    assert "api.key_toward" in texte and 'VERIFIED_KEY_EFFECTS: {"ArrowLeft":"right"}' in texte
+    assert "PREVIOUS CONTROLLER v2 was withdrawn (battu 1.0<5.0/min)" in texte and "return 'ArrowLeft'" in texte
+    for _ in range(4):
+        source = json.loads(architecte.request("x", [], 64))["source"]
+    assert source.startswith("def step(frame, api, mem):")
+    assert [e["temperature"] for e in envois] == [0., .2, .35, .35]
+    assert [e["temperature"] for e in architecte.journal] == [0., .2, .35, .35]
+
+
+def test_anchor_follows_the_tracked_colour():
+    class C:
+        def __init__(self, identifiant, rgb, hud=False):
+            self.identifiant, self.rgb_median, self.in_hud = identifiant, rgb, hud
+
+    clusters = [C("C0", (20, 30, 60)), C("C1", (95, 190, 250)), C("C2", (90, 200, 255), hud=True)]
+    journal = []
+    texte = json.dumps({"mode": "python", "avatar_id": "C0", "source": "x"})
+    assert json.loads(p20.ancrer20(texte, clusters, (90, 200, 255), journal))["avatar_id"] == "C1"
+    assert journal and "suivi" in journal[0]["reancre"]
+    assert p20.ancrer20(texte, clusters, None, journal) == texte
+    assert p20.ancrer20(texte, clusters, (250, 0, 0), journal) == texte
+
+
+def test_phase20_agent_code_names_no_game():
+    racine = Path(p20.__file__).resolve().parent
+    for nom in ("phase20.py", "perception20.py"):
+        texte = (racine/nom).read_text(encoding="utf8").lower()
+        assert not any(mot in texte for mot in INTERDITS), nom
+        ast.parse(texte)
+
+
+def test_brief_supplement_names_missed_keys_and_confirm_keys_only():
+    c = p20.completer_controles20
+    assert c("Each arrow key press moves one tile; walls block.", ["Space"]).endswith(
+        " Use the arrow keys. Press Enter to confirm a menu, dialog or tutorial screen.")
+    texte = c("Point at a tile and press 1 to build a drill (20 gold) or 2 to build a turret (40 gold).", ["1"])
+    assert "Press 2." in texte and "Press 20." not in texte and "Press 1." not in texte
+    assert "Press A." not in c("A meteor hit costs a shield; press Enter to launch.", ["Enter", "ArrowLeft"])
+    assert "Press K." in c("Hold k to charge, then tap the J key.", []) and "Press J." not in c("Tap the J key.", ["j"])
+    assert c("Press any key to begin.", ["Space", "Enter", "ArrowLeft"]) == "Press any key to begin."
+    assert c("Use the mouse.", ["Space"]) == "Use the mouse. Press Enter to confirm a menu, dialog or tutorial screen."
+
+
+def test_agent_gains_the_keys_the_brief_parser_missed(monde20):
+    backend = Acteur(plans=[["ArrowRight"]], coach="STATE: PLAYING\nMECHANICS: arrows move")
+    m = monde20(backend, controles="Each arrow key press moves one tile. With no health left press Space to start again.")
+    m.pas(2)
+    legales = set(m.agent.cap.cles.values())
+    assert {"ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space", "Enter"} <= legales
+    assert m.agent.statistiques["touches_ajoutees20"] >= 5 and "Use the arrow keys." in m.agent.systeme12
+
+
+def test_false_game_over_is_refuted_by_probing_the_direction_keys(monde20):
+    backend = Acteur(plans=[["Space"]], see="GAME OVER screen", coach="STATE: GAME_OVER\nMECHANICS: press space")
+    m = monde20(backend, controles="Arrow keys move. Press Space to start again.", regle=Monde.tour)
+    a = m.agent
+    assert jusqua(m, lambda: a.statistiques["refutations20"] >= 1, 40), (a.etat_semantique, dict(a.statistiques))
+    assert a.statistiques["tests_verdict20"] >= 1 and a.etat_semantique == "PLAYING"
+    m.pas(10)
+    assert a.etat_semantique == "PLAYING" and a.statistiques["verdicts_refutes20"] >= 1
+
+
+def test_true_static_screen_is_tested_rarely_and_stays_blocked(monde20):
+    backend = Acteur(plans=[["Space"]], see="GAME OVER screen", coach="STATE: GAME_OVER\nMECHANICS: press space")
+    m = monde20(backend, controles="Arrow keys move. Press Space to start again.",
+                regle=lambda monde, touches, nouvelle: None)
+    a = m.agent
+    m.pas(150)
+    assert a.statistiques["refutations20"] == 0 and a.etat_semantique == "GAME_OVER"
+    assert 1 <= a.statistiques["tests_verdict20"] <= 2 and a.statistiques["sondes20"] <= 8

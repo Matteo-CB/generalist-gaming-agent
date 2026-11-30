@@ -15,7 +15,7 @@ from notebooks.generer_phase11 import RACINE11, agent_phase11_code
 from notebooks.generer_phase13 import REFERENCES13
 from notebooks.generer_phase15b import aplatir15b
 from notebooks.generer_phase18 import NAVIGATEUR18, V253, cellule18
-from notebooks.generer_phase19 import BLOCS_BANC19, FIGES19, MOTEURS19, V312, preparer19, reference19
+from notebooks.generer_phase19 import BLOCS_BANC19, FIGES19, MODULES19, MOTEURS19, V312, preparer19, reference19
 
 
 # A20 is the A19 engine with the 11C witness flag kept: flashinfer autotune cost 123 s of graph capture at the
@@ -402,6 +402,27 @@ Path('/kaggle/working/phase20-corpus.json').write_text(json.dumps(bilan_corpus20
     for nom, contenu in ((meta["code_file"], notebook), ("kernel-metadata.json", meta)):
         (destination/nom).write_text(json.dumps(contenu, ensure_ascii=False, indent=2)+"\n", encoding="utf8")
     return {"secondes": secondes, "graine": graine}
+
+
+MODULES20 = (*MODULES19, "perception20", "phase20")
+
+
+def code20():
+    """The 17C library, the Phase 18 and 19 agents, then the Phase 20 tracker and agent."""
+    code = reference19()+"\n"+"\n".join(aplatir15b(RACINE11/f"agent/{nom}.py", ("agent.",)) for nom in MODULES20)
+    code += "\nAgent = AgentPhase20\n"
+    compile(code, "phase20-agent.py", "exec")
+    return code
+
+
+def codes_cycle20(depot=RACINE11, temoin="p19c3"):
+    """The arms of a Phase 20 cycle: the candidate and one frozen reference replayed as a drift check. The
+    other references keep their Jalon 1 episodes, played on the same seeds with the same engine."""
+    revision, attendu = REVISIONS20[temoin]
+    reference = code_revision20(depot, revision)
+    if empreinte20(reference) != attendu:
+        raise ValueError(f"{temoin} divergent de {revision}")
+    return {temoin: reference, "20": code20()}
 
 
 def main():
