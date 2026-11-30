@@ -267,3 +267,287 @@ def test_no_public_game_identifier_in_phase19_sources():
     for chemin in ("evaluation/phase19_sonde.py", "notebooks/generer_phase19.py"):
         texte = (RACINE11/chemin).read_text(encoding="utf8").lower()
         assert not re.search(r"asteroid|blarglike|cavebots|off_line|offline_line", texte), chemin
+
+
+# --------------------------------------------------------------------------- agent
+
+import numpy as np
+from gga.protocol import Observation
+
+import agent.phase19 as phase19
+from agent.perception19 import Mouvement19, gris19, ressemblance19
+from agent.phase19 import AgentPhase19, Architecte19, Sandbox19, lignes_vers_source19
+from agent.sandbox16 import SandboxError16
+from tests.test_phase18 import CLAVIER, H, L, Acteur, Horloge, Monde, scene
+
+
+class Monde19(Monde):
+    def __init__(self, backend, controles=CLAVIER, regle=None, **options):
+        super().__init__(backend, controles, regle, **options)
+        self.agent.fermer18()
+        self.agent = AgentPhase19(backend)
+        self.agent.attente_sync18 = options.get("attente", 60.)
+        self.agent.horloge18 = Horloge(options.get("latence", .25))
+
+
+@pytest.fixture
+def monde19():
+    crees = []
+
+    def fabriquer(*args, **options):
+        crees.append(Monde19(*args, **options))
+        return crees[-1]
+
+    yield fabriquer
+    for m in crees:
+        m.agent.fermer18()
+
+
+class ArchitecteFactice:
+    """Controller author double: a bounded policy that alternates two legal keys, anchored on the moving body."""
+
+    def __init__(self, source=None):
+        self.source = source or ("def step(frame, api, mem):\n    if int(frame['time']*5) % 2 == 0:\n"
+                                 "        return 'ArrowRight'\n    return 'ArrowLeft'")
+        self.appels, self.journal = 0, []
+
+    def prepare(self, images, clusters, cap, ops, brief, scene_, geom):
+        meilleur = max((c for c in clusters if not c.in_hud), key=lambda c: c.causal_motion)
+
+        def proposer(diagnostic, precedent):
+            self.appels += 1
+            self.journal.append({"ms": 12.})
+            return json.dumps({"mode": "python", "avatar_id": meilleur.identifiant, "source": self.source})
+        return proposer
+
+
+def jusqua(m, condition, limite):
+    while not condition() and m.t < limite:
+        m.pas(1)
+        if m.agent.futur19 is not None:
+            m.agent.futur19[1].result(timeout=60)
+    return condition()
+
+
+def test_lines_schema_and_instruction_replace_the_single_source_string():
+    schema = Architecte19("http://x", None).controller_schema({"oneOf": [
+        {"type": "object", "properties": {"mode": {"const": "python"}, "avatar_id": {"enum": ["C1"]},
+                                          "source": {"type": "string"}}, "required": ["mode", "avatar_id", "source"]}]})
+    option = [o for o in schema["oneOf"] if "mode" in o.get("properties", {}) and "lines" in o["properties"]][0]
+    assert list(option["properties"]) == ["mode", "avatar_id", "lines"] and option["required"][-1] == "lines"
+    assert option["properties"]["lines"]["items"]["type"] == "string"
+    assert phase19.SOURCE19 in ("For a new policy return mode python, avatar_id and source containing def step(frame, "
+                                "api, mem). Return one intent")
+    texte = lignes_vers_source19(json.dumps({"mode": "python", "avatar_id": "C1",
+                                             "lines": ["def step(frame, api, mem):", "    return 'wait'"]}))
+    assert json.loads(texte)["source"] == "def step(frame, api, mem):\n    return 'wait'"
+    assert lignes_vers_source19('{"mode":"vlm_only","reason":"menu"}') == '{"mode":"vlm_only","reason":"menu"}'
+    assert lignes_vers_source19("not json") == "not json"
+
+
+def test_syntax_diagnostic_names_the_line():
+    with pytest.raises(SandboxError16, match="line 1"):
+        Sandbox19("def step(frame, api, mem):    x = 1    return x")
+    assert Sandbox19("def step(frame, api, mem):\n    return 'wait'").source.endswith("'wait'")
+
+
+def test_architect_request_sends_the_125b_body_and_returns_a_source(monkeypatch):
+    envoyes = []
+
+    class Ouvreur:
+        def open(self, requete, timeout):
+            envoyes.append((json.loads(requete.data), timeout))
+            corps = json.dumps({"choices": [{"message": {"content": json.dumps(
+                {"mode": "python", "avatar_id": "C2", "lines": ["def step(frame, api, mem):", "    return 'w'"]})},
+                "finish_reason": "stop"}], "usage": {"completion_tokens": 30}}).encode()
+            return io.BytesIO(corps)
+
+    a = Architecte19("http://127.0.0.1:1/v1/chat/completions", Ouvreur())
+    sortie = json.loads(a.request("x", [], 64, {"type": "object"}))
+    assert sortie["source"] == "def step(frame, api, mem):\n    return 'w'"
+    corps, delai = envoyes[0]
+    assert corps["model"] == "phase11-qwen" and corps["chat_template_kwargs"] == {"enable_thinking": False}
+    assert corps["response_format"]["json_schema"]["strict"] and delai == 20.
+    assert a.journal[0]["jetons"] == 30 and a.journal[0]["ms"] >= 0
+
+
+def test_motion_cue_reports_position_and_velocity_on_the_grid():
+    suivi = Mouvement19()
+    for i, x in enumerate((100, 140, 180)):
+        image = Image.new("RGB", (800, 500), (10, 10, 10))
+        image.paste((250, 250, 40), (x, 200, x+60, 260))
+        suivi.observer(image, .2*i)
+    texte = suivi.texte()
+    assert texte.startswith("MOTION: (") and "v=+" in texte
+    assert all(o["vx"] is None or o["vx"] > 0 for o in suivi.objets)
+    a = gris19(Image.new("RGB", (800, 500), (10, 10, 10)))
+    assert ressemblance19(a, a) == 1. and ressemblance19(a, None) == 0.
+
+
+def test_phase19_keeps_the_synchronous_actor_and_adds_the_motion_line(monde19):
+    backend = Acteur()
+    m = monde19(backend).pas(14)
+    stats = m.agent.statistiques
+    assert stats["demandes"] == stats["plans_synchrones18"] >= 3 and stats["refus"] == 0
+    assert any("MOTION: (" in appel["dyn"] for appel in backend.appels)
+    assert max(m.agent.ages_application_sdk_ms) <= 200.001 and m.x > 100
+
+
+def test_written_controller_takes_over_then_hands_back_on_failure(monde19):
+    backend = Acteur(plans=[["ArrowRight"], ["ArrowLeft"]], coach="STATE: PLAYING\nMECHANICS: arrows move")
+    m = monde19(backend, regle=Monde.continu)
+    auteur = ArchitecteFactice()
+    m.agent.fabrique_architecte19 = lambda: auteur
+    assert jusqua(m, lambda: m.agent.pilote19 is not None, 40), list(m.agent.essais19)
+    stats = m.agent.statistiques
+    assert stats["syntheses19"] == 1 and stats["pilotes_valides19"] == 1 and auteur.appels >= 1
+    avant = len(backend.appels)
+    m.pas(10)
+    assert stats["pilote_decisions19"] >= 8 and len(backend.appels) == avant
+    assert {a.meta["phase"] for _, a in m.actions[-10:]} <= {"pilote19", "pilote19_continuite"}
+    m.agent.pilote19.profile = (m.agent.pilote19.profile[0], Sandbox19("def step(frame, api, mem):\n    return 7"))
+    m.pas(2)
+    assert m.agent.pilote19 is None and stats["rendus19"] == 1 and m.agent.raisons19
+    m.pas(4)
+    assert len(backend.appels) > avant
+
+
+def test_coach_yields_its_slot_to_a_synthesis(monde19):
+    m = monde19(Acteur(), regle=Monde.continu).pas(3)
+    m.agent.futur19 = (m.agent.index_partie, types.SimpleNamespace(done=lambda: False))
+    m.agent.prochain_coach = m.agent.dernier_coach = -99.
+    avant = m.agent.statistiques["coach_demandes"]
+    m.agent._coach18(None, 50., 0.)
+    assert m.agent.statistiques["coach_demandes"] == avant
+
+
+def test_short_controller_life_is_withdrawn_and_long_one_kept(monde19):
+    agent = monde19(Acteur()).pas(2).agent
+    agent.vies_acteur19 = [40., 60.]
+    agent.pilote19, agent.pilote_vie19, agent.debut_vie19 = object(), True, 10.
+    agent._fin_vie19(30.)
+    assert agent.pilote19 is None and agent.statistiques["retraits19"] == 1 and agent.bloque19 == 60.
+    agent.pilote19, agent.pilote_vie19, agent.debut_vie19 = object(), True, 10.
+    agent._fin_vie19(90.)
+    assert agent.pilote19 is not None and agent.vies_pilote19 == [20., 80.]
+    agent.pilote_vie19, agent.debut_vie19 = False, 90.
+    agent._fin_vie19(100.)
+    assert agent.vies_acteur19[-1] == 10. and agent.autopsie19 == 10.
+
+
+def test_autopsy_and_lives_reach_the_coach_after_a_death(monde19):
+    backend = Acteur(coach="STATE: PLAYING\nMECHANICS: arrows move")
+    m = monde19(backend, regle=Monde.piste).pas(10)
+    agent = m.agent
+    agent.vies_acteur19, agent.autopsie19 = [22.], 22.
+    agent.prochain_coach = agent.dernier_coach = -99.
+    agent.coach_venir = None
+    m.pas(3)
+    if agent.coach_venir is not None:
+        agent.coach_venir[2].result(timeout=10)
+    assert agent.statistiques["autopsies19"] == 1 and agent.autopsie19 is None
+    texte = backend.appels_coach[-1]["dyn"]
+    assert "AUTOPSY: a life just ended after 22 s" in texte and "Lives so far (seconds each): [22]" in texte
+
+
+def test_a_game_that_opens_in_play_is_never_read_as_its_own_title(monde19):
+    m = monde19(Acteur(plans=[["ArrowRight"]]), regle=Monde.piste).pas(80)
+    assert not m.agent.quittee19 and m.agent.statistiques["retour_ouverture19"] == 0
+
+
+def test_return_to_the_opening_screen_is_read_as_a_menu(monde19):
+    m = monde19(Acteur(plans=[["ArrowUp"]]), regle=lambda *a: None)
+    m.pas(2)
+    m.agent.etat_semantique, m.agent.joue19 = "PLAYING", True
+    m.fond = (200, 40, 40)
+    m.pas(42)
+    assert m.agent.quittee19 and m.agent.statistiques["retour_ouverture19"] == 0
+    m.fond = (12, 14, 24)
+    assert jusqua(m, lambda: m.agent.statistiques["retour_ouverture19"] >= 1, 20)
+    assert m.agent.etat_semantique == "MENU" and m.agent._fixe18(m.t)
+
+
+def test_start_is_not_confirmed_on_a_static_second_screen(monde19):
+    agent = monde19(Acteur()).pas(2).agent
+    avant = Image.new("L", (64, 40), 10)
+    apres = Image.new("L", (64, 40), 200)
+    agent.transition18 = (("Enter",), 1., avant, False)
+    agent.derniere_activite18 = 0.
+    for i, t in enumerate((1.2, 1.6, 2.0, 2.6)):
+        agent._suivre18(types.SimpleNamespace(last_action={}, held={}, program_left_s=0.), t, 0., apres)
+    assert agent.start_macro18 is None and agent.statistiques["depart_sans_mouvement19"] == 1
+    agent.transition18 = (("Enter",), 3., avant, False)
+    for t, d in ((3.2, 0.), (3.6, .02), (4.0, .02), (4.6, .02)):
+        agent._suivre18(types.SimpleNamespace(last_action={}, held={}, program_left_s=0.), t, d, apres)
+    assert agent.start_macro18 == ("Enter",) and agent.etat_semantique == "PLAYING"
+
+
+# --------------------------------------------------------------------------- bench and notebooks
+
+import evaluation.phase19_gpu as gpu19
+from notebooks.generer_phase19 import MODULES19, code19, codes19, preparer19
+
+
+def episode19(bras, jeu, graine, norm, brut, etats):
+    return {"bras": bras, "jeu": jeu, "graine": graine, "score_local": {"raw": brut, "normalized": norm,
+            "normalized_bounds": [norm, norm], "metric": "points"},
+            "stats": {"compteurs": {"reponses": 10, "macros_strictes": 10, "coach_reponses": 2, "pilote_decisions19": 5,
+                                    "pilotes_valides19": 1, "rendus19": 1},
+                      "etats_banc19": etats, "phase18": {"ages_sdk_ms": [400.]*4}, "phase19": {"raisons": ["stagne"]}}}
+
+
+def test_gates_report_raw_scores_blocked_time_and_the_rupture():
+    jeux = gpu19.JEUX18
+    episodes = [episode19(b, j, g, .5 if b == "19" else .3, 900 if b == "19" else 700,
+                          {"PLAYING": 8, "MENU": 2}) for b in ("11c", "19") for j in jeux for g in gpu19.GRAINES19]
+    episodes[-1]["score_local"]["normalized"] = 1.
+    par_jeu = {j: {"bornes": {"11c": [.3, .3], "19": [1. if j == "off_line" else .5]*2}} for j in jeux}
+    rapport = {"boot_s": 600., "moteur": {"pics": {"ram_anon_gio": 55., "vram_gio": 89.}},
+               "live": {"graines": list(gpu19.GRAINES19), "episodes": episodes,
+                        "comparaison": {"complet": True, "par_jeu": par_jeu,
+                                        "moyenne_4_jeux": {"bornes": {"11c": [.3, .3], "19": [.62, .62]}}}}}
+    seuils = gpu19.gates19(rapport)
+    assert seuils["technique"]["boot"] is False and seuils["competitif"]["trois_jeux_sur_quatre"]
+    assert seuils["rupture"]["controleur_joue"] and not seuils["rupture"]["age_sdk_200ms"]
+    assert seuils["succes"] is False and seuils["seuil_envoi"] is False
+    brut = seuils["bruts"]["19"]["off_line"][0]
+    assert brut["brut"] == 900 and brut["bloque"] == pytest.approx(.2)
+    assert seuils["mesures"]["phase19"]["pilote_decisions19"] == 5*len(jeux)*len(gpu19.GRAINES19)
+    rapport["boot_s"] = 500.
+    assert gpu19.gates19(rapport)["succes"] is True
+
+
+def test_candidate_code_is_the_17c_library_then_phase18_then_phase19():
+    code = code19()
+    assert code.index("class Architecte17C") < code.index("class AgentPhase18") < code.index("class AgentPhase19")
+    assert code.rstrip().endswith("Agent = AgentPhase19") and "from agent." not in code
+    assert MODULES19[-2:] == ("perception19", "phase19")
+    assert set(codes19()) == {"11c", "19"}
+
+
+def test_bench_notebook_is_private_offline_and_keeps_the_witness(tmp_path):
+    source = tmp_path/"source"
+    source.mkdir()
+    cellules = [{"id": i, "cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": "x=1"}
+                for i in ("gga-setup", "gga-phase13-chromium")]
+    (source/"ref.ipynb").write_text(json.dumps({"cells": cellules, "metadata": {}, "nbformat": 4, "nbformat_minor": 5}))
+    (source/"kernel-metadata.json").write_text(json.dumps({
+        "id": "x/y", "code_file": "ref.ipynb", "machine_shape": "NvidiaRtxPro6000",
+        "competition_sources": ["generalist-gaming-agent"]}))
+    empreintes = preparer19(source, tmp_path/"banc", "abc", "banc")
+    meta = json.loads((tmp_path/"banc"/"kernel-metadata.json").read_text())
+    assert meta["is_private"] and not meta["enable_internet"] and meta["id"] == "matteobiyikli/gga-phase19-banc"
+    assert set(empreintes["bras"]) == {"11c", "19"} and empreintes["moteur"] == MOTEURS19[0]["nom"]
+    cellule = json.loads((tmp_path/"banc"/"gga-phase19-banc.ipynb").read_text())["cells"][-1]["source"]
+    assert "campagne19(" in cellule and "from evaluation." not in cellule and "competitions submit" not in cellule
+    compile(cellule, "banc19.py", "exec")
+    qualif = preparer19(source, tmp_path/"q", "abc", "qualification")
+    assert qualif["nature"] == "qualification"
+
+
+def test_no_public_game_branch_in_the_phase19_agent():
+    from notebooks.generer_phase11 import RACINE11
+    for chemin in ("agent/phase19.py", "agent/perception19.py", "evaluation/phase19_gpu.py"):
+        texte = (RACINE11/chemin).read_text(encoding="utf8").lower()
+        if chemin.startswith("agent/"):
+            assert not re.search(r"asteroid|blarglike|cavebots|off_line|game_id", texte), chemin
