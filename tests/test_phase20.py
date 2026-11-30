@@ -122,3 +122,37 @@ def test_bilan_reports_boot_limits_and_never_allows_sending():
     assert b["technique"] == {"boot": False, "boot_dur": True, "vram": True, "episodes_sans_erreur": True}
     assert b["seuil_envoi"] is False and set(b["mesures"]) == set(BRAS20)
     assert LIMITES20["boot_dur_s"] == 900 and b["comparaison"]["complet"]
+
+
+def test_b20_engine_drops_the_mtp_head_only():
+    b19 = g20.MOTEURS19[1]
+    assert "arguments_mtp" in b19 and "arguments_mtp" not in g20.MOTEUR_B20
+    assert g20.MOTEUR_B20["modele"] == b19["modele"] and g20.MOTEUR_B20["arguments"] == b19["arguments"]
+    assert not g20.MOTEUR_B20.get("temoin") and "sans-mtp" in g20.MOTEUR_B20["nom"]
+
+
+@avec_source
+def test_probe_notebook_boots_b20_first_and_captures_every_game(tmp_path):
+    e = g20.preparer_sonde20(SOURCE, tmp_path, "test", budget_s=900)
+    meta = json.loads((tmp_path/"kernel-metadata.json").read_text())
+    nb = json.loads((tmp_path/meta["code_file"]).read_text())
+    assert e["moteurs"] == [g20.MOTEUR_B20["nom"], g20.MOTEUR_A20["nom"]] and e["budget_s"] == 900
+    assert g20.V312 in meta["dataset_sources"] and g20.V253 in meta["dataset_sources"]
+    assert not meta["enable_internet"] and meta["is_private"]
+    principal = nb["cells"][-1]["source"]
+    assert "installer20(" in principal and "list(JEUX_INEDITS20)" in principal and "budget_s=900" in principal
+    assert "prechauffer20('/kaggle/input/models/driessmit1')" in nb["cells"][1]["source"]
+    for c in nb["cells"]:
+        compile(c["source"], c["id"], "exec")
+
+
+@avec_source
+def test_corpus_notebook_is_cpu_only_and_its_policy_names_no_game(tmp_path):
+    e = g20.preparer_corpus20(SOURCE, tmp_path, secondes=30)
+    meta = json.loads((tmp_path/"kernel-metadata.json").read_text())
+    nb = json.loads((tmp_path/meta["code_file"]).read_text())
+    assert e == {"secondes": 30, "graine": 20031} and not meta["enable_gpu"] and meta["model_sources"] == []
+    assert "corpus20(jeu20, 20031, 30," in nb["cells"][-1]["source"]
+    texte = g20.CORPUS20.lower()
+    assert not any(mot in texte for mot in ("asteroid", "blarglike", "cavebots", "off_line", "esquive", "donjon"))
+    compile(g20.CORPUS20, "corpus", "exec")

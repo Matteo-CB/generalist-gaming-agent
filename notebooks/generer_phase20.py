@@ -303,6 +303,107 @@ Path("/kaggle/working/phase20-sonde.json").write_text(json.dumps(etat20, ensure_
     return empreintes
 
 
+# Frame corpus for the offline development of the avatar tracker: every observation of a short episode per game,
+# with the keys held and the reply sent at each tick. The input policy is generic (start inputs, then held
+# direction keys, clicks and idle spans); it reads nothing game-specific.
+CORPUS20 = """
+import io, os, random
+from PIL import Image
+from gga.game import Game
+from gga.spec import load_games
+
+DEPARTS20 = (("press_key", {"key": "Enter"}), ("press_key", {"key": "Space"}), ("click", None),
+             ("press_key", {"key": "x"}), ("click", .56))
+TOUCHES20 = ("ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "a", "d", "w", "s")
+
+
+def corpus20(jeu, graine, secondes, racine):
+    os.environ["GGA_SEED"] = str(graine)
+    rng = random.Random(graine)
+    dossier = Path(racine)/jeu
+    dossier.mkdir(parents=True, exist_ok=True)
+    partie, lignes, i, tour = Game(jeu), [], 0, 0
+    try:
+        partie.initialize({"minutes": secondes/60, "wall_s": secondes+85})
+        while not partie.is_terminal():
+            obs = partie.get_observation()
+            if partie.is_terminal() or obs.info.get("remaining_s") == 0:
+                break
+            w, h = int(obs.info.get("width", 1600)), int(obs.info.get("height", 1000))
+            if obs.image:
+                with Image.open(io.BytesIO(obs.image)) as image:
+                    image.convert("RGB").resize((448, round(448*h/w))).save(dossier/f"{i:04d}.jpg", quality=82)
+            if obs.program_left_s > .05:
+                outil, params = "skip", {}
+            elif obs.elapsed_s < 5 or tour % 40 < 3:
+                outil, params = DEPARTS20[tour % len(DEPARTS20)]
+                if outil == "click":
+                    params = {"x": w//2, "y": int(h*(params or .5))}
+                tour += 1
+            else:
+                tirage = rng.random()
+                if tirage < .62:
+                    outil, params = "hold_keys", {"keys": [rng.choice(TOUCHES20)],
+                                                  "duration_ms": rng.choice((200, 400, 600, 1000))}
+                elif tirage < .72:
+                    outil, params = "press_key", {"key": rng.choice(TOUCHES20[:4]), "hold_ms": 100}
+                elif tirage < .84:
+                    outil, params = "click", {"x": rng.randrange(w), "y": rng.randrange(h)}
+                elif tirage < .90:
+                    outil, params = "move", {"x": rng.randrange(w), "y": rng.randrange(h)}
+                else:
+                    outil, params = "wait", {"duration_ms": rng.choice((400, 800))}
+                tour += 1
+            recu = partie.handle_tool(outil, params)
+            lignes.append({"i": i, "t": obs.elapsed_s, "frame": obs.frame, "held": obs.held, "outil": outil,
+                           "params": params, "ok": recu.get("ok"), "effet_frame": recu.get("frame"),
+                           "meilleur": partie.best_value})
+            i += 1
+    finally:
+        partie.stop()
+    (dossier/"index.json").write_text(json.dumps({"jeu": jeu, "graine": graine, "largeur": w, "hauteur": h,
+        "description": obs.info.get("description"), "controls": obs.info.get("controls"), "lignes": lignes}))
+    return len(lignes)
+"""
+
+
+def preparer_corpus20(source, destination, *, secondes=60, graine=20031, slug="gga-phase20-corpus"):
+    """CPU notebook that records the frame corpus of the 4 public and the 7 new games."""
+    meta = json.loads((source/"kernel-metadata.json").read_bytes())
+    notebook = json.loads((source/meta["code_file"]).read_bytes())
+    cellules = {c["id"]: c for c in notebook["cells"]}
+    meta.pop("id_no", None)
+    meta.pop("machine_shape", None)
+    meta.update(id="matteobiyikli/"+slug, title=slug.replace("-", " "), code_file=slug+".ipynb", is_private=True,
+                enable_internet=False, enable_gpu=False, kernel_sources=[], model_sources=[],
+                dataset_sources=["carsonrodrigues/py312-portable", *NAVIGATEUR18])
+    corps = "\n".join(aplatir15b(RACINE11/chemin, ("agent.", "evaluation.", "outils.")) for chemin in BLOCS_BANC20)
+    appel = f"""
+installer20(Path('/kaggle/working/jeux_banc20'))
+bilan_corpus20 = {{}}
+for jeu20 in sorted(s.id for s in load_games().values() if s.published)+list(JEUX_INEDITS20):
+    try:
+        bilan_corpus20[jeu20] = corpus20(jeu20, {graine}, {secondes}, '/kaggle/working/corpus20')
+    except Exception as exc20:
+        bilan_corpus20[jeu20] = f'{{type(exc20).__name__}}: {{exc20}}'
+    print(jeu20, bilan_corpus20[jeu20], flush=True)
+import shutil
+shutil.make_archive('/kaggle/working/corpus20', 'zip', '/kaggle/working/corpus20')
+shutil.rmtree('/kaggle/working/corpus20')
+Path('/kaggle/working/phase20-corpus.json').write_text(json.dumps(bilan_corpus20))
+"""
+    jeux, _ = cellule_jeux20(RACINE11/"evaluation/jeux_banc20")
+    notebook["cells"] = [cellules["gga-setup"], cellules["gga-phase13-chromium"], jeux,
+                         cellule18("gga-phase20-corpus", "import sys, json\nfrom pathlib import Path\n"+corps+"\n"
+                                   + CORPUS20+appel)]
+    for cellule in notebook["cells"]:
+        cellule.update(outputs=[], execution_count=None)
+    destination.mkdir(parents=True, exist_ok=True)
+    for nom, contenu in ((meta["code_file"], notebook), ("kernel-metadata.json", meta)):
+        (destination/nom).write_text(json.dumps(contenu, ensure_ascii=False, indent=2)+"\n", encoding="utf8")
+    return {"secondes": secondes, "graine": graine}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
