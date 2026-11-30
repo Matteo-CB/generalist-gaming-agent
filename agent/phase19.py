@@ -45,6 +45,8 @@ BLOCAGE_REJET19 = 30.
 VIE_MIN19 = 3.
 RELANCE_FIN19 = 1.5
 ECART_RELANCE19 = 3.
+REANCRAGE19 = .5
+REANCRAGE_MIN19 = .12
 LIGNES19 = {"type": "array", "minItems": 1, "maxItems": 16, "items": {"type": "string", "maxLength": 110}}
 SOURCE19 = "source containing def step(frame, api, mem)"
 LIGNES_TEXTE19 = ("lines: the source of def step(frame, api, mem), one Python line per array item, each item keeping "
@@ -85,6 +87,13 @@ class Architecte19(Architecte17C):
 
     def controller_instructions(self, instruction, cap, ops, geometry):
         return super().controller_instructions(instruction, cap, ops, geometry).replace(SOURCE19, LIGNES_TEXTE19)
+
+    def prepare(self, images, clusters, cap, ops, brief, scene, geometry):
+        proposer = super().prepare(images, clusters, cap, ops, brief, scene, geometry)
+
+        def ancrer(diagnostic, precedent):
+            return reancrer19(proposer(diagnostic, precedent), clusters, scene, self.journal)
+        return ancrer
 
     def request(self, text, images, limit, schema=None):
         data = {"model": self.modele, "temperature": 0, "max_tokens": limit,
@@ -133,6 +142,25 @@ def lignes_vers_source19(texte):
         objet["source"] = entete19("\n".join(lignes))
         return json.dumps(objet, ensure_ascii=False)
     return texte
+
+
+def reancrer19(texte, clusters, scene, journal):
+    """Anchor a Python controller on the most causal body when the chosen one barely answered the commands."""
+    try:
+        objet = json.loads(texte)
+    except (TypeError, ValueError):
+        return texte
+    if type(objet) is not dict or objet.get("mode") != "python" or scene.get("camera_centered"):
+        return texte
+    corps = [c for c in clusters if not c.in_hud]
+    meilleur = max(corps, key=lambda c: c.causal_motion, default=None)
+    choisi = next((c for c in clusters if c.identifiant == objet.get("avatar_id")), None)
+    if (meilleur is None or meilleur.causal_motion < REANCRAGE_MIN19 or choisi is meilleur
+            or (choisi is not None and not choisi.in_hud and choisi.causal_motion >= REANCRAGE19*meilleur.causal_motion)):
+        return texte
+    journal.append({"reancre": f"{objet.get('avatar_id')}->{meilleur.identifiant}", "ms": 0.})
+    objet["avatar_id"] = meilleur.identifiant
+    return json.dumps(objet, ensure_ascii=False)
 
 
 def synthese19(architect, adjusted, holdout, timeline, pairs, cap, ops, viewport, brief):
@@ -387,7 +415,8 @@ class AgentPhase19(AgentPhase18):
                                   "diagnostic": str(essai.get("diagnostic") or "")[:160],
                                   "reponse": str(essai.get("reponse") or "")[:900]})
         self.statistiques["ecriture_ms19"] += round(sum(e.get("ms", 0.) for e in journal))
-        self.statistiques["requetes_architecte19"] += len(journal)
+        self.statistiques["requetes_architecte19"] += sum("reancre" not in e for e in journal)
+        self.statistiques["reancrages19"] += sum("reancre" in e for e in journal)
         if partie != self.index_partie or pilote is None:
             self.statistiques["syntheses_sans_pilote19"] += 1
             return

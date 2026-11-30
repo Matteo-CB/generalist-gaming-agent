@@ -583,3 +583,33 @@ def test_game_over_without_start_input_restarts_with_the_brief_key(monde19):
     assert ["Enter"] in touches
     premiere = next(t for t, a in m.emises() if any(p.get("keys") == ["Enter"] for p in a.params.get("steps", ())))
     assert premiere < 20.
+
+
+# --------------------------------------------------------------------------- cycle 3
+
+def grappe(ident, mouvement, hud=False):
+    return types.SimpleNamespace(identifiant=ident, causal_motion=mouvement, in_hud=hud)
+
+
+def test_controller_is_anchored_on_the_most_causal_body_only_when_the_choice_barely_moved():
+    grappes = [grappe("C0", .02), grappe("C1", .40), grappe("C2", .30), grappe("C3", .9, hud=True)]
+    journal = []
+    reponse = lambda ident: json.dumps({"mode": "python", "avatar_id": ident, "source": "def step(frame, api, mem):\n    return 'wait'"})
+    assert json.loads(phase19.reancrer19(reponse("C0"), grappes, {}, journal))["avatar_id"] == "C1"
+    assert json.loads(phase19.reancrer19(reponse("C3"), grappes, {}, journal))["avatar_id"] == "C1"
+    assert journal == [{"reancre": "C0->C1", "ms": 0.}, {"reancre": "C3->C1", "ms": 0.}]
+    assert phase19.reancrer19(reponse("C2"), grappes, {}, journal) == reponse("C2")
+    assert phase19.reancrer19(reponse("C0"), grappes, {"camera_centered": True}, journal) == reponse("C0")
+    calme = [grappe("C0", .02), grappe("C1", .05)]
+    assert phase19.reancrer19(reponse("C0"), calme, {}, journal) == reponse("C0")
+    abstention = '{"mode":"vlm_only","reason":"menu"}'
+    assert phase19.reancrer19(abstention, grappes, {}, journal) == abstention and len(journal) == 2
+
+
+def test_architect_prepare_wraps_the_proposal_with_the_anchor_rule(monkeypatch):
+    grappes = [grappe("C0", .01), grappe("C1", .5)]
+    monkeypatch.setattr(phase19.Architecte17C, "prepare",
+                        lambda self, *a: (lambda d, p: json.dumps({"mode": "python", "avatar_id": "C0", "source": "x"})))
+    a = Architecte19("http://x", None)
+    proposer = a.prepare([], grappes, None, {}, "brief", {}, None)
+    assert json.loads(proposer("", ""))["avatar_id"] == "C1" and a.journal[-1]["reancre"] == "C0->C1"
