@@ -17,7 +17,8 @@ from agent.phase16a import synthese16
 from agent.phase16b import pixels16b
 from agent.phase17c import VALIDATION17C, Architecte17C, Capture17C, Pilot17C, compile_pilot17c, lag17c
 from agent.phase18 import (
-    CALME18, COACH18, COACH_ALERTE18, COACH_SYSTEME18, TRANSITION18, AgentPhase18, regle_score18,
+    CALME18, COACH18, COACH_ALERTE18, COACH_SYSTEME18, PAUSE18, TAP18, TRANSITION18, AgentPhase18, compiler18,
+    regle_score18,
 )
 from agent.perception19 import Mouvement19, gris19, ressemblance19
 from agent.protocole import Action
@@ -41,6 +42,9 @@ BUDGET19_MS = 25.
 EJECTIONS19 = 3
 VIE_REFERENCE19 = 30.
 BLOCAGE_REJET19 = 30.
+VIE_MIN19 = 3.
+RELANCE_FIN19 = 1.5
+ECART_RELANCE19 = 3.
 LIGNES19 = {"type": "array", "minItems": 1, "maxItems": 16, "items": {"type": "string", "maxLength": 110}}
 SOURCE19 = "source containing def step(frame, api, mem)"
 LIGNES_TEXTE19 = ("lines: the source of def step(frame, api, mem), one Python line per array item, each item keeping "
@@ -108,6 +112,16 @@ class Architecte19(Architecte17C):
             self.journal.append(entree)
 
 
+def entete19(source):
+    """Add the step header the 125B often leaves out, indenting a body written at column zero."""
+    if source.lstrip().startswith("def step("):
+        return source
+    lignes = [l for l in source.split("\n") if l.strip()]
+    if lignes and not all(l[:1].isspace() for l in lignes):
+        lignes = ["    "+l for l in lignes]
+    return "\n".join(["def step(frame, api, mem):", *lignes])
+
+
 def lignes_vers_source19(texte):
     """Rewrite a controller reply carrying `lines` into the `source` field the 17C validation reads."""
     try:
@@ -116,7 +130,7 @@ def lignes_vers_source19(texte):
         return texte
     if type(objet) is dict and isinstance(objet.get("lines"), list) and all(type(x) is str for x in objet["lines"]):
         lignes = objet.pop("lines")
-        objet["source"] = "\n".join(lignes)
+        objet["source"] = entete19("\n".join(lignes))
         return json.dumps(objet, ensure_ascii=False)
     return texte
 
@@ -153,6 +167,7 @@ class AgentPhase19(AgentPhase18):
         self.debut_vie19 = 0.
         self.etat_precedent19 = "UNKNOWN"
         self.autopsie19 = None
+        self.debut_fin19 = None
         self.etats19 = {}
         self.ms_pilote19 = deque(maxlen=256)
 
@@ -194,6 +209,7 @@ class AgentPhase19(AgentPhase18):
         etat, avant = self.etat_semantique, self.etat_precedent19
         self.etats19[etat] = self.etats19.get(etat, 0)+1
         if etat == "GAME_OVER" and avant != "GAME_OVER":
+            self.debut_fin19 = t
             self._fin_vie19(t)
         if etat == "PLAYING" and avant in {"MENU", "GAME_OVER", "SHOP"}:
             self.debut_vie19 = t
@@ -202,6 +218,10 @@ class AgentPhase19(AgentPhase18):
 
     def _fin_vie19(self, t):
         duree = t-self.debut_vie19
+        if duree < VIE_MIN19:
+            # A verdict that flips back within seconds is a misread screen, not a life.
+            self.statistiques["vies_breves19"] += 1
+            return
         self.autopsie19 = duree
         self.statistiques["vies19"] += 1
         if not self.pilote_vie19:
@@ -241,6 +261,21 @@ class AgentPhase19(AgentPhase18):
         if transition is not None:
             # The pending start input keeps its place: Phase 18 opens a new one only when none is pending.
             self.transition18 = transition
+
+    def _relancer18(self, obs, t, largeur, hauteur, reste):
+        """Phase 18 restart, plus the restart key of the brief 1.5 s into a game over when no start input is known."""
+        action = super()._relancer18(obs, t, largeur, hauteur, reste)
+        if (action is not None or self.etat_semantique != "GAME_OVER" or self.start_macro18 or not self.relance13b
+                or self.debut_fin19 is None or t-self.debut_fin19 < RELANCE_FIN19
+                or t-self.derniere_relance13b < ECART_RELANCE19):
+            return action
+        cle = self.relance13b[self.statistiques["relances_fin19"] % len(self.relance13b)]
+        action = compiler18([cle], self.cap, self.ops12, largeur, hauteur, horizon=TAP18+PAUSE18, tap=True)
+        if action is None or action.tool == "skip":
+            return None
+        self.derniere_relance13b = t
+        self.statistiques["relances_fin19"] += 1
+        return self._programmer18(action, (cle,), t, "tap", None, None, TAP18+PAUSE18)
 
     def _texte18(self, obs, t):
         stable, dyn = super()._texte18(obs, t)

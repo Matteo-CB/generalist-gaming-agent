@@ -19,7 +19,8 @@ LIMITES19 = {"boot_s": 540, "ram_gio": 125, "vram_gio": 92}
 BLOQUES19 = ("MENU", "GAME_OVER")
 COMPTEURS19 = ("syntheses19", "pilotes_valides19", "pilote_decisions19", "rendus19", "retraits19", "vies19",
                "autopsies19", "retour_ouverture19", "depart_sans_mouvement19", "mouvement19", "acteur_abandonne19",
-               "synthese_erreurs19", "syntheses_sans_pilote19", "requetes_architecte19", "ecriture_ms19")
+               "synthese_erreurs19", "syntheses_sans_pilote19", "requetes_architecte19", "ecriture_ms19",
+               "vies_breves19", "relances_fin19")
 INSTRUMENTATION19 = INSTRUMENTATION18+'''
 class Agent(Agent):
     def step(self, obs, tools):

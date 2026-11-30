@@ -551,3 +551,35 @@ def test_no_public_game_branch_in_the_phase19_agent():
         texte = (RACINE11/chemin).read_text(encoding="utf8").lower()
         if chemin.startswith("agent/"):
             assert not re.search(r"asteroid|blarglike|cavebots|off_line|game_id", texte), chemin
+
+
+# --------------------------------------------------------------------------- cycle 2
+
+def test_missing_step_header_is_added_to_real_cycle1_bodies():
+    indente = ["    pos = api.find_template()", "    if pos is None:", "        return 'continue'",
+               "    return 'ArrowRight'"]
+    colonne = ["key = api.grid_bfs(['C8'], ['C0', 'C1'])", "return key if key else 'continue'"]
+    for lignes in (indente, colonne):
+        source = json.loads(lignes_vers_source19(json.dumps({"mode": "python", "avatar_id": "C4", "lines": lignes})))
+        assert source["source"].startswith("def step(frame, api, mem):\n    ")
+        Sandbox19(source["source"])
+    complet = ["def step(frame, api, mem):", "    return 'wait'"]
+    assert phase19.entete19("\n".join(complet)) == "\n".join(complet)
+
+
+def test_flicker_between_verdicts_is_not_a_life(monde19):
+    agent = monde19(Acteur()).pas(2).agent
+    agent.debut_vie19 = 10.
+    agent._fin_vie19(11.)
+    assert agent.vies_acteur19 == [] and agent.statistiques["vies_breves19"] == 1 and agent.autopsie19 is None
+
+
+def test_game_over_without_start_input_restarts_with_the_brief_key(monde19):
+    backend = Acteur(plans=[["ArrowUp"]], see="GAME OVER screen", coach="STATE: GAME_OVER\nSTRATEGY: restart")
+    m = monde19(backend, controles="Use ArrowUp to jump. Press Enter to restart.", regle=lambda *a: None)
+    assert jusqua(m, lambda: m.agent.statistiques["relances_fin19"] >= 1, 30)
+    assert m.agent.start_macro18 is None and m.agent.relance13b == ("Enter",)
+    touches = [p["keys"] for _, a in m.emises() for p in a.params.get("steps", ())]
+    assert ["Enter"] in touches
+    premiere = next(t for t, a in m.emises() if any(p.get("keys") == ["Enter"] for p in a.params.get("steps", ())))
+    assert premiere < 20.
