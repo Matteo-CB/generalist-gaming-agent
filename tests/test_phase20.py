@@ -162,6 +162,7 @@ def test_corpus_notebook_is_cpu_only_and_its_policy_names_no_game(tmp_path):
 import ast
 import json
 import random
+from types import SimpleNamespace
 from pathlib import Path
 
 import numpy as np
@@ -535,3 +536,166 @@ def test_true_static_screen_is_tested_rarely_and_stays_blocked(monde20):
     m.pas(150)
     assert a.statistiques["refutations20"] == 0 and a.etat_semantique == "GAME_OVER"
     assert 1 <= a.statistiques["tests_verdict20"] <= 2 and a.statistiques["sondes20"] <= 8
+
+
+# ---------------------------------------------------------------------- cycle 2: standing objects, clocks, cost
+
+
+def test_standing_objects_are_ranked_by_credit_then_rarity_and_dropped_when_deadly():
+    suivi = per20.Suivi20()
+    assert jouer(suivi, REMAP, chute=False) > .6           # two look-alike objects that never move
+    cibles = suivi.cibles()
+    assert len(cibles) == 2 and all(c[3] == 0 for c in cibles)
+    assert sorted(round(c[0]*448/100) for c in cibles) == [1, 3] and not suivi.temps_reel()
+    # Walk the avatar next to the right-hand object: the touch is remembered, a score event credits its look.
+    ax, ay = (v*s for v, s in zip(suivi.position(), (448, 280)))
+    t = suivi.t
+    while abs(ax-278) > 2 or abs(ay-80) > 2:
+        ax += max(-30, min(30, 278-ax))
+        ay += max(-30, min(30, 80-ay))
+        t += .2
+        suivi.observer(scene(ax, ay, [[100, 30], [300, 80]]), t)
+    assert suivi.position() is not None and suivi.contacts and suivi.contacts[-1][0] == t
+    suivi.recompense(t)
+    assert suivi.gains and suivi.gains[0][1] == 1 and suivi.cibles()[0][3] == 1
+    assert suivi.bilan()["gains"][0][1] == 1
+    # The same look then kills twice: it is no longer offered as a target.
+    suivi.dommage(t)
+    suivi.dommage(t)
+    assert suivi.cibles() == []
+
+
+def test_salient_objects_ignore_scenery_text_bands_and_long_shapes():
+    a = np.zeros((per20.H20, per20.L20, 3), np.uint8)
+    a[:] = (20, 30, 60)
+    a[2:6, 10:40] = (255, 255, 255)                       # HUD band
+    a[40:44, 50:54] = (250, 220, 0)                       # one of a kind
+    a[60:63, 100:104] = (0, 250, 90)
+    a[70:73, 20:24] = (0, 250, 90)                        # two of this look
+    a[20:22, 60:120] = (200, 40, 40)                      # a long bar: scenery
+    a[80:99, 120:160] = (90, 90, 90)                      # a large block: scenery
+    lignes = per20.saillants20(a)
+    assert [(round(x), round(y), n) for x, y, _, _, n in lignes] == [(52, 42, 1), (102, 61, 2), (22, 71, 2)]
+
+
+def test_tracker_knows_when_the_world_moves_by_itself():
+    suivi = per20.Suivi20()
+    jouer(suivi, REMAP, pas=60)                            # two bodies fall whatever the keys
+    assert suivi.temps_reel()
+
+
+def test_progress_ignores_clocks_and_a_scrolling_camera():
+    progres = per20.Progres20()
+    base = np.asarray(scene(100, 100).resize((per20.L20, per20.H20))).copy()
+    for i in range(100):                                   # a timer cell that changes on every frame
+        image = base.copy()
+        image[1:5, 20:28] = (255, 255, 0) if i % 2 else (0, 0, 0)
+        progres.observer(image, i*.2)
+    assert progres.taux_score(10., 20.) == 0.              # once learnt, the clock is no score
+    image = base.copy()
+    image[1:5, 20:28] = (255, 255, 0)
+    image[1:5, 120:150] = (255, 0, 255)                    # a counter elsewhere changes once
+    assert progres.observer(image, 20.) is True
+    assert progres.taux_score(19.9, 20.1) > 0.
+    avant = len(progres.evenements)
+    for i in range(1, 11):                                 # ten new layouts in two seconds: a camera, not progress
+        defile = base.copy()
+        defile[20:90, :16*i] = (200, 200, 200)
+        defile[1:5, 20:28] = (255, 255, 0) if i % 2 else (0, 0, 0)
+        defile[1:5, 120:150] = (255, 0, 255)
+        progres.observer(defile, 20.+i*.2)
+    assert len(progres.evenements)-avant <= 1
+
+
+def test_dry_run_targets_come_from_the_frame_and_exclude_the_avatar():
+    cadre = np.asarray(scene(220, 150, [[100, 60], [300, 200]]))
+    pilote = p20.Pilot20.__new__(p20.Pilot20)
+    pilote.direct20, pilote.controles20 = None, {}
+    pilote.cap20 = SimpleNamespace(cles={"left": "ArrowLeft", "right": "ArrowRight"})
+    base = {"moving_objects": lambda: ()}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(p20.Pilot17C, "bind_api", lambda self, api, rgb, avatar, evidence: api)
+        api = pilote.bind_api(base, cadre, (220., 150.), None)
+    cibles = api["targets"]()
+    assert len(cibles) == 2 and all(len(c) == 6 for c in cibles)
+    assert {(round(c[0]/100), round(c[1]/100)) for c in cibles} == {(1, 1), (3, 2)}
+    pilote.direct20 = lambda: ((.5, .5), [], [(.25, .2, .002, 1), (.7, .7, .002, 0)])
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(p20.Pilot17C, "bind_api", lambda self, api, rgb, avatar, evidence: api)
+        en_jeu = pilote.bind_api(base, cadre, (220., 150.), None)["targets"]()
+    assert round(en_jeu[0][0]) == round(.25*447) and len(en_jeu) == 2   # the tracker's order is kept
+
+
+def test_real_time_worlds_are_probed_late_and_once(monde20, monkeypatch):
+    monkeypatch.setattr(per20.Suivi20, "temps_reel", lambda self: True)
+    backend = Acteur(plans=[["Space"]], coach="STATE: PLAYING\nMECHANICS: arrows move")
+    m = monde20(backend, controles="Arrow keys move. Press Space to jump.", regle=remappe)
+    a = m.agent
+    jusqua(m, lambda: False, a.debut_vie19+p20.SONDE_TEMPS_REEL20-1.)
+    assert a.statistiques["sondes20"] == 0
+    jusqua(m, lambda: False, m.t+30.)
+    assert a.sondes20 == 1 and 1 <= a.statistiques["sondes20"] <= 4
+
+
+def test_failed_syntheses_are_spaced_further_and_further(monde20):
+    backend = Acteur(plans=[["ArrowRight"], ["ArrowLeft"]], coach="STATE: PLAYING\nMECHANICS: arrows move")
+    m = monde20(backend, regle=Monde.continu)
+    auteur = Auteur()
+    auteur.source = "def step(frame, api, mem):\n    return 'continue'"        # never a valid controller
+    m.agent.fabrique_architecte19 = lambda: auteur
+    assert jusqua(m, lambda: len(auteur.vues) >= 3, 200.)
+    assert m.agent.echecs20 >= 2 and m.agent.pilote19 is None
+    assert m.t >= 12+15+30                                   # 15 s then 30 s between the three attempts
+
+
+def test_a_body_crossing_the_hud_band_is_not_a_score_event():
+    progres = per20.Progres20()
+    base = np.asarray(scene(100, 100).resize((per20.L20, per20.H20))).copy()
+    progres.observer(base, 0.)
+    for i in range(1, 6):
+        image = base.copy()
+        image[2:7, 60+8*i:66+8*i] = (90, 200, 255)        # the avatar slides along the top band
+        boite = (60+8*i, 2, 65+8*i, 6)
+        assert progres.observer(image, i*.2, [boite, (52+8*i, 2, 57+8*i, 6)]) is False
+    image = base.copy()
+    image[2:7, 20:30] = (255, 255, 0)                      # a counter changes while nothing moves there
+    assert progres.observer(image, 1.4, [(140, 50, 150, 60)]) is True
+
+
+def test_controller_without_any_score_event_gives_the_game_back_for_as_long_as_it_held_it(monde20):
+    backend = Acteur(plans=[["ArrowRight"], ["ArrowLeft"]], coach="STATE: PLAYING\nMECHANICS: arrows move")
+    m = monde20(backend, regle=Monde.continu)
+    auteur = Auteur()
+    m.agent.fabrique_architecte19 = lambda: auteur
+    assert jusqua(m, lambda: m.agent.pilote19 is not None, 60)
+    a, t = m.agent, m.t
+    a.reference20, a.revue20, a.debut_pilote20 = None, t, t-40.
+    a.progres20.scores.clear()
+    a.progres20.evenements.extend((t-k, .5) for k in range(1, 30, 3))     # new scenes only
+    assert a._comparer20(a.derniere_observation20, t) is not None and a.pilote19 is None
+    assert a.decisions20[-1]["verdict"].startswith("sans_progres") and a.bloque19 == pytest.approx(t+40.)
+
+
+def test_score_line_of_the_coach_is_read_and_rates_ignore_restarts():
+    assert p20.lire_score20("SCORE: 1,250\nSTATE: PLAYING") == 1250.
+    assert p20.lire_score20("STATE: PLAYING\nScore: $ 85") == 85.
+    assert p20.lire_score20("SCORE: 12.5") == 12.5
+    assert p20.lire_score20("SCORE: none\nSTATE: MENU") is None and p20.lire_score20("STATE: MENU") is None
+    agent = p20.AgentPhase20.__new__(p20.AgentPhase20)
+    agent.lectures20 = [(0., 10.), (10., 30.), (20., 0.), (30., 15.)]        # a restart between 10 s and 20 s
+    assert agent._gain20(0., 30.) == pytest.approx(60*35/30)
+    assert agent._gain20(0., 5.) is None and agent._gain20(0., 10.) == pytest.approx(120.)
+
+
+def test_controller_is_withdrawn_when_the_score_read_on_screen_stops_rising(monde20):
+    backend = Acteur(plans=[["ArrowRight"], ["ArrowLeft"]], coach="STATE: PLAYING\nMECHANICS: arrows move")
+    m = monde20(backend, regle=Monde.continu)
+    auteur = Auteur()
+    m.agent.fabrique_architecte19 = lambda: auteur
+    assert jusqua(m, lambda: m.agent.pilote19 is not None, 60)
+    a, t = m.agent, m.t
+    a.reference20, a.reference_score20, a.revue20, a.debut_pilote20 = None, 40., t, t-35.
+    a.lectures20 = [(t-34., 100.), (t-20., 100.), (t-5., 100.)]
+    a.progres20.scores.append(t-3.)                        # the HUD still flickers: the read score decides
+    assert a._comparer20(a.derniere_observation20, t) is not None and a.pilote19 is None
+    assert a.decisions20[-1]["verdict"].startswith("score_fige") and a.decisions20[-1]["score_lu"] == [0., 40.]

@@ -16,7 +16,7 @@ from urllib.request import Request
 import numpy as np
 
 from agent.autopilot15 import pixels15
-from agent.perception20 import Progres20, Suivi20, grille20
+from agent.perception20 import H20, L20, Progres20, Suivi20, grille20, saillants20
 from agent.phase16a import synthese16
 from agent.phase16b import pixels16b
 from agent.phase17c import VALIDATION17C, Capture17C, Pilot17C, compile_pilot17c, lag17c
@@ -38,15 +38,20 @@ RAPPORT_AB20 = .6            # withdrawn below this share of the actor's progres
 PLANCHER_AB20 = 1.           # progress events per minute under which a rate is not a reference
 STAGNATION20 = 30.           # seconds without any progress event before a controller is withdrawn
 BLOCAGE_AB20 = 10.
+BLOCAGE_MAX20 = 60.
 SONDES20 = 3                 # rounds of control probing per game
 SONDE_MS20 = 300
 SONDE_REPOS_MS20 = 200
-SONDE_DEBUT20 = 1.           # seconds into a life before probing
+SONDE_DEBUT20 = 2.           # seconds into a life before probing a world that waits for the player
+SONDE_TEMPS_REEL20 = 10.     # the same in a world that moves by itself, where one round is the limit
+ECART_MAX20 = 120.           # ceiling of the growing interval between syntheses that keep failing
 DIRECTIONS20 = ("ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "a", "d", "w", "s")
 API20 = (" Extra API, preferred when present: api.player() returns the tracked avatar (x,y) in frame pixels; "
          "api.objects() returns moving bodies as rows x,y,vx,vy,area,ttc nearest first (ttc 99 when not "
          "approaching); api.threats() returns the rows that will reach the avatar within three seconds, soonest "
-         "first; api.targets() returns bodies at rest, nearest first; api.key_toward((x,y)) returns the legal key "
+         "first; api.targets() returns the objects that stand still (pickups, goals, switches, boxes) as rows "
+         "x,y,vx,vy,area,ttc: those whose touch already changed the score first, then the rarest-looking, then "
+         "the nearest; api.key_toward((x,y)) returns the legal key "
          "or 'k1+k2' pair that moves the avatar toward that point according to VERIFIED_KEY_EFFECTS (the keys "
          "may be remapped: never assume ArrowLeft moves left), or 'wait' when already there.")
 
@@ -56,6 +61,9 @@ REFUTATION_ECART20 = 20.     # seconds between two tests of the same blocked sta
 REFUTE20 = 30.               # seconds a refuted verdict is ignored
 APPUI20 = re.compile(r"\b(?:press(?:ing|es)?|hold(?:ing)?|tap|hit|keys?)\s+(?:the\s+)?([0-9A-Za-z])\b(?!\s+(?:key|button)\b)",
                      re.I)
+SCORE20 = (" Before those lines add one line: SCORE: the main score, points or money number shown on the screen "
+           "NOW, digits only, or none.")
+LECTURE20 = re.compile(r"^\s*SCORE\s*:\s*[^\d\n-]{0,3}(-?\d[\d ,]*(?:\.\d+)?)", re.I | re.M)
 SUITE20 = re.compile(r"(?:\bor\b|\band\b|,|/)\s*([0-9A-Z])\b(?![\w'])")
 
 
@@ -78,6 +86,17 @@ def completer_controles20(controles, cles):
     if confirmer:
         ajouts.append("Press "+" or ".join(confirmer)+" to confirm a menu, dialog or tutorial screen.")
     return controles+(" "+" ".join(ajouts) if ajouts else "")
+
+
+def lire_score20(texte):
+    """The number of the SCORE line of a coach reply, or None."""
+    trouve = LECTURE20.search(str(texte))
+    if trouve is None:
+        return None
+    try:
+        return float(trouve[1].replace(" ", "").replace(",", ""))
+    except ValueError:
+        return None
 
 
 def empreinte20(rgb):
@@ -116,7 +135,8 @@ class Pilot20(Pilot17C):
         self.cap20 = cap
         self.positions20 = positions or {}
         self.controles20 = dict(controles or {})    # key -> (dx, dy), unit vectors on the screen
-        self.direct20 = None                        # in play: callable returning (position 0..1 or None, bodies)
+        self.direct20 = None                        # in play: callable returning (position 0..1 or None, bodies,
+                                                    # standing objects)
         self.suivis20 = self.replis20 = 0
 
     def locate(self, rgb, gray):
@@ -143,9 +163,25 @@ class Pilot20(Pilot17C):
         def menaces():
             return tuple(sorted((o for o in objets() if o[5] < 3.), key=lambda o: o[5]))
 
+        memoire = []
+
         def cibles():
-            repos = [o for o in objets() if abs(o[2])+abs(o[3]) < .04*w]
-            return tuple(sorted(repos, key=lambda o: (o[0]-avatar[0])**2+(o[1]-avatar[1])**2))
+            """Standing objects first (ranked by the tracker in play, by rarity then distance on a recorded
+            frame), then the tracked bodies at rest. Computed once per frame."""
+            if memoire:
+                return memoire[0]
+            if self.direct20 is not None:
+                fixes = [(x*(w-1), y*(h-1), 0., 0., aire*w*h, 99.) for x, y, aire, _ in self.direct20()[2]]
+            else:
+                ex, ey = (w-1)/L20, (h-1)/H20
+                lignes = [(pareils, (x*ex-avatar[0])**2+(y*ey-avatar[1])**2, x*ex, y*ey, aire*ex*ey)
+                          for x, y, aire, _, pareils in saillants20(grille20(rgb))]
+                fixes = [(x, y, 0., 0., aire, 99.) for _, d, x, y, aire in sorted(lignes) if d > (.04*w)**2]
+            repos = sorted((o for o in objets() if abs(o[2])+abs(o[3]) < .04*w),
+                           key=lambda o: (o[0]-avatar[0])**2+(o[1]-avatar[1])**2)
+            fixes += [o for o in repos if all(abs(o[0]-f[0])+abs(o[1]-f[1]) > .04*w for f in fixes)]
+            memoire.append(tuple(fixes))
+            return memoire[0]
 
         def vers(point):
             try:
@@ -280,6 +316,9 @@ class AgentPhase20(AgentPhase19):
         self.refutation20 = None                    # (start, onsets before) while a blocked verdict is tested
         self.derniere_refutation20 = -99.
         self.refute_jusqua20 = -99.
+        self.echecs20 = 0                           # syntheses in a row that gave no controller
+        self.reference_score20 = None
+        self.lectures20 = []                        # (game time, score read by the coach on the screen)
 
     def _init13b(self, obs, tools):
         """Legal keys are read from the brief by fixed patterns; a wording they miss must not cripple the agent."""
@@ -322,7 +361,9 @@ class AgentPhase20(AgentPhase19):
         if en_jeu and self.cadre18 is not None:
             self.suivi20.touche(t, touches)
             self.suivi20.observer(self.cadre18, t)
-            self.progres20.observer(grille20(self.cadre18), t)
+            if self.progres20.observer(grille20(self.cadre18), t, self.suivi20.mobiles()):
+                self.suivi20.recompense(t)
+                self.statistiques["evenements_score20"] += 1
             self.statistiques["ticks_jeu20"] += 1
             self.statistiques["suivi_avatar20"] += self.suivi20.position() is not None
         avant = len(self.rejeu19.observations)
@@ -340,6 +381,34 @@ class AgentPhase20(AgentPhase19):
             dyn += "\n"+ligne
             self.statistiques["controles_dans_prompt20"] += 1
         return stable, dyn
+
+    # ------------------------------------------------------------------ score read on the screen
+
+    def _vision_coach18(self, vues, cadre, systeme, texte):
+        return super()._vision_coach18(vues, cadre, systeme+SCORE20, texte)
+
+    def _recevoir_coach18(self, t, maintenant):
+        venir = self.coach_venir
+        if venir is not None and venir[-1].done() and venir[0] == self.index_partie:
+            try:
+                valeur = lire_score20(venir[-1].result()[0])
+            except Exception:                       # the parent counts and reports the failure
+                valeur = None
+            if valeur is not None:
+                self.lectures20.append((float(venir[1]), valeur))
+                del self.lectures20[:-200]
+                self.statistiques["scores_lus20"] += 1
+        super()._recevoir_coach18(t, maintenant)
+
+    def _gain20(self, t0, t1):
+        """Score gained per minute between two game times according to the coach's readings: the sum of the
+        rises between consecutive readings (a restart resets the score, which is not a loss). None without two
+        readings at least eight seconds apart."""
+        lus = [(t, v) for t, v in self.lectures20 if t0 <= t <= t1]
+        if len(lus) < 2 or lus[-1][0]-lus[0][0] < 8.:
+            return None
+        gain = sum(max(0., b[1]-a[1]) for a, b in zip(lus, lus[1:]))
+        return 60.*gain/(lus[-1][0]-lus[0][0])
 
     # ------------------------------------------------------------------ control probing
 
@@ -382,8 +451,12 @@ class AgentPhase20(AgentPhase19):
             self.file_sonde20, self.repos_sonde20 = list(directions), False
             self.statistiques["tests_verdict20"] += 1
         elif self.refutation20 is None:
-            if (self.etat_semantique != "PLAYING" or not restantes or t-self.debut_vie19 < SONDE_DEBUT20
-                    or self.suivi20.camera):
+            # Probing is free while the world waits for the player; where it moves by itself every probe
+            # is time taken from play, so it starts late and stops after one round.
+            reel = self.suivi20.temps_reel()
+            if (self.etat_semantique != "PLAYING" or not restantes or self.suivi20.camera
+                    or t-self.debut_vie19 < (SONDE_TEMPS_REEL20 if reel else SONDE_DEBUT20)
+                    or (reel and self.sondes20 >= 1 and not self.file_sonde20)):
                 self.file_sonde20, self.repos_sonde20 = [], False
                 return None
         if self.repos_sonde20:
@@ -418,7 +491,8 @@ class AgentPhase20(AgentPhase19):
     def _lancer19(self, obs, t, largeur, hauteur):
         if (self.pilote19 is not None or self.futur19 is not None or self.coach_pool is None or not self._jeu19()
                 or self.coach_venir is not None or len(self.rejeu19.observations) < OBSERVATIONS20
-                or t-self.dernier_synth19 < ECART_SYNTHESE20 or t < self.bloque19 or self.syntheses19 >= SYNTHESES20
+                or t-self.dernier_synth19 < min(ECART_MAX20, ECART_SYNTHESE20*2**self.echecs20)
+                or t < self.bloque19 or self.syntheses19 >= SYNTHESES20
                 or self.file_sonde20 or self.repos_sonde20):
             return
         architecte = self._architecte19()
@@ -459,19 +533,23 @@ class AgentPhase20(AgentPhase19):
         return pilote, essais, ms, lag, list(getattr(architecte, "journal", ()))
 
     def _recevoir19(self, t):
-        avant = self.pilote19
+        avant, sans = self.pilote19, self.statistiques["syntheses_sans_pilote19"]
         super()._recevoir19(t)
+        if self.statistiques["syntheses_sans_pilote19"] > sans:
+            self.echecs20 += 1                      # the next synthesis waits twice as long
         pilote = self.pilote19
         if pilote is None or pilote is avant:
             return
+        self.echecs20 = 0
         if isinstance(pilote, Pilot20):
-            pilote.direct20 = lambda: (self.suivi20.position(), self.suivi20.objets())
+            pilote.direct20 = lambda: (self.suivi20.position(), self.suivi20.objets(), self.suivi20.cibles())
         self.version20 += 1
         self.debut_pilote20, self.revue20 = t, t+FENETRE_AB20
         self.decisions_pilote20, self.actions_pilote20 = 0, []
         # The actor's progress rate just before the controller took over is the reference of the comparison.
         debut = max(self.debut_vie19, t-FENETRE_AB20)
         self.reference20 = self.progres20.taux(debut, t) if t-debut >= .5*FENETRE_AB20 else None
+        self.reference_score20 = self._gain20(max(self.debut_vie19, t-2*FENETRE_AB20), t)
         profil = pilote.profile
         self.source20 = profil[1].source if isinstance(profil, tuple) and hasattr(profil[1], "source") else None
 
@@ -503,6 +581,7 @@ class AgentPhase20(AgentPhase19):
         return super()._rendre19(obs, raison)
 
     def _fin_vie19(self, t):
+        self.suivi20.dommage(t)
         pilote = self.pilote19
         super()._fin_vie19(t)
         if pilote is not None and self.pilote19 is None:
@@ -521,9 +600,16 @@ class AgentPhase20(AgentPhase19):
         verdict = {"t": round(t, 1), "version": self.version20, "controleur": round(taux, 2),
                    "acteur": None if reference is None else round(reference, 2)}
         raison = None
+        lu = self._gain20(self.debut_pilote20, t)
+        if lu is not None or self.reference_score20 is not None:
+            verdict["score_lu"] = [None if x is None else round(x, 1) for x in (lu, self.reference_score20)]
         if reference is not None and reference >= PLANCHER_AB20 and taux < RAPPORT_AB20*reference:
             raison = f"battu {taux:.1f}<{reference:.1f}/min"
-        elif t-self.debut_pilote20 >= STAGNATION20 and self.progres20.taux(t-STAGNATION20, t) == 0.:
+        elif lu == 0. and (self.reference_score20 or 0.) > 0. and t-self.debut_pilote20 >= STAGNATION20:
+            # The score read on the screen rose under the actor and has not moved under the controller.
+            raison = f"score_fige 0<{self.reference_score20:.0f}/min"
+        elif t-self.debut_pilote20 >= STAGNATION20 and self.progres20.taux_score(t-STAGNATION20, t) == 0.:
+            # Moving through new scenes is not enough: without one score-like event the actor gets the game back.
             raison = f"sans_progres {STAGNATION20:.0f}s"
         verdict["verdict"] = raison or "garde"
         self.decisions20.append(verdict)
@@ -531,7 +617,9 @@ class AgentPhase20(AgentPhase19):
             self.statistiques["gardes20"] += 1
             return None
         self.statistiques["battus20"] += 1
-        self.bloque19 = t+BLOCAGE_AB20
+        # The actor then plays at least as long as the withdrawn controller did (one minute at most), so an
+        # unproven controller never holds more than half of the game.
+        self.bloque19 = t+min(BLOCAGE_MAX20, max(BLOCAGE_AB20, t-self.debut_pilote20))
         return self._rendre19(obs, raison) or Action("skip", {}, {"phase": "rendu20"})
 
     def _piloter19(self, obs, t, largeur, hauteur, delta):
@@ -551,5 +639,6 @@ class AgentPhase20(AgentPhase19):
         bilan = super().bilan19()
         bilan["phase20"] = {"suivi": self.suivi20.bilan(), "version": self.version20, "sondes": self.sondes20,
                             "decisions_ab": list(self.decisions20[-12:]),
+                            "scores_lus": [[round(t, 1), v] for t, v in self.lectures20[-60:]],
                             "revision_en_attente": self.revision20 is not None}
         return bilan
