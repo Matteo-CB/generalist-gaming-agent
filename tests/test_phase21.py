@@ -345,6 +345,7 @@ def test_a_new_game_starts_clean_and_an_old_coach_reply_is_dropped():
     partie = agent.partie
     agent.step(obs(JEU, 0., {}, brief="Another game."), [])
     assert agent.partie == partie+1 and "old plan" not in agent.notes and agent.statistiques["conseils_perimes"] == 1
+    assert agent.index_partie == agent.partie
     assert len(agent.journal) <= 1 and agent.pas == 1 and agent.candidats == ["tap Space"]
     agent.coach.fil.join()
     agent.step(obs(JEU, 5., {"ok": True, "dropped": [{"tool": None, "code": "reload", "reason": "x"}]},

@@ -624,6 +624,11 @@ class AgentPhase21:
         self.candidats, self.a_marche, self.dernier_candidat = [], None, None
         self.modele_joue = False                  # this stay on the opening screen was handed to the model
 
+    @property
+    def index_partie(self):
+        """Games seen so far, under the name the relay check reads on every agent of this project."""
+        return self.partie
+
     # ---- one decision ----
     def step(self, obs, tools):
         try:
