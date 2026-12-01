@@ -44,6 +44,23 @@ def test_prefetch_reads_only_indexed_shards_then_loose_ones(tmp_path):
 
 
 @avec_source
+def test_candidate_qualification_notebook_serves_only_the_given_source(tmp_path):
+    code = "class Agent:\n    pass\n"
+    e = g20.preparer_qualification_agent20(SOURCE, tmp_path, "test", code, racine=Path.cwd())
+    meta = json.loads((tmp_path/"kernel-metadata.json").read_text())
+    nb = json.loads((tmp_path/meta["code_file"]).read_text())
+    assert [c["id"] for c in nb["cells"]] == ["phase19-chrono", "phase20-prechauffe", "gga-setup", "gga-phase19"]
+    assert e["bras"] == {"20": g20.empreinte20(code)}
+    appel = "import base64, hashlib, zlib\n"+nb["cells"][-1]["source"].rpartition("import base64, hashlib, zlib\n")[2]
+    assert appel.count("campagne19(") == 1 and "phase='20'" in appel and "'qualification'" in appel
+    vu = {}
+    espace = {"campagne19": lambda *a, **k: vu.update(a=a, k=k), "Path": Path, "debut19": 0.}
+    exec(compile(appel, "appel", "exec"), espace)
+    assert vu["a"][2] == {"20": code} and vu["a"][1] == e["bras"] and vu["k"] == {"phase": "20"}
+    assert vu["a"][5] == "qualification"
+
+
+@avec_source
 def test_qualification_notebook_inserts_the_prefetch_before_setup(tmp_path):
     e = g20.preparer_qualification20(SOURCE, tmp_path, "test", racine=Path.cwd())
     meta = json.loads((tmp_path/"kernel-metadata.json").read_text())
@@ -687,15 +704,85 @@ def test_score_line_of_the_coach_is_read_and_rates_ignore_restarts():
     assert agent._gain20(0., 5.) is None and agent._gain20(0., 10.) == pytest.approx(120.)
 
 
-def test_controller_is_withdrawn_when_the_score_read_on_screen_stops_rising(monde20):
+def test_controller_is_withdrawn_when_the_score_read_on_screen_rises_less_than_under_the_actor(monde20):
     backend = Acteur(plans=[["ArrowRight"], ["ArrowLeft"]], coach="STATE: PLAYING\nMECHANICS: arrows move")
     m = monde20(backend, regle=Monde.continu)
     auteur = Auteur()
     m.agent.fabrique_architecte19 = lambda: auteur
     assert jusqua(m, lambda: m.agent.pilote19 is not None, 60)
     a, t = m.agent, m.t
-    a.reference20, a.reference_score20, a.revue20, a.debut_pilote20 = None, 40., t, t-35.
-    a.lectures20 = [(t-34., 100.), (t-20., 100.), (t-5., 100.)]
+    a.reference20, a.reference_score20, a.revue20, a.debut_pilote20 = None, 400., t, t-35.
+    a.lectures20 = [(t-34., 100.), (t-20., 130.), (t-5., 160.)]              # 124 a minute against 400
     a.progres20.scores.append(t-3.)                        # the HUD still flickers: the read score decides
     assert a._comparer20(a.derniere_observation20, t) is not None and a.pilote19 is None
-    assert a.decisions20[-1]["verdict"].startswith("score_fige") and a.decisions20[-1]["score_lu"] == [0., 40.]
+    assert a.decisions20[-1]["verdict"].startswith("score_battu") and a.decisions20[-1]["score_lu"] == [124.1, 400.]
+    assert a.bloque19 == pytest.approx(t+p20.BLOCAGE_SCORE20) and a.fin_pilote20 == pytest.approx(t, abs=.5)
+    # A second withdrawal on the score keeps the actor in charge twice as long.
+    a.pilote19, a.debut_pilote20, a.revue20 = object(), t-35., t
+    a._comparer20(a.derniere_observation20, t)
+    assert a.bloque19 == pytest.approx(t+2*p20.BLOCAGE_SCORE20)
+
+
+def test_read_score_outranks_the_visual_measure_when_the_controller_scores_as_well(monde20):
+    backend = Acteur(plans=[["ArrowRight"], ["ArrowLeft"]], coach="STATE: PLAYING\nMECHANICS: arrows move")
+    m = monde20(backend, regle=Monde.continu)
+    auteur = Auteur()
+    m.agent.fabrique_architecte19 = lambda: auteur
+    assert jusqua(m, lambda: m.agent.pilote19 is not None, 60)
+    a, t = m.agent, m.t
+    a.reference20, a.reference_score20, a.revue20, a.debut_pilote20 = 500., 100., t, t-35.
+    a.lectures20 = [(t-34., 100.), (t-20., 140.), (t-5., 180.)]              # 166 a minute against 100
+    a.progres20.scores.clear()
+    a.progres20.evenements.clear()                         # the visual measure sees nothing at all
+    assert a._comparer20(a.derniere_observation20, t) is None and a.pilote19 is not None
+    assert a.decisions20[-1]["verdict"] == "garde"
+
+
+def lectures(agent, valeurs, pas=12.):
+    """Coach readings of the score, the last one now."""
+    t = agent.dernier_temps
+    agent.lectures20 = [(t-pas*(len(valeurs)-1-i), float(v)) for i, v in enumerate(valeurs)]
+
+
+def test_validated_controller_waits_in_reserve_while_the_actor_scores(monde20):
+    backend = Acteur(plans=[["ArrowRight"], ["ArrowLeft"]], coach="STATE: PLAYING\nMECHANICS: arrows move")
+    m = monde20(backend, regle=Monde.continu)
+    a = m.agent
+    auteur = Auteur()
+    a.fabrique_architecte19 = lambda: auteur
+    original = a._recevoir19
+
+    def recevoir(t):
+        if a.reserve20 is None and a.pilote19 is None:
+            lectures(a, [10, 30, 60, 90])                  # the score rises under the actor
+        return original(t)
+
+    a._recevoir19 = recevoir
+    assert jusqua(m, lambda: a.reserve20 is not None, 60)
+    assert a.pilote19 is None and a.statistiques["reserves20"] == 1 and a.version20 == 0
+    vues = len(auteur.vues)
+    jusqua(m, lambda: False, m.t+40.)                      # no rewrite is asked for while one waits
+    assert len(auteur.vues) == vues and a.pilote19 is None and a.bilan19()["phase20"]["reserve"]
+    # The actor stops scoring: the controller is engaged with a reference of zero.
+    lectures(a, [90, 90, 90, 90])
+    a._recevoir19 = original
+    assert jusqua(m, lambda: a.pilote19 is not None, m.t+5.)
+    assert a.reserve20 is None and a.version20 == 1 and a.reference_score20 == 0.
+    assert a.statistiques["reserves_engagees20"] == 1
+
+
+def test_actor_measure_waits_for_two_readings_and_ignores_games_without_a_score():
+    a = p20.AgentPhase20.__new__(p20.AgentPhase20)
+    a.debut_vie19, a.fin_pilote20 = 0., -99.
+    a.lectures20 = []
+    assert a._acteur20(30.) is None                        # nothing read: a game without a visible score
+    a.lectures20 = [(25., 50.)]
+    assert a._acteur20(30.) == "attente"
+    a.lectures20 = [(13., 50.), (25., 70.)]
+    assert a._acteur20(30.) == pytest.approx(100.)
+    a.debut_vie19 = 28.                                    # a restart: the old readings are another life
+    assert a._acteur20(30.) == "attente"
+    a.lectures20 = [(13., 50.), (25., 70.), (100., 0.), (112., 0.)]
+    a.debut_vie19 = 90.
+    assert a._acteur20(115.) == 0.
+    assert a._acteur20(200.) is None                       # the coach has stopped reading a score

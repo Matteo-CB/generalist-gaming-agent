@@ -39,6 +39,9 @@ PLANCHER_AB20 = 1.           # progress events per minute under which a rate is 
 STAGNATION20 = 30.           # seconds without any progress event before a controller is withdrawn
 BLOCAGE_AB20 = 10.
 BLOCAGE_MAX20 = 60.
+RAPPORT_SCORE20 = .75        # withdrawn below this share of the actor's score gain read on the screen
+BLOCAGE_SCORE20 = 120.       # seconds the actor keeps the game after such a withdrawal, doubled each time
+BLOCAGE_SCORE_MAX20 = 600.
 SONDES20 = 3                 # rounds of control probing per game
 SONDE_MS20 = 300
 SONDE_REPOS_MS20 = 200
@@ -319,6 +322,9 @@ class AgentPhase20(AgentPhase19):
         self.echecs20 = 0                           # syntheses in a row that gave no controller
         self.reference_score20 = None
         self.lectures20 = []                        # (game time, score read by the coach on the screen)
+        self.reserve20 = None                       # validated controller kept aside while the actor scores
+        self.fin_pilote20 = -99.                    # when the actor last took the game back
+        self.retraits_score20 = 0
 
     def _init13b(self, obs, tools):
         """Legal keys are read from the brief by fixed patterns; a wording they miss must not cripple the agent."""
@@ -493,7 +499,7 @@ class AgentPhase20(AgentPhase19):
                 or self.coach_venir is not None or len(self.rejeu19.observations) < OBSERVATIONS20
                 or t-self.dernier_synth19 < min(ECART_MAX20, ECART_SYNTHESE20*2**self.echecs20)
                 or t < self.bloque19 or self.syntheses19 >= SYNTHESES20
-                or self.file_sonde20 or self.repos_sonde20):
+                or self.file_sonde20 or self.repos_sonde20 or self.reserve20 is not None):
             return
         architecte = self._architecte19()
         if architecte is None:
@@ -532,7 +538,25 @@ class AgentPhase20(AgentPhase19):
                                         controles=controles)
         return pilote, essais, ms, lag, list(getattr(architecte, "journal", ()))
 
+    def _acteur20(self, t):
+        """What the screen says of the actor's last forty seconds of play: its score gain per minute, None when
+        the coach has read no score there (a game without a visible score), or "attente" when a single
+        score was read there but two readings of the current life are not in yet: the measure is coming."""
+        fenetre = t-2*FENETRE_AB20
+        gain = self._gain20(max(self.debut_vie19, self.fin_pilote20, fenetre), t)
+        if gain is None and any(fenetre <= instant <= t for instant, _ in self.lectures20):
+            return "attente"                        # also right after a restart: the score is on the screen
+        return gain
+
     def _recevoir19(self, t):
+        if self.reserve20 is not None and self.pilote19 is None and t >= self.bloque19 and self._jeu19():
+            mesure = self._acteur20(t)
+            if mesure is None or mesure == 0.:
+                # The actor has stopped scoring: the controller written earlier gets the game.
+                pilote, self.reserve20 = self.reserve20, None
+                self.pilote19 = pilote
+                self.statistiques["reserves_engagees20"] += 1
+                self._engager20(pilote, t, mesure)
         avant, sans = self.pilote19, self.statistiques["syntheses_sans_pilote19"]
         super()._recevoir19(t)
         if self.statistiques["syntheses_sans_pilote19"] > sans:
@@ -543,13 +567,23 @@ class AgentPhase20(AgentPhase19):
         self.echecs20 = 0
         if isinstance(pilote, Pilot20):
             pilote.direct20 = lambda: (self.suivi20.position(), self.suivi20.objets(), self.suivi20.cibles())
+        mesure = self._acteur20(t)
+        if mesure == "attente" or (mesure is not None and mesure > 0.):
+            # The actor is scoring, or its score is being measured: a controller that has proved nothing does
+            # not take a game that is going well. It waits until the actor stops scoring.
+            self.reserve20, self.pilote19 = pilote, None
+            self.statistiques["reserves20"] += 1
+            return
+        self._engager20(pilote, t, mesure)
+
+    def _engager20(self, pilote, t, mesure):
         self.version20 += 1
         self.debut_pilote20, self.revue20 = t, t+FENETRE_AB20
         self.decisions_pilote20, self.actions_pilote20 = 0, []
         # The actor's progress rate just before the controller took over is the reference of the comparison.
         debut = max(self.debut_vie19, t-FENETRE_AB20)
         self.reference20 = self.progres20.taux(debut, t) if t-debut >= .5*FENETRE_AB20 else None
-        self.reference_score20 = self._gain20(max(self.debut_vie19, t-2*FENETRE_AB20), t)
+        self.reference_score20 = mesure if isinstance(mesure, float) else None
         profil = pilote.profile
         self.source20 = profil[1].source if isinstance(profil, tuple) and hasattr(profil[1], "source") else None
 
@@ -571,6 +605,7 @@ class AgentPhase20(AgentPhase19):
 
     def _retirer20(self, t, raison):
         """Keep what the rewrite needs before the controller is dropped."""
+        self.fin_pilote20 = t
         if self.pilote19 is not None and self.source20:
             self.revision20 = {"version": self.version20, "raison": raison[:60], "source": self.source20[:900],
                                "trace": self._trace20(t, raison)}
@@ -600,14 +635,17 @@ class AgentPhase20(AgentPhase19):
         verdict = {"t": round(t, 1), "version": self.version20, "controleur": round(taux, 2),
                    "acteur": None if reference is None else round(reference, 2)}
         raison = None
-        lu = self._gain20(self.debut_pilote20, t)
-        if lu is not None or self.reference_score20 is not None:
-            verdict["score_lu"] = [None if x is None else round(x, 1) for x in (lu, self.reference_score20)]
-        if reference is not None and reference >= PLANCHER_AB20 and taux < RAPPORT_AB20*reference:
+        lu, acteur = self._gain20(self.debut_pilote20, t), self.reference_score20
+        if lu is not None or acteur is not None:
+            verdict["score_lu"] = [None if x is None else round(x, 1) for x in (lu, acteur)]
+        # The score read on the screen outranks the visual measure whenever both players have one.
+        juge = lu is not None and acteur is not None and acteur > 0.
+        if juge and lu < RAPPORT_SCORE20*acteur:
+            raison = f"score_battu {lu:.0f}<{acteur:.0f}/min"
+        elif juge:
+            pass
+        elif reference is not None and reference >= PLANCHER_AB20 and taux < RAPPORT_AB20*reference:
             raison = f"battu {taux:.1f}<{reference:.1f}/min"
-        elif lu == 0. and (self.reference_score20 or 0.) > 0. and t-self.debut_pilote20 >= STAGNATION20:
-            # The score read on the screen rose under the actor and has not moved under the controller.
-            raison = f"score_fige 0<{self.reference_score20:.0f}/min"
         elif t-self.debut_pilote20 >= STAGNATION20 and self.progres20.taux_score(t-STAGNATION20, t) == 0.:
             # Moving through new scenes is not enough: without one score-like event the actor gets the game back.
             raison = f"sans_progres {STAGNATION20:.0f}s"
@@ -617,9 +655,15 @@ class AgentPhase20(AgentPhase19):
             self.statistiques["gardes20"] += 1
             return None
         self.statistiques["battus20"] += 1
-        # The actor then plays at least as long as the withdrawn controller did (one minute at most), so an
-        # unproven controller never holds more than half of the game.
-        self.bloque19 = t+min(BLOCAGE_MAX20, max(BLOCAGE_AB20, t-self.debut_pilote20))
+        self.fin_pilote20 = t
+        if raison.startswith("score_battu"):
+            # Beaten on the score itself: the actor keeps the game for a long time, longer at each repeat.
+            self.retraits_score20 += 1
+            self.bloque19 = t+min(BLOCAGE_SCORE_MAX20, BLOCAGE_SCORE20*2**(self.retraits_score20-1))
+        else:
+            # The actor then plays at least as long as the withdrawn controller did (one minute at most), so
+            # an unproven controller never holds more than half of the game.
+            self.bloque19 = t+min(BLOCAGE_MAX20, max(BLOCAGE_AB20, t-self.debut_pilote20))
         return self._rendre19(obs, raison) or Action("skip", {}, {"phase": "rendu20"})
 
     def _piloter19(self, obs, t, largeur, hauteur, delta):
@@ -640,5 +684,6 @@ class AgentPhase20(AgentPhase19):
         bilan["phase20"] = {"suivi": self.suivi20.bilan(), "version": self.version20, "sondes": self.sondes20,
                             "decisions_ab": list(self.decisions20[-12:]),
                             "scores_lus": [[round(t, 1), v] for t, v in self.lectures20[-60:]],
+                            "reserve": self.reserve20 is not None,
                             "revision_en_attente": self.revision20 is not None}
         return bilan

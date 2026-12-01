@@ -90,6 +90,32 @@ def preparer_qualification20(source, destination, revision, *, racine, moteur=MO
     return empreintes
 
 
+def preparer_qualification_agent20(source, destination, revision, code, *, racine, moteur=MOTEUR_A20,
+                                   slug="gga-phase20-qualification"):
+    """The qualification notebook of the Phase 20 candidate: same cells, the gateway serves the given source."""
+    empreintes = preparer_qualification20(source, destination, revision, racine=racine, moteur=moteur, slug=slug)
+    fichier = destination/(slug+".ipynb")
+    notebook = json.loads(fichier.read_text(encoding="utf8"))
+    cellule = notebook["cells"][-1]
+    corps, _, ancien = cellule["source"].rpartition("etat19 = campagne19(")
+    assert corps and "'qualification'" in ancien
+    empreinte = empreinte20(code)
+    paquet = base64.b64encode(zlib.compress(code.encode(), 9)).decode()
+    # Only the candidate is embedded, compressed: the gateway never plays the 11C witness.
+    cellule["source"] = corps+(
+        "import base64, hashlib, zlib\n"
+        f"code20 = zlib.decompress(base64.b64decode({paquet!r})).decode()\n"
+        f"assert hashlib.sha256(code20.encode()).hexdigest() == {empreinte!r}\n"
+        f"etat20 = campagne19({revision!r}, {{'20': {empreinte!r}}}, {{'20': code20}}, {dict(moteur)!r}, "
+        f"Path('/kaggle/working'), 'qualification', debut19, {tuple(empreintes['graines'])!r}, phase='20')\n")
+    compile(cellule["source"], "gga-phase19.py", "exec")
+    fichier.write_text(json.dumps(notebook, ensure_ascii=False, indent=2)+"\n", encoding="utf8")
+    empreintes.update(bras={"20": empreinte})
+    (destination/"empreintes.json").write_text(json.dumps(empreintes, ensure_ascii=False, indent=2)+"\n",
+                                               encoding="utf8")
+    return empreintes
+
+
 def code_revision20(depot, revision, appel="from notebooks.generer_phase19 import code19; print(code19(), end='')"):
     """The agent source a frozen revision built, read from a temporary worktree of that revision."""
     depot = Path(depot)
