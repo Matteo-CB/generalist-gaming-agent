@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import threading
+import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -500,6 +501,7 @@ def test_the_model_server_is_reached_whatever_proxy_the_environment_names(monkey
         url = f"http://127.0.0.1:{serveur.server_port}/v1/chat/completions"
         for nom in ("no_proxy", "NO_PROXY"):
             monkeypatch.delenv(nom, raising=False)
+        monkeypatch.setattr(urllib.request, "_opener", None)     # the proxies are read when the opener is first built
         for nom in ("http_proxy", "HTTP_PROXY"):
             monkeypatch.setenv(nom, "http://127.0.0.1:9")       # a proxy that answers nothing
         image = ecran((0, 0, 0)).resize((64, 36))
