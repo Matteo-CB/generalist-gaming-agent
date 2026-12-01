@@ -87,6 +87,8 @@ JEUX_PUBLICS20 = tuple(sorted(JEUX_SCORE13))
 JEUX_INEDITS20 = tuple(JEUX20)
 GRAINES_ENDURANCE20 = (27449, 50321, 73019, 90863)
 GRAINES_INEDITS20 = (40507, 82211)
+# the wide part: the two seeds above first, so its first half compares with every earlier run
+GRAINES_LARGES20 = (*GRAINES_INEDITS20, 15401, 63719)
 DUREE_ENDURANCE20 = 300
 DUREE_INEDITS20 = 180
 _RACINE = [RACINE20]
@@ -198,6 +200,8 @@ def plan20(volet):
         return [(j, g, DUREE_ENDURANCE20) for g in GRAINES_ENDURANCE20 for j in JEUX_PUBLICS20]
     if volet == "inedits":
         return [(j, g, DUREE_INEDITS20) for g in GRAINES_INEDITS20 for j in JEUX_INEDITS20]
+    if volet == "inedits_large":
+        return [(j, g, DUREE_INEDITS20) for g in GRAINES_LARGES20 for j in JEUX_INEDITS20]
     raise ValueError(volet)
 
 

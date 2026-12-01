@@ -135,3 +135,9 @@ def test_blocked_time_and_lives_read_the_right_source():
                         "stats": {"compteurs": {"reponses": 10, "macros_strictes": 10, "pilote_decisions19": 4}}}])
     assert m["fraction_strictes"] == 1. and m["part_controleur"] == pytest.approx(.4)
     assert m["age_sdk_p50_ms_median"] == 400. and m["refus"] == 0
+
+
+def test_the_wide_part_starts_with_the_historical_seeds():
+    large, court = b20.plan20("inedits_large"), b20.plan20("inedits")
+    assert large[:len(court)] == court and len(large) == 2*len(court) == 28
+    assert len({g for _, g, _ in large}) == 4 and {s for _, _, s in large} == {b20.DUREE_INEDITS20}
