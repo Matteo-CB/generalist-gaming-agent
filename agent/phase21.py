@@ -7,7 +7,9 @@ game. Code alone leaves the opening screen (the keys the controls name, then a s
 screen that ignores the model. Nothing here knows a game.
 
 The loop follows the design published in the competition's public notebooks (one-line programs, start step in
-code, grid overlay, background coach); the code is this project's own."""
+code, grid overlay, background coach: the QwenFN agent by nihilisticneuralnet and the notebooks built on it).
+The code is this project's own; the prompts keep the published wording almost word for word, because that
+wording is what was measured on the leaderboard."""
 from __future__ import annotations
 
 import base64
