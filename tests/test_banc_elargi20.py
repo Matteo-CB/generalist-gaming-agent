@@ -141,3 +141,13 @@ def test_the_wide_part_starts_with_the_historical_seeds():
     large, court = b20.plan20("inedits_large"), b20.plan20("inedits")
     assert large[:len(court)] == court and len(large) == 2*len(court) == 28
     assert len({g for _, g, _ in large}) == 4 and {s for _, _, s in large} == {b20.DUREE_INEDITS20}
+
+
+def test_the_smoke_part_is_one_minute_per_new_game_and_one_arm_is_enough_for_the_report():
+    plan = b20.plan20("fumee")
+    assert [j for j, _, _ in plan] == list(b20.JEUX_INEDITS20) and {s for _, _, s in plan} == {60}
+    episodes = [{"bras": "21", "jeu": j, "graine": g, "budget_s": s, "dernier_t_s": s,
+                 "score_local": {"raw": 3, "normalized": .1, "normalized_bounds": [.1, .1], "metric": "score"}}
+                for j, g, s in plan]
+    resume = b20.comparer20(episodes, plan, ("21",))
+    assert resume["complet"] and set(resume["par_jeu"]) == set(b20.JEUX_INEDITS20)

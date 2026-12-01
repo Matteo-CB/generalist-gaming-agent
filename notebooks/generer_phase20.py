@@ -91,8 +91,8 @@ def preparer_qualification20(source, destination, revision, *, racine, moteur=MO
 
 
 def preparer_qualification_agent20(source, destination, revision, code, *, racine, moteur=MOTEUR_A20,
-                                   slug="gga-phase20-qualification"):
-    """The qualification notebook of the Phase 20 candidate: same cells, the gateway serves the given source."""
+                                   slug="gga-phase20-qualification", phase="20"):
+    """The qualification notebook of a candidate: same cells, the gateway serves the given source."""
     empreintes = preparer_qualification20(source, destination, revision, racine=racine, moteur=moteur, slug=slug)
     fichier = destination/(slug+".ipynb")
     notebook = json.loads(fichier.read_text(encoding="utf8"))
@@ -106,11 +106,11 @@ def preparer_qualification_agent20(source, destination, revision, code, *, racin
         "import base64, hashlib, zlib\n"
         f"code20 = zlib.decompress(base64.b64decode({paquet!r})).decode()\n"
         f"assert hashlib.sha256(code20.encode()).hexdigest() == {empreinte!r}\n"
-        f"etat20 = campagne19({revision!r}, {{'20': {empreinte!r}}}, {{'20': code20}}, {dict(moteur)!r}, "
-        f"Path('/kaggle/working'), 'qualification', debut19, {tuple(empreintes['graines'])!r}, phase='20')\n")
+        f"etat20 = campagne19({revision!r}, {{{phase!r}: {empreinte!r}}}, {{{phase!r}: code20}}, {dict(moteur)!r}, "
+        f"Path('/kaggle/working'), 'qualification', debut19, {tuple(empreintes['graines'])!r}, phase={phase!r})\n")
     compile(cellule["source"], "gga-phase19.py", "exec")
     fichier.write_text(json.dumps(notebook, ensure_ascii=False, indent=2)+"\n", encoding="utf8")
-    empreintes.update(bras={"20": empreinte})
+    empreintes.update(bras={phase: empreinte})
     (destination/"empreintes.json").write_text(json.dumps(empreintes, ensure_ascii=False, indent=2)+"\n",
                                                encoding="utf8")
     return empreintes

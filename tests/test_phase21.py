@@ -1,6 +1,8 @@
 """Tests of the Phase 21 agent: its command language, its programs against the harness's own checks and frame
 schedule, its pixels, its start step and its loop with a scripted model. No GPU, no browser, no network."""
 import io
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -15,9 +17,12 @@ import agent.phase21 as p21
 from evaluation.phase13_gpu import INSTRUMENTATION13
 from evaluation.phase14_banc import INSTRUMENTATION14
 from evaluation.phase19_gpu import INSTRUMENTATION19
-from notebooks.generer_phase21 import code21
+from notebooks.generer_phase20 import empreinte20
+from notebooks.generer_phase21 import code21, preparer_qualification21
 
 L, H = 1280, 720
+SOURCE = Path.home()/"Generalist-Gaming-Agent"/"travail-phase19"/"phase19-banc-v1"
+avec_source = pytest.mark.skipif(not (SOURCE/"kernel-metadata.json").is_file(), reason="notebook source absent")
 PUBLICS = ("asteroid", "blarglike", "cavebots", "off_line", "off-line", "capitalist")
 INEDITS = ("esquive20", "donjon20", "caisses20", "colonie20", "menus20", "tir20", "inverse20")
 PROGRAMMES = (
@@ -411,3 +416,19 @@ def test_nothing_in_the_agent_names_a_game():
     source = (p21.__file__ and open(p21.__file__, encoding="utf8").read()).lower()
     for nom in (*PUBLICS, *INEDITS, "game_id"):
         assert nom not in source, nom
+
+
+@avec_source
+def test_the_qualification_notebook_serves_the_phase_21_source_and_fits_a_push(tmp_path):
+    e = preparer_qualification21(SOURCE, tmp_path, "test", racine=Path.cwd())
+    meta = json.loads((tmp_path/"kernel-metadata.json").read_text())
+    fichier = tmp_path/meta["code_file"]
+    nb = json.loads(fichier.read_text())
+    assert [c["id"] for c in nb["cells"]] == ["phase19-chrono", "phase20-prechauffe", "gga-setup", "gga-phase19"]
+    assert meta["is_private"] and not meta["enable_internet"] and fichier.stat().st_size < 550_000
+    assert e["bras"] == {"21": empreinte20(code21())}
+    appel = "import base64, hashlib, zlib\n"+nb["cells"][-1]["source"].rpartition("import base64, hashlib, zlib\n")[2]
+    vu = {}
+    exec(compile(appel, "appel", "exec"), {"campagne19": lambda *a, **k: vu.update(a=a, k=k), "Path": Path, "debut19": 0.})
+    assert vu["a"][2] == {"21": code21()} and vu["a"][1] == e["bras"] and vu["k"] == {"phase": "21"}
+    assert vu["a"][5] == "qualification"

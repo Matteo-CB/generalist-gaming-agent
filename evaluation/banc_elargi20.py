@@ -202,6 +202,8 @@ def plan20(volet):
         return [(j, g, DUREE_INEDITS20) for g in GRAINES_INEDITS20 for j in JEUX_INEDITS20]
     if volet == "inedits_large":
         return [(j, g, DUREE_INEDITS20) for g in GRAINES_LARGES20 for j in JEUX_INEDITS20]
+    if volet == "fumee":                    # one minute per new game: does an arm run cleanly on the real engine
+        return [(j, GRAINES_INEDITS20[0], 60) for j in JEUX_INEDITS20]
     raise ValueError(volet)
 
 

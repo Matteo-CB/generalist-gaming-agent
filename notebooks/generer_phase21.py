@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from notebooks.generer_phase11 import RACINE11
 from notebooks.generer_phase15b import aplatir15b
+from notebooks.generer_phase20 import preparer_qualification_agent20
 
 
 def code21():
@@ -12,3 +13,10 @@ def code21():
     code += "\nAgent = AgentPhase21\n"
     compile(code, "phase21-agent.py", "exec")
     return code
+
+
+def preparer_qualification21(source, destination, revision, *, racine, slug="gga-phase21-qualification"):
+    """The private qualification notebook of the Phase 21 agent: the Phase 20 cells (engine A20, weight prefetch),
+    the gateway serving code21()."""
+    return preparer_qualification_agent20(source, destination, revision, code21(), racine=racine, slug=slug,
+                                          phase="21")
