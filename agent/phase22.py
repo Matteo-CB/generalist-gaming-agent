@@ -184,7 +184,7 @@ class AgentPhase22(AgentPhase21):
         self.plan, self.etat_coach = "", ""
         self.jeu_t = None                         # game time when play began
         self.touches_brief, self.directions, self.sondes_touches = [], [], []
-        self.bouge_fenetre, self.zone_vue = False, None
+        self.bouge_fenetre, self.zone_vue, self.cle_vue = False, None, None
         self.engage_debut = -1.
         self.rupture_t, self.mort_t, self.autopsie = -10., -10., None
         self.pannes, self.pause_modele = 0, -1.
@@ -239,7 +239,7 @@ class AgentPhase22(AgentPhase21):
         if tourne is not None and self.pas:
             tourne["change"] = max(tourne["change"] or 0., delta)
             tourne["actif"] = max(tourne["actif"], 1. if scene.bouge else 0.)
-            if scene.compteur and tourne["ops"]:
+            if scene.compteur and tourne["ops"] and self.menu is None:   # a menu's buttons are not counters
                 self.memoire.compteur(t, tourne["ops"], tourne["sig"])
         if self.suivant is not None:
             self._clore(self.en_cours)
@@ -253,6 +253,9 @@ class AgentPhase22(AgentPhase21):
         if self.avec_carte:
             cle = self.memoire.carte.voir(empreinte22(Image.fromarray(petit.astype(np.uint8))), t,
                                           tourne["sig"] if tourne is not None else "")["id"]
+            if cle != self.cle_vue:
+                self.suivi.ecran()                # "this key does nothing" was true of the screen left behind
+            self.cle_vue = cle
         refus = self._refus(retour)
         if isinstance(retour.get("wall_latency_s"), (int, float)):
             self.ages_application_ms.append(retour["wall_latency_s"]*1000)
@@ -591,4 +594,5 @@ class AgentPhase22(AgentPhase21):
         return {**self.bilan21(), "controles": self.suivi.controles(), "ecrans": len(self.memoire.carte.noeuds),
                 "menus": [(e["genre"], e["refute"], bool(e["sortie"])) for e in self.ecrans],
                 "tendance": self.memoire.tendance(t), "morts": dict(self.memoire.morts),
-                "gains": dict(self.memoire.gains.most_common(4)), "plan": self.plan}
+                "gains": dict(self.memoire.gains.most_common(4)),
+                "compteurs": dict(self.memoire.compteurs.most_common(4)), "plan": self.plan}

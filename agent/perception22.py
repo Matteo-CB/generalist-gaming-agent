@@ -222,6 +222,11 @@ class Suivi22:
                 self.fond[0] += neuf
                 self.fond[1] += 1
 
+    def ecran(self):
+        """The screen is another one: a key seen to do nothing did so on the screen left behind (a menu, a
+        pause), and must be seen again here before anything is said of it."""
+        self.effets = {touche: effet for touche, effet in self.effets.items() if effet[0] or effet[1]}
+
     def _proche(self, point, rayon, prises):
         libres = [p for p in self.pistes if id(p) not in prises]
         piste = min(libres, key=lambda p: math.hypot(p["x"]-point[0], p["y"]-point[1]), default=None)

@@ -124,7 +124,8 @@ class Memoire22:
     def __init__(self):
         self.carte = Carte22()
         self.lectures = []                # (game seconds, number)
-        self.gains = Counter()            # signature -> times the score rose while it was in use
+        self.gains = Counter()            # signature -> times a score the coach read rose while it was in use
+        self.compteurs = Counter()        # signature -> times a counter on the screen changed while it ran
         self.exemples = {}                # signature -> a program that had it
         self.morts = Counter()            # cause -> times
         self.mort_t = {}
@@ -148,9 +149,10 @@ class Memoire22:
         self.lectures = (self.lectures+[(t, valeur)])[-40:]
 
     def compteur(self, t, ops, signature):
-        """A counter on the screen changed while this program ran."""
+        """A counter on the screen changed while this program ran. It may be the score, and as well a timer, the
+        lives or a stock: it is kept apart from the rises the coach read and never called a gain."""
         if signature:
-            self.gains[signature] += 1
+            self.compteurs[signature] += 1
             self.exemples.setdefault(signature, ops)
             self.hausse_t = t
 
@@ -205,6 +207,11 @@ class Memoire22:
         return [ecrire(self.exemples[s])[:48] if s in self.exemples else s
                 for s, _ in self.gains.most_common(4)]
 
+    def comptes(self, ecrire):
+        """The inputs a counter changed with, those the score was read to rise with left out."""
+        return [ecrire(self.exemples[s])[:48] if s in self.exemples else s
+                for s, _ in self.compteurs.most_common(6) if s not in self.gains][:3]
+
     def mortels(self):
         return [c for c, _ in sorted(self.morts.items(), key=lambda m: (-m[1], -self.mort_t[m[0]]))[:4]]
 
@@ -224,9 +231,12 @@ class Memoire22:
         gagnants = self.gagnants(ecrire)
         if gagnants:
             lignes.append("PROVEN (raised the score): "+" | ".join(gagnants[:3]))
+        elif self.comptes(ecrire):
+            lignes.append("A counter changed (score, lives or timer?) with: "+" | ".join(self.comptes(ecrire)[:2]))
         jamais = [f"died from: {'; '.join(self.mortels()[:2])}"] if self.morts else []
-        if self.morts_ici(ici):
-            jamais.append("no effect on this screen: "+" | ".join(self.morts_ici(ici)[:3]))
+        vains = [c for c in self.morts_ici(ici) if c[:48] not in gagnants]      # what paid is not said to fail
+        if vains:
+            jamais.append("no effect on this screen: "+" | ".join(vains[:3]))
         lignes += [f"NEVER_DO: {j}" for j in jamais]
         if plan:
             lignes.append("PLAN: "+plan)
@@ -244,6 +254,9 @@ class Memoire22:
             lignes.append("Learned earlier: "+" / ".join(self.appris))
         if self.gains:
             lignes.append("Inputs in use when the score rose: "+" | ".join(self.gagnants(ecrire)))
+        if self.comptes(ecrire):
+            lignes.append("Inputs in use when a counter on the screen changed (score, lives or a timer: check which): "
+                          + " | ".join(self.comptes(ecrire)))
         if self.morts:
             lignes.append("What ended a life so far: "+"; ".join(f"{c} (x{self.morts[c]})" for c in self.mortels()))
         if len(self.carte.noeuds) >= 2 and not self.carte.defile(t):

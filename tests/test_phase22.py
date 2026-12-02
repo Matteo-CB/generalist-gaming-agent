@@ -323,6 +323,39 @@ def test_the_ledgers_keep_trend_gains_and_causes_and_the_briefing_stays_short():
     assert m22.signature22(p21.lire21("hold ArrowRight+Space 300; click 900 100")) == "ArrowRight+Space & click top-right"
 
 
+def test_a_counter_that_changed_is_not_called_a_gain_and_what_paid_is_not_said_to_fail():
+    memoire = m22.Memoire22()
+    memoire.carte.voir(salle(0), 0.)
+    ici = memoire.carte.ici["id"]
+    saut, clics = p21.lire21("tap x"), p21.lire21("clicks 480 520 15")
+    memoire.compteur(5., saut, m22.signature22(saut))             # lives, a timer, the score: the frame cannot tell
+    assert not memoire.gains and memoire.stagnation(9.) == 4.
+    briefing = memoire.briefing(9., "playing", "", (), "", p21.ecrire21)
+    assert "PROVEN" not in briefing and "A counter changed (score, lives or timer?) with: tap x" in briefing
+    assert "counter on the screen changed" in memoire.resume(9., p21.ecrire21)
+    memoire.exemple(m22.signature22(clics), clics)
+    memoire.lecture(10., "100")
+    memoire.lecture(20., "160", [m22.signature22(clics)])         # a rise the coach read is a gain
+    memoire.inutile(ici, "clicks 480 520 15")
+    memoire.inutile(ici, "tap e")
+    briefing = memoire.briefing(21., "playing", "", (), "", p21.ecrire21)
+    assert "PROVEN (raised the score): clicks 480 520 15" in briefing and "A counter changed" not in briefing
+    assert "NEVER_DO: no effect on this screen: tap e" in briefing
+    assert "tap x" in memoire.resume(21., p21.ecrire21)           # the coach still gets it, named for what it is
+
+
+def test_a_key_seen_to_do_nothing_is_forgotten_when_the_screen_is_another_one():
+    mouvement, suivi = v22.Mouvement22(), v22.Suivi22()
+    for i in range(6):
+        suivi.voir(mouvement.voir(petit([])), ("e",) if i else (), .2*i)
+    assert suivi.controles() == "e->nothing"
+    suivi.ecran()                                                 # that was a menu: the key may steer in play
+    assert suivi.controles() == ""
+    agent, monde = agent22(), Monde()
+    derouler(agent, monde, 30)
+    assert agent.cle_vue == agent.memoire.carte.ici["id"]         # the agent tells the tracker of every new screen
+
+
 # ---- the brief ----
 
 def test_the_keys_of_the_brief_are_read_and_the_risky_ones_are_not_probed():
