@@ -15,10 +15,11 @@ PIP_BREAK_SYSTEM_PACKAGES=1 "$PY" -m pip install --disable-pip-version-check --q
 if ! "$PY" -c "from pathlib import Path; from playwright.sync_api import sync_playwright; pw=sync_playwright().start(); p=Path(pw.chromium.executable_path); pw.stop(); assert p.is_file()" 2>/dev/null; then
   "$PY" -m playwright install chromium
 fi
-if ! command -v g++ >/dev/null; then
+if ! command -v g++ >/dev/null || ! test -f /usr/include/python3.12/Python.h; then
   apt-get -qq update
-  apt-get -qq install --no-install-recommends -y g++
+  apt-get -qq install --no-install-recommends -y g++ python3.12-dev ninja-build
 fi
+test -f /usr/include/python3.12/Python.h
 "$PY" - "$dataset" "$bundle" "$digest" <<'PY'
 import hashlib, os, sys, tarfile
 from pathlib import Path

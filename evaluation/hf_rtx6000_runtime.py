@@ -129,13 +129,16 @@ def cuda_env(env):
         lien = libs/re.sub(r"\.so\..*$",".so",p.name)
         if not lien.exists() and not lien.is_symlink():
             lien.symlink_to(p.name)
-    if not (libs/"libcuda.so").exists():
-        pilotes = [p for d in ("/usr/local/nvidia/lib64","/usr/local/nvidia/lib",
-                               "/usr/lib/x86_64-linux-gnu","/usr/lib64")
-                   for p in Path(d).glob("libcuda.so*") if p.is_file()]
-        if not pilotes:
-            raise RuntimeError("CUDA driver not exposed")
-        (libs/"libcuda.so").symlink_to(pilotes[0].resolve())
+    pilotes = [p for d in ("/usr/local/nvidia/lib64","/usr/local/nvidia/lib",
+                           "/usr/lib/x86_64-linux-gnu","/usr/lib64")
+               for p in Path(d).glob("libcuda.so*") if p.is_file()]
+    if not pilotes:
+        raise RuntimeError("CUDA driver not exposed")
+    pilote = pilotes[0].resolve()
+    for nom in ("libcuda.so", "libcuda.so.1"):
+        if not (libs/nom).exists():
+            (libs/nom).symlink_to(pilote)
+    lib_dirs = f"{cuda/'lib64'}:{libs}:{pilote.parent}"
     gpp = next((p for c in ("g++-15","g++-14","g++-13","g++-12","g++") if (p:=shutil.which(c))),None)
     if gpp is None or not (cuda/"bin/nvcc").exists():
         raise RuntimeError("CUDA or C++ compiler missing")
@@ -143,7 +146,8 @@ def cuda_env(env):
     cache.mkdir()
     env.update(CUDA_HOME=str(cuda),CUDACXX=str(cuda/"bin/nvcc"),
                PATH=f"{cuda/'bin'}:{ENGINE/'bin'}:"+env.get("PATH",""),
-               LD_LIBRARY_PATH=f"{cuda/'lib64'}:{libs}:"+env.get("LD_LIBRARY_PATH",""),
+               LD_LIBRARY_PATH=f"{lib_dirs}:"+env.get("LD_LIBRARY_PATH",""),
+               LIBRARY_PATH=f"{lib_dirs}:"+env.get("LIBRARY_PATH",""),
                CC=gpp.replace("g++","gcc"),CXX=gpp,CUDAHOSTCXX=gpp,TORCH_CUDA_ARCH_LIST="12.0",
                XDG_CACHE_HOME=str(cache),SGLANG_CACHE_DIR=str(cache/"sglang"),
                PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True",
