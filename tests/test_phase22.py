@@ -742,3 +742,123 @@ def test_the_compact_notebook_uses_only_core_games_and_the_frozen_arm(tmp_path):
     assert len(JEUX_CORE22) == 9 and not set(JEUX_CORE22) & set(JEUX_SCORE13)
     assert preuve["bras"] == {"21-base":empreinte20(code21()),"22-top":empreinte20(code22())}
     assert preuve["timeout_gpu_s"] == 5400
+
+
+
+def test_playbook_keeps_three_proven_inputs_and_death_causes():
+    memoire = m22.Memoire22()
+    memoire.gains.update({"ArrowUp": 8, "ArrowDown": 6, "Space": 4, "Enter": 2})
+    for touche in memoire.gains:
+        memoire.exemple(touche,p21.lire21(f"tap {touche}"))
+    memoire.cause(5.,"fell into a pit")
+    for n in range(5):
+        memoire.apprendre(f"Rule {n} " + "x"*72,limite=5)
+    playbook = memoire.playbook("playing","Try a new route",p21.ecrire21)
+    assert "PROVEN: tap ArrowUp | tap ArrowDown | tap Space" in playbook
+    assert "tap Enter" not in playbook
+    assert "NEVER_DO: fell into a pit (x1)" in playbook
+
+
+def test_failed_inputs_follow_the_screen_without_changing_the_prefix():
+    requetes = []
+    def ouvrir(requete, timeout):
+        requetes.append(json.loads(requete.data)["messages"][1]["content"])
+        return io.BytesIO(b'{"choices":[{"message":{"content":"tap Space"}}]}')
+
+    a = agent22(p22.Client22(ouvrir=ouvrir))
+    a.memoire.gains.update({"ArrowUp":1})
+    a.memoire.exemple("ArrowUp",p21.lire21("hold ArrowUp 250"))
+    a.memoire.inutile(1,"hold ArrowUp 250")
+    a.memoire.inutile(1,"tap ArrowLeft")
+    a.memoire.inutile(2,"tap ArrowRight")
+    for cle in (1,2):
+        a._acteur22(ecran((43,54,65)),{},float(cle),"",cle,False)
+    premier, second = requetes
+    assert premier[:2] == second[:2]
+    assert "PROVEN: hold ArrowUp 250" in premier[1]["text"]
+    assert "no effect on this screen: tap ArrowLeft" in premier[-1]["text"]
+    assert "no effect on this screen: tap ArrowRight" in second[-1]["text"]
+    assert "hold ArrowUp" not in premier[-1]["text"]
+    assert "tap ArrowLeft" not in second[-1]["text"]
+
+
+@pytest.mark.parametrize("flash,reprise", [(False,{}),(True,{"flash_restart":1})])
+def test_known_rooms_keep_their_life_on_a_return_unless_there_was_a_flash(flash, reprise):
+    a = agent22(sondage=False)
+    debut = ecran((19,43,61), [((100,100,1000,350),(200,100,42))])
+    autre = ecran((133,185,173), [((100,500,1100,710),(18,26,47))])
+    def petit(image):
+        return v22.analyse22(image).astype(np.uint8)
+    def empreinte(image):
+        return m22.empreinte22(Image.fromarray(petit(image)))
+
+    a.reprise.voir(1.,petit(debut),empreinte(debut),0.,True,p22.RUPTURE21)
+    a.reprise.voir(7.,petit(autre),empreinte(autre),.4,True,p22.RUPTURE21)
+    premier = a.memoire.carte.voir(empreinte(debut),1.)
+    deuxieme = a.memoire.carte.voir(empreinte(autre),7.,"ArrowRight")
+    a.memoire.carte.voir(empreinte(debut),7.2,"ArrowLeft")
+    a.memoire.carte.voir(empreinte(autre),7.4,"ArrowRight")
+    assert deuxieme["vers"]["ArrowLeft"][premier["id"]]
+    a.cadre.plein, a.pas, a.jeu_t, a.coach_t = True,8,1.,7.
+    a.brief, a.dernier_t = "Reach the flag.",7.4
+    a.mouvement.avant = petit(autre).astype(np.int16)
+    if flash:
+        a.step(obs(ecran((0,0,0)),8.),[])
+    a.step(obs(debut,8.2),[])
+    assert a.causes_reprise == reprise
+    assert a.vie == len(reprise)
+
+
+def test_playbook_refreshes_when_the_agent_leaves_a_known_menu():
+    a = agent22(sondage=False)
+    titre = ecran((16,18,24),TITRE)
+    terrain = ecran((100,80,30),[((80,80,150,150),(80,250,110))])
+    a.ecrans = [{"ecran":p21.Ecran21(titre),"genre":"menu","refute":False,"ouverture":False,"sortie":None}]
+    a.menu, a.etat_coach = 0,"menu"
+    a._acteur22(titre,{},4.,"",0,False)
+    assert "STATE: menu" in a.bloc_memoire
+    fixe = a.bloc_fixe
+    a.ecran_vu = p21.Ecran21(terrain)
+    assert a._menus(4.2) is None
+    a._acteur22(terrain,{},4.2,"",1,False)
+    assert "STATE: playing" in a.bloc_memoire and a.bloc_fixe == fixe
+    a.etat_coach = "over"
+    a._acteur22(terrain,{},4.4,"",1,False)
+    assert "STATE: over" in a.bloc_memoire
+
+
+def test_pointer_graduations_are_only_announced_on_pointer_games():
+    for souris in (False,True):
+        a = agent22()
+        a.avec_souris = souris
+        a._acteur22(ecran((19,54,94)),{},1.,"",0,False)
+        appel = a.client.appels[-1]
+        assert "magenta" not in appel["systeme"]
+        assert ("Edge graduations" in a.bloc_fixe) is souris
+
+
+def test_motion_marks_preserve_the_scene_and_produce_rgb():
+    fond = Image.new("RGB",(96,72),(31,62,93))
+    suivi = v22.Suivi22()
+    suivi.avatar = {"x":.5,"y":.5,"l":.2,"h":.2,"t":1.}
+    marque = v22.marquer22(fond,None,fond.size,suivi,v22.Scene22(),1.)
+    assert marque.mode == "RGB"
+    assert marque.getpixel((1,1)) == (31,62,93)
+    assert marque.getpixel((48,36)) == (31,62,93)
+    assert marque.tobytes() != fond.tobytes()
+    p22.Client22._image(marque)
+
+
+@pytest.mark.parametrize("action,resultat", [
+    ("hold ArrowRight 500; click 450 250","REFUTED"),
+    ("hold ArrowRight 500; click 550 250","NOT_TRIED"),
+    ("click 450 250; hold ArrowRight 500","NOT_TRIED"),
+])
+def test_experiment_matches_the_action_without_its_hold_duration(action,resultat):
+    m = m22.Memoire22()
+    m.lecture(1.,"0")
+    commande = "hold ArrowRight 300; click 450 250"
+    m.proposer(commande+" => opens panel",2.,commande)
+    m.verifier_test(3.,{"t":2.5,"cmd":action,"change":0.})
+    m.verifier_test(14.)
+    assert m.tests[commande.casefold()][0] == resultat

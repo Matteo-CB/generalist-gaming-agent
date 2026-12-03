@@ -50,15 +50,15 @@ CHAMP22 = re.compile(r"^\s*(STATE|SCREEN|SCORE|DIED|MECHANIC|LEARNED|BEST_STRAT|
 
 _COMBO21 = "  hold w+Mouse 610 340 600; hold d+Mouse 650 330\n"
 _SUIVRE21 = "- Follow the brief, the controls, and the NOTES from your coach."
-COMMANDES22 = COMMANDES21.replace(_COMBO21, _COMBO21+"  move 420 560; tap 2          (point at a spot, then press "
-                                  "the key that acts there: place, build, craft, use)\n")
+COMMANDES22 = COMMANDES21.replace("; the faint magenta lines and labels mark every 100 units", "").replace(
+    _COMBO21, _COMBO21+"  move 420 560; tap 2          (point at a spot, then press "
+    "the key that acts there: place, build, craft, use)\n")
 ACTEUR22 = ACTEUR21.replace(COMMANDES21, COMMANDES22).replace(
     _SUIVRE21, "- Follow the brief, controls and playbook. Observed control effects (use as hints; re-verify if behavior changes). "
     "EXPLORATION is where you are and what is left to try, "
-    "PROVEN is what raised the score, NEVER_DO is what failed or ended a life.\n"
+    "PROVEN lists inputs used when the score rose. NEVER_DO lists causes of death.\n"
     "- When the same screens keep coming back, go where EXPLORATION says you have not been.").replace(
-    "The thin magenta grid lines are a coordinate aid, not part of the game.",
-    "Any edge graduations are a pointer coordinate aid.")
+    "- The magenta grid lines are a coordinate aid, not part of the game.\n", "")
 LEGENDE22 = ("Marks on the screenshot (not part of the game): cyan frame = what your keys move; amber frame and "
              "arrow = moving on its own, the arrow points where it is going; green line = a counter that just changed.")
 COACH22 = COACH21.replace(
@@ -210,7 +210,7 @@ class AgentPhase22(AgentPhase21):
         self.camera_recente = deque(maxlen=2)
         self.sondage_t, self.sondages_vus = None, set()
         self.bloc_fixe = None
-        self.bloc_memoire = None
+        self.bloc_memoire, self.etat_memoire = None, None
         self.avec_souris = False
         self.risques22 = set()
 
@@ -271,8 +271,11 @@ class AgentPhase22(AgentPhase21):
             actif = (self.jeu_t is not None and
                      (self.suivi.avatar is not None or scene.bouge and any(
                          e["mode"] == "acteur" and e["ops"] for e in self.journal)))
+            carte = self.memoire.carte
+            retour_direct = len(carte.noeuds) <= 1 or carte.defile(t)
             signal = self.reprise.voir(t, petit, empreinte, delta, actif, RUPTURE21,
-                                       menu=self.menu is not None or self.etat_coach in ("menu","over"))
+                                       menu=self.menu is not None or self.etat_coach in ("menu","over"),
+                                       retour_direct=retour_direct)
             if signal:
                 self._fin_de_vie(t, signal=signal)
                 self.mouvement.avant = petit
@@ -412,6 +415,8 @@ class AgentPhase22(AgentPhase21):
         if self.menu is not None and ici != self.menu:                  # the screen was left
             self.statistiques["sorties_depart21"] += 1
             quitte = self.ecrans[self.menu]
+            if ici is None and self.etat_coach in ("menu", "over"):
+                self.etat_coach = ""
             if not self.modele_joue and self.dernier_choix:
                 quitte["sortie"] = self.dernier_choix
             elif self.modele_joue:
@@ -455,6 +460,7 @@ class AgentPhase22(AgentPhase21):
         if self.menu is not None:
             self.ecrans[self.menu]["refute"] = True
             self.menu, self.modele_joue = None, True
+            self.etat_coach = "playing"
             self.etat_semantique = "PLAYING"
 
     def _fin_de_vie(self, t, cause="", *, signal="menu"):
@@ -565,15 +571,22 @@ class AgentPhase22(AgentPhase21):
         return self.client.demander(*arguments, **options), False
 
     def _acteur22(self, image, info, t, refus, cle, vif):
-        etat = "menu" if self.menu is not None else self.etat_coach or "playing"
+        etat = self.ecrans[self.menu]["genre"] if self.menu is not None else self.etat_coach or "playing"
         if self.bloc_fixe is None:
             fixe = [self._brief(info)]
             if self.touches_brief:
                 fixe.append("Keys this game names: "+" ".join(self.touches_brief))
-            fixe.append(LEGENDE22 if self.marques else "Images show the game area. Pointer coordinates use 0-999.")
+            fixe.append("Images show the game area.")
+            if self.marques:
+                fixe.append(LEGENDE22)
+            if self.avec_souris:
+                fixe.append("Edge graduations mark pointer coordinates from 0 to 999.")
             self.bloc_fixe = "\n".join(fixe)
+        if etat != self.etat_memoire:
+            self.bloc_memoire = None
         if self.bloc_memoire is None:
             self.bloc_memoire = "PLAYBOOK / MEMORY:\n"+self.memoire.playbook(etat,self.plan,ecrire21)
+            self.etat_memoire = etat
         anime = len(self.images) >= 2 and (vif or self.scene.camera or self.scene.bouge or self.scene.cases >= ANIME22)
         calme = self.fige >= 1 or self.menu is not None or etat != "playing"
         cote = COTE_VIF22 if anime and not calme else COTE21
@@ -598,6 +611,9 @@ class AgentPhase22(AgentPhase21):
         exploration = self.memoire.carte.exploration(t,self.directions)
         if exploration:
             texte.append("EXPLORATION: "+exploration[:130])
+        vains = self.memoire.echecs_locaux(cle, ecrire21)
+        if vains:
+            texte.append("no effect on this screen: "+" | ".join(vains))
         if self.memoire_incrementale and self.memoire.experience:
             e = self.memoire.experience
             if t-e["t"] <= 10.:

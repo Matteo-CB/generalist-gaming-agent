@@ -378,4 +378,4 @@ def marquer22(vue, boite, taille, suivi, scene, t):
             dl, dh = max(8., tache["l"]*taille[0]*kx/2), max(5., tache["h"]*taille[1]*ky/2)
             d.line([(cx-dl, cy+dh+2), (cx+dl, cy+dh+2)], fill=(60, 255, 90, 230), width=2)
             dessine = True
-    return calque if dessine else vue
+    return Image.alpha_composite(fond, calque).convert("RGB") if dessine else vue

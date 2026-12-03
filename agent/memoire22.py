@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from dataclasses import replace
 
 import numpy as np
 from PIL import Image
+
+from agent.phase21 import lire21
 
 
 COLONNES22, LIGNES22 = 48, 30     # colour cells of a screen's print
@@ -46,6 +49,11 @@ def signature22(ops):
                 zones += [zone] if zone not in zones else []
     parties = (["+".join(sorted(touches))] if touches else [])+[f"click {z}" for z in zones[:2]]
     return " & ".join(parties)
+
+
+def commande_test22(commande):
+    """Compare the program in order, ignoring the duration of a hold or pointer move."""
+    return tuple(replace(op, ms=None) if op.nom in ("tenir", "viser") else op for op in lire21(commande))
 
 
 def nombre22(texte):
@@ -128,7 +136,7 @@ class Reprise22:
         self.precedente = None
         self.flash = None
 
-    def voir(self, t, image, empreinte, delta, actif, rupture, *, menu=False):
+    def voir(self, t, image, empreinte, delta, actif, rupture, *, menu=False, retour_direct=True):
         if menu:
             self.precedente, self.flash = None, None
             return ""
@@ -151,7 +159,7 @@ class Reprise22:
                     return ""
                 if not uniforme:
                     self.flash = None
-                    if (flash or not ancienne_proche) and any(
+                    if (flash or retour_direct and not ancienne_proche) and any(
                             ressemblance22(empreinte, x) >= .96 for x in self.origines):
                         return "flash_restart" if flash else "opening_return"
         self.precedente = empreinte
@@ -241,13 +249,15 @@ class Memoire22:
         cle = (commande or propre).casefold().strip(" .")
         if cle not in self.tests:
             self.experience = {"cle": cle, "texte": propre, "t": t, "commande": commande,
-                               "score": self.pic_vie, "essai_t": None, "changement": False}
+                               "programme": commande_test22(commande), "score": self.pic_vie,
+                               "essai_t": None, "changement": False}
 
     def verifier_test(self, t, entree=None):
         e = self.experience
         if e is None:
             return
-        if entree and e["commande"] and entree["t"] >= e["t"] and entree["cmd"] == e["commande"]:
+        if (entree and e["programme"] and entree["t"] >= e["t"]
+                and commande_test22(entree["cmd"]) == e["programme"]):
             if e["essai_t"] is None:
                 e["essai_t"] = entree["t"]
             e["changement"] |= (entree["change"] or 0.) >= .002
@@ -267,6 +277,11 @@ class Memoire22:
         lignes = [f"STATE: {etat}"]
         if self.lectures:
             lignes.append(f"SCORE: {self.lectures[-1][1]:g}")
+        gagnants = self.gagnants(ecrire)
+        if gagnants:
+            lignes.append("PROVEN: "+" | ".join(gagnants[:3]))
+        if self.morts:
+            lignes.append("NEVER_DO: "+" | ".join(f"{c[:48]} (x{self.morts[c]})" for c in self.mortels()[:2]))
         if self.appris:
             lignes.append("RULES: "+" | ".join(x[:72] for x in self.appris))
         if self.meilleure_vie:
@@ -274,8 +289,6 @@ class Memoire22:
             lignes.append(f"BEST_LIFE: {score:g} " + " | ".join(a[:38] for a in actions))
         if self.meilleure_strategie:
             lignes.append("BEST_STRAT: "+self.meilleure_strategie[:96])
-        if self.morts:
-            lignes.append("NEVER_DO: "+" | ".join(f"{c[:48]} (x{self.morts[c]})" for c in self.mortels()[:2]))
         if plan:
             lignes.append("PLAN: "+plan[:130])
         texte = "\n".join(lignes)
@@ -334,6 +347,10 @@ class Memoire22:
     def morts_ici(self, noeud):
         return [c for c, k in self.sans_effet.get(noeud, Counter()).most_common(4) if k >= 1]
 
+    def echecs_locaux(self, noeud, ecrire):
+        gagnants = self.gagnants(ecrire)
+        return [c for c in self.morts_ici(noeud) if c[:48] not in gagnants][:3]
+
     def briefing(self, t, etat, controles, directions, plan, ecrire):
         """What the actor is told, a few lines at most: state, verified controls, where to explore, what paid,
         what never to do, the plan."""
@@ -350,9 +367,9 @@ class Memoire22:
         elif self.comptes(ecrire):
             lignes.append("A counter changed (score, lives or timer?) with: "+" | ".join(self.comptes(ecrire)[:2]))
         jamais = [f"died from: {'; '.join(self.mortels()[:2])}"] if self.morts else []
-        vains = [c for c in self.morts_ici(ici) if c[:48] not in gagnants]      # what paid is not said to fail
+        vains = self.echecs_locaux(ici, ecrire)
         if vains:
-            jamais.append("no effect on this screen: "+" | ".join(vains[:3]))
+            jamais.append("no effect on this screen: "+" | ".join(vains))
         lignes += [f"NEVER_DO: {j}" for j in jamais]
         if plan:
             lignes.append("PLAN: "+plan)
