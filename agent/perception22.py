@@ -379,3 +379,16 @@ def marquer22(vue, boite, taille, suivi, scene, t):
             d.line([(cx-dl, cy+dh+2), (cx+dl, cy+dh+2)], fill=(60, 255, 90, 230), width=2)
             dessine = True
     return Image.alpha_composite(fond, calque).convert("RGB") if dessine else vue
+
+
+def viseur22(vue, cible):
+    """Mark a pointer target with four thin arms and leave its centre visible."""
+    image = vue.copy()
+    d = ImageDraw.Draw(image)
+    x,y = (round(v*(cote-1)/999) for v,cote in zip(cible,image.size))
+    traits = [((x-6,y),(x-3,y)), ((x+3,y),(x+6,y)),
+              ((x,y-6),(x,y-3)), ((x,y+3),(x,y+6))]
+    for trait in traits:
+        d.line(trait,fill=(16,16,16),width=3)
+        d.line(trait,fill=(255,255,255),width=1)
+    return image

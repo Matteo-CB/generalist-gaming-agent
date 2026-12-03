@@ -68,7 +68,7 @@ class Modele:
 
     def demander22(self, systeme, images, texte, jetons, *, ligne, temperature=0.):
         self.appels.append({"role": "acteur" if ligne else "coach", "tailles": [i.size for i in images],
-                            "texte": texte, "systeme": systeme})
+                            "texte": texte, "systeme": systeme, "jetons":jetons})
         if self.panne:
             raise TimeoutError("down")
         if not ligne:
@@ -716,6 +716,10 @@ def test_gpu_plan_keeps_reserve_and_rejects_an_unqualified_submission():
     assert MOTEUR_SUR22 == MOTEUR_A20
     plan = budget_gpu22(108000,0,qualifications=(1080,1080),bancs=(5400,))
     assert plan["prevision_s"]==7560 and plan["reserve_apres_s"]==100440
+    complet = budget_gpu22(108000,0,qualifications=(1080,)*3,bancs=(5400,))
+    assert complet["prevision_s"] == 8640 and complet["reserve_apres_s"] == 99360
+    with pytest.raises(ValueError,match="plancher"):
+        budget_gpu22(108000,0,qualifications=(1080,)*4,bancs=(5400,))
     with pytest.raises(ValueError,match="réserve"):
         budget_gpu22(22000,0,bancs=(5400,))
     with pytest.raises(ValueError,match="un banc"):
@@ -727,10 +731,9 @@ def test_gpu_plan_keeps_reserve_and_rejects_an_unqualified_submission():
 
 
 @avec_source
-def test_the_compact_notebook_uses_only_core_games_and_the_frozen_arm(tmp_path):
+def test_the_compact_notebook_uses_only_core_games_and_both_phase_22_arms(tmp_path):
     from evaluation.banc_elargi22 import JEUX_CORE22
     from evaluation.score_public_phase13 import JEUX_SCORE13
-    from notebooks.generer_phase21 import code21
     from notebooks.generer_phase22 import preparer_banc_compact22
 
     slug = "test-compact-22"
@@ -740,7 +743,7 @@ def test_the_compact_notebook_uses_only_core_games_and_the_frozen_arm(tmp_path):
         if cellule["cell_type"] == "code":
             compile(cellule["source"],cellule["id"],"exec")
     assert len(JEUX_CORE22) == 9 and not set(JEUX_CORE22) & set(JEUX_SCORE13)
-    assert preuve["bras"] == {"21-base":empreinte20(code21()),"22-top":empreinte20(code22())}
+    assert preuve["bras"] == {"22-top":empreinte20(code22()),"22-plus":empreinte20(code22(preset="22-plus"))}
     assert preuve["timeout_gpu_s"] == 5400
 
 
@@ -862,3 +865,175 @@ def test_experiment_matches_the_action_without_its_hold_duration(action,resultat
     m.verifier_test(3.,{"t":2.5,"cmd":action,"change":0.})
     m.verifier_test(14.)
     assert m.tests[commande.casefold()][0] == resultat
+
+
+def test_playbook_preserves_whole_priority_fields_and_recent_rules():
+    m = m22.Memoire22()
+    m.lecture(1.,"0")
+    m.proposer("tap Space => " + "x"*125,1.,"tap Space")
+    for n in range(5):
+        m.apprendre(f"RULE-{n} " + "r"*75,limite=5)
+    for n in range(2):
+        m.cause(n,f"cause {n} " + "m"*62)
+    for n in range(3):
+        m.gains[f"key-{n} "+"b"*41] = 3-n
+    m.meilleure_vie = (190,("a"*38,"b"*38,"c"*38))
+    m.meilleure_strategie = "s"*96
+    plan = "go the long way around " + "p"*145 + " and close the gate"
+    texte = m.playbook("playing",plan,p21.ecrire21,t=2.,exploration="visit room two " + "e"*108)
+    assert len(texte) <= 800
+    assert "PLAN: "+plan in texte.splitlines()
+    for champ in ("STATE:","PROVEN:","NEVER_DO:","TEST:","EXPLORATION:"):
+        assert any(ligne.startswith(champ) for ligne in texte.splitlines()), champ
+    m.experience = None
+    m.morts.clear()
+    m.meilleure_vie = None
+    rules = m.playbook("playing",plan,p21.ecrire21)
+    assert "RULE-4" in rules and "RULE-0" not in rules
+
+
+@pytest.mark.parametrize("souris,autorise", [(False,False),(True,True)])
+def test_coach_test_filters_move_on_keyboard_games(souris,autorise):
+    a = agent22()
+    a.avec_souris = souris
+    a._noter22("SCORE: 0\nTEST: move 550 490 => reveal tile",1.,1.,0)
+    assert (a.memoire.experience is not None) is autorise
+
+
+@pytest.mark.parametrize("touche,autorise", [("ArrowUp",True),("z",True),("4",True),("r",False),
+                                           ("Escape",False),("p",False),("Tab",False),("F2",False)])
+def test_coach_allows_unlisted_standard_keys_but_never_risky_ones(touche,autorise):
+    a = agent22()
+    a.touches_brief = ["p", "r", "Escape", "Tab"]
+    a.risques22 = p22.risquees22("Press R to restart.")
+    a._noter22(f"SCORE: 0\nTEST: tap {touche} => reveal tile",1.,1.,0)
+    assert (a.memoire.experience is not None) is autorise
+
+
+def test_plus_preset_and_standalone_flags_keep_the_default_clean():
+    noms = ("reflexion_calme","coach_adaptatif","visee_clic","fenetre_vues_large")
+    assert all(getattr(agent22(),n) is False for n in noms)
+    assert all(getattr(agent22(preset="22-plus"),n) is True for n in noms)
+    a = agent22(visee_clic=True)
+    assert [getattr(a,n) for n in noms] == [False,False,True,False]
+
+
+def test_short_reflection_is_bounded_and_preserves_static_prompt_sections():
+    messages = []
+    def ouvrir(requete, timeout):
+        data = json.loads(requete.data)
+        messages.append(data)
+        reponse = "THINK: Take the upper route.\ncMd: tap ArrowUp; tap Space" if len(messages)==1 else "tap Enter"
+        return io.BytesIO(json.dumps({"choices":[{"message":{"content":reponse}}]}).encode())
+    a = agent22(p22.Client22(ouvrir=ouvrir),reflexion_calme=True)
+    a.jeu_t = 1.
+    a.temps_calmes22.extend([True]*3)
+    image = ecran((19,54,94))
+    assert a._acteur22(image,{},2.,"",0,False) == "tap ArrowUp; tap Space"
+    assert messages[-1]["max_tokens"] == 160
+    assert messages[-1].get("stop") is None
+    assert messages[-1]["chat_template_kwargs"]["enable_thinking"] is False
+    assert "THINK:" in messages[-1]["messages"][1]["content"][-1]["text"]
+    assert a._acteur22(image,{},2.2,"",0,False) == "tap Enter"
+    a.temps_calmes22.append(False)
+    a._acteur22(image,{},2.4,"",0,True)
+    assert messages[-1]["max_tokens"] == p21.ACTEUR_JETONS21 and messages[-1]["stop"] == ["\n"]
+    assert messages[0]["messages"][1]["content"][:2]==messages[-1]["messages"][1]["content"][:2]
+    assert p22.lire_reflexion22("THINK: choose carefully\ntap ArrowUp")=="tap ArrowUp"
+    assert len(p21.lire21(p22.lire_reflexion22("CMD: "+"; ".join(["tap Space"]*7))))==5
+    assert p22.lire_reflexion22("CMD: tap Space; tap Ar",True)=="tap Space"
+
+
+def test_autonomous_motion_cancels_the_held_reflection_plan(monkeypatch):
+    a = agent22(reflexion_calme=True,sondage=False)
+    a.jeu_t, a.pas, a.coach_t = 1.,5,2.
+    a.temps_calmes22.extend([True]*3)
+    a._envoyer(p21.lire21("hold ArrowUp 900; tap Space"),"acteur",L,H,1.8,0,reflexion=True)
+    o = obs(ecran((30,70,90)),2.)
+    o.program_left_s = .8
+    monkeypatch.setattr(a.suivi,"mobiles",lambda t:[{}])
+    monkeypatch.setattr(a.suivi,"contact",lambda t:None)
+    action = a.step(o,[])
+    assert action.tool == "wait" and action.params["release_inputs"] is True
+    assert not a._jeu_calme22(2.) and a.rupture_plan22 == 1
+
+
+def test_adaptive_coach_cadence_and_light_vs_postmortem_payloads():
+    a = agent22(coach_adaptatif=True)
+    image = jpeg(ecran((31,62,93)))
+    a.jeu_t = 1.
+    a.images.extend((t,image) for t in (8.,12.))
+    a._conseiller22({},11.9,0.,"",1)
+    assert not a.client.appels
+    a._conseiller22({},12.,0.,"",1)
+    a.coach.fil.join()
+    assert a.client.appels[-1]["jetons"] == 170
+    assert [max(x) for x in a.client.appels[-1]["tailles"]] == [512,768]
+    a.coach_ecran_t22 = 26.
+    assert not a._raison_coach22(27.9,0.,1)
+    assert a._raison_coach22(28.,0.,1) == "routine"
+    a.coach_demarrages22 = 2
+    for dernier, prochain in ((42.,87.),(130.,190.)):
+        a.coach_t = dernier
+        a.coach_ecran_t22 = prochain-2.
+        a.memoire.carte.nouveau_t = prochain-2.
+        assert not a._raison_coach22(prochain-.1,0.,1)
+        assert a._raison_coach22(prochain,0.,1)=="routine"
+    a.coach_ecran_t22 = 192.
+    a.images.extend((t,image) for t in (210.4,211.2,211.8,212.))
+    assert a._raison_coach22(212.,0.,1) == "stagnation"
+    a.autopsie = 212.
+    a.coach_t = 211.9
+    a._conseiller22({},212.,0.,"",1)
+    a.coach.fil.join()
+    assert a.client.appels[-1]["jetons"] == 280
+    assert [max(x) for x in a.client.appels[-1]["tailles"]] == [512,512,512,1024]
+
+
+def test_recent_accepted_pointer_has_a_crosshair_outside_the_cached_prefix(monkeypatch):
+    messages = []
+    def ouvrir(requete, timeout):
+        messages.append(json.loads(requete.data)["messages"][1]["content"])
+        return io.BytesIO(b'{"choices":[{"message":{"content":"tap Space"}}]}')
+    a = agent22(p22.Client22(ouvrir=ouvrir),visee_clic=True)
+    a.avec_souris = True
+    image = ecran((70,85,97))
+    o = obs(image,1.)
+    o.held = {"pointer":[L//2,H//2]}
+    a._acteur22(image,{},1.,"",0,False)
+    a.cible_emise22 = True
+    a._observer_cible22(o,{"ok":True},1.2,False)
+    marques = []
+    def croix(vue,cible):
+        marques.append(cible)
+        sortie = v22.viseur22(vue,cible)
+        x,y = (round(v*(cote-1)/999) for v,cote in zip(cible,vue.size))
+        assert sortie.getpixel((x,y)) == vue.getpixel((x,y))
+        assert sortie.tobytes() != vue.tobytes()
+        return sortie
+    monkeypatch.setattr(p22,"viseur22",croix)
+    a._acteur22(image,{},1.4,"",0,False)
+    assert len(marques)==1 and "Last pointer target" in messages[-1][-1]["text"]
+    assert messages[0][:2] == messages[1][:2]
+    a.avec_souris = False
+    a._acteur22(image,{},1.6,"",0,False)
+    a.avec_souris = True
+    a._acteur22(image,{},4.4,"",0,False)
+    a._observer_cible22(o,{"ok":True},4.6,True)
+    a._acteur22(image,{},4.8,"",0,False)
+    assert len(marques)==1
+
+
+def test_wide_view_window_selects_the_closest_fresh_frame_and_logs_its_age():
+    image = ecran((29,54,84))
+    for plus in (False,True):
+        a = agent22(fenetre_vues_large=plus)
+        a.scene = p22.Scene22(bouge=True,cases=80)
+        a.images.extend([(4.1,jpeg(image)), (5.,jpeg(image))])
+        a._acteur22(image,{},5.,"",0,True)
+        assert len(a.client.appels[-1]["tailles"]) == (2 if plus else 1)
+        if plus:
+            assert list(a.dt_vues22)==[.9]
+            a.images.extend([(5.42,jpeg(image)),(5.68,jpeg(image)),(6.,jpeg(image))])
+            a._acteur22(image,{},6.,"",0,True)
+            assert a.dt_vues22[-1]==.58

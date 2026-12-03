@@ -7,7 +7,7 @@ from pathlib import Path
 from notebooks.generer_phase11 import RACINE11
 from notebooks.generer_phase15b import aplatir15b
 from notebooks.generer_phase20 import MOTEUR_A20, cellule_jeux20, preparer_banc20, preparer_qualification_agent20
-from notebooks.generer_phase21 import code21, preparer_qualification21
+from notebooks.generer_phase21 import preparer_qualification21
 
 
 MODULES22 = ("agent/phase21.py", "agent/perception22.py", "agent/memoire22.py", "agent/phase22.py")
@@ -16,7 +16,7 @@ MODULES22 = ("agent/phase21.py", "agent/perception22.py", "agent/memoire22.py", 
 MOTEUR_A22 = {**MOTEUR_A20, "nom": "A22-w4a16-fp8ple-v253-frspec-contexte16k",
               "remplacer": {**MOTEUR_A20["remplacer"], "--context-length": ["16384"]}}
 MOTEUR_SUR22 = MOTEUR_A20
-VARIANTES22 = {"22": {}, "22-avec-marques": {"marques": True}, "22-sans-marques": {"marques": False},
+VARIANTES22 = {"22": {}, "22-top": {}, "22-plus": {"preset": "22-plus"}, "22-avec-marques": {"marques": True}, "22-sans-marques": {"marques": False},
                "22-sans-sondage": {"sondage": False}, "22-sondage-historique": {"sondage_prudent": False},
                "22-sans-carte": {"carte": False}, "22-secours": {"secours_code": True},
                "22-sans-prefixe": {"prefixe": False}, "22-sans-reprises": {"redemarrages": False},
@@ -25,7 +25,7 @@ VARIANTES22 = {"22": {}, "22-avec-marques": {"marques": True}, "22-sans-marques"
 
 GPU_HEBDO22 = 30*3600
 RESERVE22 = 6*3600
-PHASE_MAX22 = 9000
+PHASE_MAX22 = 8640
 QUALIF_MAX22 = 1080
 BANC_MAX22 = 5400
 SOUMISSIONS_MAX22 = 2
@@ -78,7 +78,7 @@ def campagne_compacte22(revision, hashes, codes, moteur, sortie, origine):
     import time
 
     plan = [(jeu, graine, 120) for graine in GRAINES_INEDITS20 for jeu in JEUX_CORE22]
-    bras = ("21-base", "22-top")
+    bras = ("22-top", "22-plus")
     rapport = {"revision": revision, "hashes": hashes, "plan": plan, "moteur": moteur}
     chemin = Path(sortie)/"phase22-compact-rapport.json"
     serveur = SGLangSonde19(moteur, delai=760)
@@ -106,7 +106,7 @@ def preparer_banc_compact22(source, destination, revision, *, moteur=MOTEUR_SUR2
     import inspect
 
     slug = slug or f"gga-phase22-compact-{revision[:7]}"
-    result = preparer_banc20(source,destination,revision,"inedits",{"21-base":code21(),"22-top":code22()},
+    result = preparer_banc20(source,destination,revision,"inedits",{"22-top":code22(),"22-plus":code22(preset="22-plus")},
                              moteur=moteur,slug=slug)
     path = destination/(slug+".ipynb")
     nb = json.loads(path.read_bytes())
@@ -137,15 +137,18 @@ def preparer_livraison22(source, racine, destination, revision, revision21="2cf5
     temoin = f"gga-phase21-qualif-{revision21}"
     candidat = f"gga-phase22-qualif-{courte}"
     preparer_qualification21(source,destination/temoin,revision21,racine=racine,slug=temoin)
-    for slug in (candidat,candidat+"-a20"):
-        preparer_qualification22(source,destination/slug,revision,racine=racine,slug=slug)
+    plus = f"gga-phase22-plus-qualif-{courte}"
+    preparer_qualification22(source,destination/candidat,revision,racine=racine,slug=candidat)
+    preparer_qualification22(source,destination/plus,revision,racine=racine,slug=plus,preset="22-plus")
     slug = f"gga-phase22-compact-{courte}"
     preparer_banc_compact22(source,destination/slug,revision,slug=slug)
-    plan = budget_gpu22(GPU_HEBDO22,0,qualifications=(QUALIF_MAX22,)*2,bancs=(BANC_MAX22,))
+    plan = budget_gpu22(GPU_HEBDO22,0,qualifications=(QUALIF_MAX22,)*3,bancs=(BANC_MAX22,))
     plan.update(disponible_a_partir="2026-12-05T01:00:00+01:00", qualification_temoin=temoin,
-                qualification_candidat=candidat, repli_exclusif=candidat+"-a20", banc=slug,
+                qualification_candidat=candidat, qualification_plus=plus, banc=slug,
+                bras_banc=["22-top","22-plus"], condition_plus="Banc complet, 22-plus supérieur à 22-top sur M_core",
+                selection_envoi=["21-base qualifié","Gagnant 22-top ou 22-plus qualifié"],
                 phases={"contexte_defaut":8192,"a22_experimental":16384}, garde_avant_envoi="C07 + Save & Run vert",
-                timeout_cli_s={temoin:QUALIF_MAX22, candidat:QUALIF_MAX22, candidat+"-a20":QUALIF_MAX22,
+                timeout_cli_s={temoin:QUALIF_MAX22, candidat:QUALIF_MAX22, plus:QUALIF_MAX22,
                                slug:BANC_MAX22}, consommation_kaggle_chantier_s=0)
     (destination/"plan-gpu.json").write_text(json.dumps(plan,ensure_ascii=False,indent=2)+"\n",encoding="utf8")
     return plan

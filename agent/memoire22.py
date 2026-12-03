@@ -273,26 +273,37 @@ class Memoire22:
         self.tests[self.experience["cle"]] = (resultat, self.experience["texte"])
         self.experience = None
 
-    def playbook(self, etat, plan, ecrire):
+    def playbook(self, etat, plan, ecrire, *, t=None, exploration=""):
         lignes = [f"STATE: {etat}"]
-        if self.lectures:
-            lignes.append(f"SCORE: {self.lectures[-1][1]:g}")
+        if plan:
+            lignes.append("PLAN: "+plan)
         gagnants = self.gagnants(ecrire)
         if gagnants:
             lignes.append("PROVEN: "+" | ".join(gagnants[:3]))
         if self.morts:
             lignes.append("NEVER_DO: "+" | ".join(f"{c[:48]} (x{self.morts[c]})" for c in self.mortels()[:2]))
-        if self.appris:
-            lignes.append("RULES: "+" | ".join(x[:72] for x in self.appris))
+        if t is not None and self.experience and t-self.experience["t"] <= 10.:
+            lignes.append("TEST: "+self.experience["texte"])
+        if exploration:
+            lignes.append("EXPLORATION: "+exploration[:130])
+
+        def ajouter(ligne):
+            if len("\n".join([*lignes, ligne])) <= 800:
+                lignes.append(ligne)
+
+        if self.lectures:
+            ajouter(f"SCORE: {self.lectures[-1][1]:g}")
+        if self.meilleure_strategie:
+            ajouter("BEST_STRAT: "+self.meilleure_strategie[:96])
         if self.meilleure_vie:
             score, actions = self.meilleure_vie
-            lignes.append(f"BEST_LIFE: {score:g} " + " | ".join(a[:38] for a in actions))
-        if self.meilleure_strategie:
-            lignes.append("BEST_STRAT: "+self.meilleure_strategie[:96])
-        if plan:
-            lignes.append("PLAN: "+plan[:130])
-        texte = "\n".join(lignes)
-        return texte[:800]
+            ajouter(f"BEST_LIFE: {score:g} " + " | ".join(a[:38] for a in actions))
+        for debut in range(len(self.appris)):
+            n = len(lignes)
+            ajouter("RULES: "+" | ".join(x[:72] for x in self.appris[debut:]))
+            if len(lignes) > n:
+                break
+        return "\n".join(lignes)
 
     def cause(self, t, cause):
         """The coach's reading of what ended a life."""
