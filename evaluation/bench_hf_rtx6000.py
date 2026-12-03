@@ -20,10 +20,12 @@ import tarfile
 import tempfile
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from statistics import median, quantiles
 from types import ModuleType
-from urllib.request import ProxyHandler, build_opener
+from urllib.error import HTTPError
+from urllib.request import ProxyHandler, Request, build_opener
 
 from PIL import Image
 
@@ -38,7 +40,8 @@ WHEELS = "mmfarabi/pennyroyal-v253"
 WHEELS_SHA = "750dd2b030316d573c1460284e722b8b245b9319"
 LICENSED_MODEL_DIR = Path("/work/a20/model")
 PORT = 19010
-CAMPAIGNS24 = ("24-smoke", "24-cycle1", "24-cycle2")
+CAMPAIGNS24 = ("24-smoke", "24-cycle1", "24-cycle2", "24-public")
+PORT_DIAGNOSTIC24 = 19011
 
 
 def digest(data):
@@ -81,8 +84,10 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
             codes = {"24-multi": code24(memoire_visuelle_blocs=True)}
         elif campaign == "24-cycle1":
             codes = {**reference, "24-strat": code24(), "24-multi": code24(memoire_visuelle_blocs=True)}
-        else:
+        elif campaign=="24-cycle2":
             codes = {"21-base": code21(), **reference, "24-final": code24(memoire_visuelle_blocs=multi)}
+        else:
+            codes = {"24-final": code24(memoire_visuelle_blocs=multi)}
     else:
         raise ValueError(f"Unknown campaign: {campaign}")
     fichiers = {}
@@ -472,6 +477,8 @@ def plan(manifest, smoke):
     if smoke:
         return [("22-plus",SMOKE_GAME,SEEDS[0],SECONDS)]
     campaign = manifest.get("campaign")
+    if campaign == "24-public":
+        raise ValueError("Public games use the official SDK on the authenticated client's computer")
     if campaign == "24-smoke":
         return [("24-multi", jeu, SEEDS[0], SECONDS) for jeu in ("donjon20", "atelier22")]
     seeds = SEEDS
@@ -489,6 +496,60 @@ def plan(manifest, smoke):
     if campaign == "24-cycle2":
         jobs.extend(("24-final", jeu, 61073, 300) for jeu in ("esquive20", "tir20", "donjon20", "atelier22"))
     return jobs
+
+
+def proxy_diagnostic24():
+    """Localhost-only model through the private, token-protected HF Jobs port."""
+    finir = threading.Event()
+    opener = build_opener(ProxyHandler({}))
+
+    class Proxy(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def _ecrire(self, statut, corps):
+            self.send_response(statut)
+            self.send_header("Content-Type","application/json")
+            self.send_header("Content-Length",str(len(corps)))
+            self.end_headers()
+            self.wfile.write(corps)
+
+        def do_GET(self):
+            self._ecrire(200 if self.path=="/health" else 404,b"{}")
+
+        def do_POST(self):
+            if self.path=="/finish":
+                self._ecrire(200,b"{}")
+                finir.set()
+                return
+            if self.path!="/v1/chat/completions":
+                self._ecrire(404,b"{}")
+                return
+            try:
+                limite=int(self.headers.get("Content-Length","0"))
+            except ValueError:
+                limite=0
+            if not 0<limite<=10_000_000:
+                self._ecrire(413,b"{}")
+                return
+            data = self.rfile.read(limite)
+            entree = Request(f"http://127.0.0.1:{PORT}/v1/chat/completions",data=data,
+                             headers={"Content-Type":"application/json"})
+            try:
+                with opener.open(entree,timeout=32.) as res:
+                    self._ecrire(res.status,res.read())
+            except HTTPError as erreur:
+                self._ecrire(erreur.code,b"{}")
+            except (OSError,TimeoutError):
+                self._ecrire(502,b"{}")
+
+    with ThreadingHTTPServer(("0.0.0.0",PORT_DIAGNOSTIC24),Proxy) as serveur:
+        fil=threading.Thread(target=serveur.serve_forever,daemon=True)
+        fil.start()
+        try:
+            finir.wait(900.)
+        finally:
+            serveur.shutdown()
 
 
 async def run(root, out, manifest, smoke, publish):
@@ -564,7 +625,10 @@ def main():
     try:
         proc = serve(manifest,out)
         publish()
-        asyncio.run(run(root,out,manifest,args.smoke,publish))
+        if manifest["campaign"]=="24-public":
+            proxy_diagnostic24()
+        else:
+            asyncio.run(run(root,out,manifest,args.smoke,publish))
     except BaseException as exc:
         write_json(out/"failure.json",{"error":type(exc).__name__})
         raise

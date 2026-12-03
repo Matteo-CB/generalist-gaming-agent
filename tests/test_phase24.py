@@ -3,6 +3,7 @@ import io
 import json
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 
 from PIL import Image
 
@@ -104,6 +105,20 @@ def test_bounded_visual_block_keeps_exact_committed_prefix_over_600_seconds():
     assert len(bloc.preparer("Rules","new room",[],None))==2
 
 
+def test_visual_history_waits_for_the_scheduled_sdk_boundary():
+    a=AgentPhase24(memoire_visuelle_blocs=True)
+    a.bloc24.preparer("rules","scene",[texte24("NOW")])
+    a.appliquer_memoire24=True
+    a._envoyer(lire21("tap ArrowRight"),"acteur",640,480,3.,1)
+    obs=SimpleNamespace(frame=64,info={"fps":20},program=(),held={})
+    a._intervalle22(obs,3.2,{"ok":True,"frame":68})
+    assert not a.bloc24.precedents
+    a.en_cours,a.suivant=a.suivant,None
+    obs.frame=68
+    a._intervalle22(obs,3.4,{"ok":True})
+    assert a.bloc24.precedents[-1]=={"role":"assistant","content":"tap ArrowRight"}
+
+
 def test_local_blockages_clear_on_position_change():
     bloc=Blocage24()
     bloc.voir(1,(.2,.3),0.,0.,[])
@@ -185,3 +200,25 @@ def test_campaign_exact_pairing_and_source_audit():
     exclus=(*jeux,"colonie20","asteroid_capitalist","blarglike","cavebots","off_line")
     assert all(jeu not in texte for jeu in exclus)
     assert "memoire_visuelle_blocs=True" in code24(memoire_visuelle_blocs=True)
+
+
+def test_diagnostic_requires_private_job_and_never_uses_an_untrusted_receipt_url(tmp_path, monkeypatch):
+    from evaluation import diagnostic_phase24
+
+    billet=tmp_path/"recu.json"
+    monkeypatch.setenv("HF_TOKEN","test-credential")
+    demandes=[]
+
+    class TestOpener:
+        def open(self,requete,timeout):
+            demandes.append((requete,timeout))
+            return object()
+
+    monkeypatch.setattr(diagnostic_phase24,"build_opener",lambda *_:TestOpener())
+    identifiant="abcdef012345abcdef012345"
+    billet.write_text(json.dumps({"launch_output":f"id={identifiant} url=https://example.invalid",
+                                  "run_id":"24-public-a24-dry","port_prive":True}),encoding="utf-8")
+    envoyer,_=diagnostic_phase24.connexion(billet)
+    envoyer("/health")
+    assert demandes[0][0].full_url==f"https://{identifiant}--19011.hf.jobs/health"
+    assert demandes[0][0].get_header("Authorization")=="Bearer test-credential"

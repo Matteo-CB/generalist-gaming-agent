@@ -10,11 +10,12 @@ import subprocess
 
 from huggingface_hub import HfApi
 
-from evaluation.bench_hf_rtx6000 import pack
+from evaluation.bench_hf_rtx6000 import PORT_DIAGNOSTIC24, pack
 
 
 IMAGE = "mcr.microsoft.com/playwright/python:v1.52.0-noble"
-CAMPAGNES = {"23-cycle1":180, "23-cycle2":210, "24-smoke":25, "24-cycle1":210, "24-cycle2":270}
+CAMPAGNES = {"23-cycle1":180, "23-cycle2":210, "24-smoke":25, "24-cycle1":210,
+             "24-cycle2":270, "24-public":25}
 
 
 def main():
@@ -64,7 +65,8 @@ def main():
     tarif = materiel.unit_cost_usd
     minutes = CAMPAGNES[args.campagne]
     timeout = f"{minutes}m"
-    reserve = tarif * minutes
+    exposition = args.campagne=="24-public"
+    reserve = (tarif + (.01/60 if exposition else 0.)) * minutes
     if phase=="24":
         plafond=28.
         reservees=sum(json.loads(p.read_bytes())["reserve_usd"] for p in work.glob("launch-24-*.json"))
@@ -76,8 +78,8 @@ def main():
     if not 0 <= reservees <= plafond-reserve:
         raise ValueError("Campaign spending cap would be exceeded")
     paquet = work/f"{run}.tar.gz"
-    pack(paquet, revision, campaign=args.campagne, micro=args.micro,
-         engine_profile=args.engine_profile, multi=args.multi)
+    manifeste=pack(paquet, revision, campaign=args.campagne, micro=args.micro,
+                   engine_profile=args.engine_profile, multi=args.multi)
     with paquet.open("rb") as f:
         sha = hashlib.file_digest(f, "sha256").hexdigest()
     bootstrap = (root/"evaluation/hf_rtx6000.sh").read_bytes().replace(b"\r\n", b"\n")
@@ -101,9 +103,13 @@ def main():
         f'python3 -c "{py}"; bash /tmp/hf_rtx6000.sh {args.private_repo} {remote} {sha} {run} duel'
     )
     cmd = [cli, "jobs", "run", "--flavor", "rtx-pro-6000", "--timeout", timeout, "--secrets", "HF_TOKEN",
-           "--name", f"gga-{run}", "-d", "--", IMAGE, "bash", "-lc", bash]
+           "--name", f"gga-{run}", "-d"]
+    if exposition:
+        cmd += ["--expose", str(PORT_DIAGNOSTIC24)]
+    cmd += ["--", IMAGE, "bash", "-lc", bash]
     recu = {"run_id":run, "revision":revision, "timeout":timeout, "reserve_usd":reserve,
-            "bundle_sha256":sha, "etat":"envoi_en_cours"}
+            "bundle_sha256":sha, "etat":"envoi_en_cours","port_prive":exposition,
+            "memoire_visuelle_blocs":args.multi,"sources_sha256":manifeste["arms"]}
     with billet.open("x", encoding="utf-8") as file:
         file.write(json.dumps(recu, indent=2)+"\n")
     resultat = subprocess.run(cmd, text=True, capture_output=True)

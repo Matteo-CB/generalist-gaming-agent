@@ -167,10 +167,11 @@ class Bloc24:
         self.precedents = []
         self.precedent = None
         self.identite = None
+        self.serie = 0
 
     def preparer(self, systeme, contexte, compact, detail=None):
         if contexte != self.identite or len(self.precedents) >= 2*self.k:
-            self.precedents.clear()
+            self.invalider()
             self.identite = contexte
         self.precedent = {"role":"user","content":compact}
         messages = [{"role":"system","content":systeme}, *self.precedents, self.precedent]
@@ -178,12 +179,14 @@ class Bloc24:
             messages.append({"role":"user","content":[texte24("NOW enlarged. Reply with one DSL line."),detail]})
         return messages
 
-    def applique(self, commande):
-        if self.precedent is not None and commande:
-            self.precedents.extend((self.precedent, {"role":"assistant","content":commande}))
-            self.precedent = None
+    def applique(self, commande, compact=None):
+        if compact is None:
+            compact,self.precedent=self.precedent,None
+        if compact is not None and commande:
+            self.precedents.extend((compact,{"role":"assistant","content":commande}))
 
     def invalider(self):
+        self.serie += 1
         self.precedents.clear()
         self.precedent = self.identite = None
 
@@ -261,6 +264,7 @@ class Blocage24:
         if cle!=self.cle or bouge:
             self.cle, self.origine, self.t0 = cle, position, None
             self.directions.clear()
+            self.lus.extend((e["t"],e["cmd"],e.get("cle")) for e in entrees)
             return
         if self.origine is None:
             self.origine=position
@@ -309,6 +313,7 @@ class AgentPhase24(AgentPhase23Final):
         self.sonde_debut24 = None
         self.sondes24 = set()
         self.appliquer_memoire24 = False
+        self.attente_bloc24 = None
         self.relacher24 = False
         self.reste24 = 0.
         self.touches_actives24 = ()
@@ -508,14 +513,21 @@ class AgentPhase24(AgentPhase23Final):
         if self.appliquer_memoire24 and self.suivant:
             commande=self.suivant["cmd"]
             frame=retour.get("frame")
-            programme_applique=(retour.get("ok",True) and not retour.get("dropped") and not retour.get("notice")
-                                and isinstance(frame,int) and frame < (getattr(obs,"frame",0) or 0))
-            if (applique or programme_applique) and tourne is self.suivant:
-                self.bloc24.applique(dsl24(commande))
-                self.appliquer_memoire24=False
-            elif retour.get("ok") is False or retour.get("dropped") or retour.get("notice"):
+            accepte=(retour.get("ok",True) and retour.get("accepted",True)
+                      and not retour.get("dropped") and not retour.get("notice") and isinstance(frame,int))
+            if accepte and self.bloc24.precedent is not None:
+                self.attente_bloc24=(frame,dsl24(commande),self.bloc24.precedent,self.bloc24.serie)
+                self.bloc24.precedent=None
+            else:
                 self.bloc24.invalider()
-                self.appliquer_memoire24=False
+            self.appliquer_memoire24=False
+        if self.attente_bloc24 is not None:
+            frame,commande,compact,serie=self.attente_bloc24
+            if serie!=self.bloc24.serie:
+                self.attente_bloc24=None
+            elif frame <= (getattr(obs,"frame",0) or 0):
+                self.bloc24.applique(commande,compact)
+                self.attente_bloc24=None
         # Compound holds can contain jump/fire or a modifier. Causal attribution uses the single direction.
         if self.controles_causaux and touches is not None and len(touches)>1:
             direction=direction_exposee24(touches)
