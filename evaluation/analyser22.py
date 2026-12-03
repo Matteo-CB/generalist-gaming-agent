@@ -160,8 +160,11 @@ def analyser(dossier):
     live = duel.get("live") or duel
     episodes = [e for e in live["episodes"] if e.get("bras") in BRAS]
     for e in episodes:
+        termine = (e.get("rendu") or {}).get("game_s") or e.get("dernier_t_s",0)
         e["complet"] = (not (e.get("erreur") or e.get("budget_stop") or e.get("exceptions"))
-                        and e["dernier_t_s"]>=e["budget_s"]-2)
+                        and termine>=e["budget_s"]-2)
+    scores_observes = [e for e in episodes if e.get("score_local") is not None
+                       and not (e.get("erreur") or e.get("budget_stop") or e.get("exceptions"))]
     appels = list(jsonl(dossier/"calls.jsonl"))
     ticks = list(jsonl(dossier/"ticks.jsonl"))
     complets = [e for e in episodes if e["complet"]]
@@ -176,14 +179,17 @@ def analyser(dossier):
     for jeu in JEUX_CORE22:
         jeux[jeu] = {}
         for bras in BRAS:
-            s = [e for e in complets if e["jeu"]==jeu and e["bras"]==bras]
+            s = [e for e in episodes if e["jeu"]==jeu and e["bras"]==bras and e.get("score_local") is not None]
             jeux[jeu][bras] = {"n":len(s),"bruts":[brut20(e) for e in s],"normalises":[normalise20(e) for e in s],
+                              "dernier_t_s":[e["dernier_t_s"] for e in s],
+                              "complets":[e["complet"] for e in s],
                               "lecteur_disponible":[(e["score_local"] or {}).get("raw") is not None for e in s]}
     return {"modèle":duel.get("model"),"fournisseur":duel.get("provider"),"banc":bilan22(complets,plan,BRAS),
             "traces_requetes_disponibles":bool(appels),
+            "scores_observes":bilan22(scores_observes,plan,BRAS),
             "par_jeu":jeux,"mesures":mesures,"causalite":"Symptômes observés. Déficits associés non attribuables.",
             "goulots":autopsie(episodes,appels,ticks),
-            "medianes_normalisees":{bras:median(v) if (v:=[normalise20(e) for e in complets if e["bras"]==bras])
+            "medianes_normalisees":{bras:median(v) if (v:=[normalise20(e) for e in scores_observes if e["bras"]==bras])
                                    else None for bras in BRAS},
             "total_reported_or_list_usd":duel.get("total_reported_or_list_usd"),
             "conservative_usd":duel.get("conservative_usd"),"budget_stop":duel.get("budget_stop")}
