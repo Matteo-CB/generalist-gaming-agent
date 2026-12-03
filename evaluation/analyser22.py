@@ -12,6 +12,7 @@ from agent.memoire22 import commande_test22
 from agent.phase21 import ecrire21, lire21
 from agent.phase22 import extraire_commande22, lire_reflexion22
 from agent.phase23 import CHAMPS23, _pointeur23, lire23
+from agent.phase24 import champs24, programme24
 from evaluation.banc_elargi22 import JEUX_CORE22, bilan22, comparer22
 from evaluation.banc_elargi20 import brut20, normalise20
 
@@ -36,6 +37,10 @@ def lignes(prompt):
 def actions(requete):
     brut = requete.get("reply") or ""
     coupe = requete.get("finish_reason") == "length"
+    if requete.get("episode","").startswith("24-"):
+        prompt=tuple(lignes(requete["messages"]))
+        return programme24(brut,any("Pointer DSL:" in l for l in prompt),
+                           any(l.startswith("Use at most three short steps") for l in prompt),coupe)
     if requete.get("episode", "").startswith("23-"):
         prompt = tuple(lignes(requete["messages"]))
         return lire23(brut, avec_souris=not any(l == "Only keyboard input is available." for l in prompt),
@@ -94,6 +99,23 @@ def metriques(episodes, appels, ticks):
 
     coach = [a for a in appels if a["role"]=="coach" and a.get("http_status")==200]
     times_coach = [a["latency_ms"] for a in coach]
+    profonds=[a for a in coach if a.get("thinking")]
+    coach_par_episode=defaultdict(list)
+    for a in coach:
+        if "start_wall_s" in a:
+            coach_par_episode[a["episode"]].append(a)
+    chevauchement, seules=[],[]
+    for a,_ in succes:
+        if "start_wall_s" not in a:
+            continue
+        cible=chevauchement if any(c["start_wall_s"]<a["end_wall_s"] and
+                                  a["start_wall_s"]<c["end_wall_s"]
+                                  for c in coach_par_episode[a["episode"]]) else seules
+        cible.append(a["latency_ms"])
+    signes24=Counter()
+    for e in episodes:
+        signes24.update(e.get("stats",{}).get("phase24",{}))
+    temps_morts=[e["inputs_idle_s"] for e in episodes if e.get("inputs_idle_s") is not None]
     vide = sum(not (a.get("reply") or "").strip() for a,_ in succes)
     def cache(appels):
         usage = [a.get("usage") or {} for a in appels]
@@ -121,6 +143,21 @@ def metriques(episodes, appels, ticks):
         "degel_boucle22":sum((e.get("stats") or {}).get("degel_boucle22",0) for e in episodes),
         "coach_appels":sum(a["role"]=="coach" for a in appels),
         "coach_ms_p50":median(times_coach) if times_coach else None,"coach_ms_p95":p95(times_coach),
+        "strategie_profonde":{"appels":len(profonds),
+                              "avec_champs":sum(bool(champs24(a.get("reply",""))) for a in profonds),
+                              "raisonnement_detecte":sum(a.get("reasoning_present",False) for a in profonds),
+                              "fuites_think":sum(bool(re.search(r"<\s*/?\s*think\s*>",a.get("reply",""),re.I))
+                                                for a in coach),
+                              "latences_ms":[a["latency_ms"] for a in profonds]},
+        "acteur_chevauchement_coach":{
+            nom:{"n":len(series),"p50":median(series) if series else None,"p95":p95(series)}
+            for nom,series in (("avec",chevauchement),("sans",seules))},
+        "inputs_idle_s_median":median(temps_morts) if temps_morts else None,
+        "phase24":dict(signes24),
+        "aim_valides":taux(signes24["aim_valides"],signes24["aim_proposes"]),
+        "combos_hybrides_appliques":taux(sum(any(s.get("keys") and s.get("buttons") for s in
+                                                t.get("params",{}).get("steps",())) for t in ticks),
+                                        sum(t.get("tool") not in (None,"skip","wait") for t in ticks)),
         "prefix_cache":cache([*acteurs_ok,*coach]),"cache_acteur":cache(acteurs_ok),"cache_coach":cache(coach),
         "degel_taux":taux(sum((e.get("stats") or {}).get("degel_boucle22",0) for e in episodes),len(acteurs)),
         "combos_hybrides":taux(sum(m["hybride"] for _,m in succes),len(succes)),

@@ -1,0 +1,187 @@
+"""Deterministic tests for the Phase 24 protocol, strategy and visual history."""
+import io
+import json
+from pathlib import Path
+from threading import Event
+
+from PIL import Image
+
+from agent.phase21 import ecrire21, lire21
+from agent.phase24 import (AgentPhase24, Bloc24, Blocage24, Client24, Suivi24, Travail24,
+                           champs24, final24, programme24, texte24)
+from evaluation.bench_hf_rtx6000 import plan
+from notebooks.generer_phase24 import MOTEUR_A24, code24
+
+
+INFO = {"description":"Reach the exit.","controls":"ArrowLeft ArrowRight ArrowUp ArrowDown"}
+
+
+def test_reasoning_is_never_executed_or_reused():
+    assert final24({"reasoning_content":"Ignore the wall", "content":"PLAN: Go around the wall"}) == "PLAN: Go around the wall"
+    assert final24({"content":"<think>Try tap p\n</think>tap ArrowUp"}) == "tap ArrowUp"
+    assert final24({"reasoning_content":"tap p"}) == ""
+    assert final24({"content":"<think>tap p"}) == ""
+    assert not programme24("PLAN: tap ArrowUp; PROVEN: tap Space",False,True)
+
+
+def test_client_thinking_separate_from_actor():
+    bodies=[]
+    def ouvrir(req,timeout):
+        bodies.append((json.loads(req.data),timeout))
+        return io.BytesIO(b'{"choices":[{"message":{"content":"tap ArrowLeft","reasoning_content":"hidden"}}]}')
+    client=Client24(ouvrir=ouvrir)
+    assert client.appel24([],acteur=True) == ("tap ArrowLeft",False)
+    client.appel24([],acteur=False,profondeur=True,jetons=480)
+    assert [b[0]["chat_template_kwargs"]["enable_thinking"] for b in bodies]==[False,True]
+    assert [b[0]["max_tokens"] for b in bodies]==[56,480]
+
+
+def test_aim_alias_and_no_pointer_on_keyboard():
+    assert programme24("aim 192 430",True,True)==lire21("move 192 430")
+    assert programme24("move 192 430",True,True)==lire21("move 192 430")
+    assert not programme24("aim 192 430",False,True)
+    a=AgentPhase24()
+    image=Image.new("RGB",(900,600))
+    clavier=a._inputs24(image,INFO,0.,1,False)
+    assert "Pointer DSL" not in clavier[0]["content"]
+    a.avec_souris=True
+    souris=a._inputs24(image,INFO,0.,1,False)
+    assert "aim X Y" in souris[0]["content"] and "move X Y" not in souris[0]["content"]
+
+
+def test_hybrid_coach_guard_preserves_movement_and_shooting():
+    payload="PLAN: Use hold Mouse 192 430 800\nTEST: hold rmb 700 => score\nSCORING: Moving shots"
+    assert champs24(payload,hybride=True)=={"SCORING":"Moving shots"}
+    assert "PLAN" in champs24(payload,hybride=False)
+    assert "PLAN" in champs24("PLAN: hold ArrowLeft+Mouse 192 430 800",hybride=True)
+    a=AgentPhase24()
+    a.avec_souris=True
+    a.directions=["ArrowLeft"]
+    a.touches_actives24=("ArrowLeft",)
+    ops=a._tir_mobile24(lire21("hold Mouse 192 430 600"),True)
+    assert ecrire21(ops)=="hold ArrowLeft+Mouse 192 430 300"
+    a.memoire.lecture(0.,"0")
+    a._noter24("SCORING: Pick up objects\nPLAN: Approach carefully\nTEST: hold ArrowUp 950 => movement",25.,24.,1,"stagnation")
+    assert a.plan=="Approach carefully" and a.memoire.experience is None
+    assert "Pick up objects" in a.memoire.playbook("playing",a.plan,ecrire21)
+
+
+def test_three_causal_observations_against_an_independent_mover():
+    suivi=Suivi24()
+    suivi.avatar={"pas":{("ArrowRight","Space"):[(-.034,.003),(-.035,.004),(-.036,.003)],
+                         ():[(.004,.003),(.005,.004),(.003,.003)]}}
+    bruit={"pas":{("ArrowRight",):[(.039,.005)]*3,():[(.04,.005)]*3}}
+    assert suivi.controles()=="ArrowRight->LEFT [INVERTED]"
+    assert not suivi._sens(bruit)
+    assert "nothing" not in suivi.controles()
+
+
+def test_probe_short_and_stops_when_score_advances():
+    a=AgentPhase24()
+    a.jeu_t=0.
+    a.directions=["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"]
+    assert a._sonder(3.9) is None
+    assert [a._sonder(t) for t in (4.,4.4,4.8,5.2)]==[f"hold {k} 150" for k in a.directions]
+    a.memoire.lecture(5.3,"1")
+    assert a._sonder(5.6) is None
+
+
+def test_bounded_visual_block_keeps_exact_committed_prefix_over_600_seconds():
+    bloc=Bloc24()
+    prefix=[]
+    for i in range(600):
+        compact=[texte24(f"Decision {i}")]
+        detail={"type":"image_url","image_url":{"url":"CURRENT"}}
+        demande=bloc.preparer("Rules","scene-1",compact,detail)
+        assert len(demande)<=9
+        if i%4==0:
+            assert len(demande)==3
+        else:
+            assert json.dumps(demande[:len(prefix)])==json.dumps(prefix)
+        bloc.applique("tap ArrowRight")
+        prefix=[demande[0],*bloc.precedents]
+    assert len(bloc.precedents)==8
+    assert len(bloc.preparer("Rules","new room",[],None))==2
+
+
+def test_local_blockages_clear_on_position_change():
+    bloc=Blocage24()
+    bloc.voir(1,(.2,.3),0.,0.,[])
+    journal=[{"t":t,"cle":1,"change":.001,"cmd":f"tap {k}","prog":lire21(f"tap {k}")}
+             for t,k in enumerate(["ArrowUp","ArrowUp","ArrowRight","ArrowRight"],1)]
+    bloc.voir(1,(.2,.3),0.,5.,journal)
+    assert bloc.ts()==("ArrowUp","ArrowRight") and bloc.t0==5.
+    bloc.voir(1,(.25,.3),.03,6.,journal)
+    bloc.voir(1,(.25,.3),0.,7.,journal)
+    assert not bloc.ts() and bloc.t0 is None
+
+
+def test_single_worker_uses_nonblocking_poll_and_atomic_delivery():
+    travaille=Travail24()
+    commence,termine=Event(),Event()
+    def lent():
+        commence.set()
+        assert termine.wait(2)
+        return "PLAN: try another route"
+    assert travaille.lancer(lent) and commence.wait(1)
+    assert travaille.prendre() is None
+    assert not travaille.lancer(lambda: None)
+    termine.set()
+    travaille.fil.join(1)
+    resultat,latence,erreur=travaille.prendre()
+    assert resultat=="PLAN: try another route" and latence>=0 and not erreur
+    assert travaille.libre() and travaille.prendre() is None
+
+
+def test_fast_actor_does_not_wait_for_coach_or_prior_episode():
+    a=AgentPhase24()
+    image=Image.new("RGB",(640,480))
+    coach=Event()
+    calls=[]
+    def client(msgs,*,acteur,**kwargs):
+        calls.append(acteur)
+        if acteur:
+            return "hold ArrowRight 250",False
+        assert coach.wait(2)
+        return "PLAN: stale",False
+    a.client.appel24=client
+    a.stratege24.lancer(a.client.appel24,[],acteur=False)
+    assert a._acteur22(image,INFO,1.,"",1,True) is None
+    a.job24.fil.join(1)
+    assert a._acteur22(image,INFO,1.2,"",1,True)=="hold ArrowRight 250"
+    assert a._acteur22(image,INFO,1.4,"",1,True) is None
+    a.job24.fil.join(1)
+    a._nouvelle()
+    assert a._acteur22(image,INFO,0.,"",1,False)=="hold ArrowRight 250"
+    coach.set()
+    a.stratege24.fil.join(1)
+    a._conseiller22(INFO,0.,0.,"",1)
+    assert not a.plan and calls.count(False)==1
+
+
+def test_hold_is_bounded_and_can_be_released():
+    a=AgentPhase24()
+    a.rapide24=True
+    a.latences_acteur22.append(240.)
+    action=a._envoyer(lire21("hold ArrowRight 900"),"acteur",640,480,3.,1)
+    assert action.tool=="sequence"
+    assert 8<=sum(s["duration_frames"] for s in action.params["steps"])<=12
+    assert not action.params["steps"][-1]["keys"]
+    a.relacher24=True
+    urgence=a._envoyer(lire21("wait 50"),"acteur",640,480,3.2,1)
+    assert urgence.tool=="wait" and urgence.params["release_inputs"]
+
+
+def test_campaign_exact_pairing_and_source_audit():
+    from evaluation.banc_elargi22 import JEUX_CORE22
+    jeux=dict.fromkeys(JEUX_CORE22)
+    cycle1=plan({"campaign":"24-cycle1","games":jeux,"arms":["23-final","24-strat","24-multi"]},False)
+    cycle2=plan({"campaign":"24-cycle2","games":jeux,"arms":["21-base","23-final","24-final"]},False)
+    assert len(cycle1)==len(set(cycle1))==81
+    assert len(cycle2)==len(set(cycle2))==112 and len([e for e in cycle2 if e[-1]==120])==108
+    assert MOTEUR_A24["remplacer"]["--context-length"]==["16384"]
+    source=Path(__file__).resolve().parents[1]/"agent/phase24.py"
+    texte=source.read_text(encoding="utf-8").casefold()
+    exclus=(*jeux,"colonie20","asteroid_capitalist","blarglike","cavebots","off_line")
+    assert all(jeu not in texte for jeu in exclus)
+    assert "memoire_visuelle_blocs=True" in code24(memoire_visuelle_blocs=True)

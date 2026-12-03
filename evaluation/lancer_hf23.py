@@ -1,4 +1,4 @@
-"""Launch a bounded Phase 23 campaign from a clean, committed revision."""
+"""Launch a bounded 125B campaign from a clean, committed revision."""
 import argparse
 import hashlib
 import json
@@ -14,8 +14,7 @@ from evaluation.bench_hf_rtx6000 import pack
 
 
 IMAGE = "mcr.microsoft.com/playwright/python:v1.52.0-noble"
-CAMPAGNES = {"23-cycle1": 180, "23-cycle2": 210}
-PLAFOND = 25.
+CAMPAGNES = {"23-cycle1":180, "23-cycle2":210, "24-smoke":25, "24-cycle1":210, "24-cycle2":270}
 
 
 def main():
@@ -24,7 +23,9 @@ def main():
     parser.add_argument("dossier", type=Path)
     parser.add_argument("--private-repo", required=True)
     parser.add_argument("--micro", action="store_true")
-    parser.add_argument("--cout-deja-reserve", type=float, required=True)
+    parser.add_argument("--cout-deja-reserve", type=float)
+    parser.add_argument("--engine-profile", choices=("a20","a24"), default="a20")
+    parser.add_argument("--multi", action="store_true")
     args = parser.parse_args()
     if not os.environ.get("HF_TOKEN"):
         raise ValueError("HF_TOKEN absent de l'environnement")
@@ -34,11 +35,15 @@ def main():
     if not cli:
         raise ValueError("HF CLI is required")
     root = Path(__file__).resolve().parents[1]
-    git = subprocess.check_output
-    if git(["git", "status", "--porcelain"], cwd=root).strip():
+    git = shutil.which("git")
+    def lire_git(*args):
+        return subprocess.check_output([git,*args],cwd=root,text=True).strip()
+    if lire_git("status","--porcelain"):
         raise ValueError("Commit or move local changes before packaging")
-    revision = git(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
-    run = f"{args.campagne}-{revision[:7]}"
+    revision = lire_git("rev-parse","HEAD")
+    phase = args.campagne.split("-",1)[0]
+    profil = f"-{args.engine_profile}" if phase=="24" else ""
+    run = f"{args.campagne}{profil}-{revision[:7]}"
     work = args.dossier.resolve()
     if work.is_relative_to(root):
         raise ValueError("Store the benchmark evidence outside the repository")
@@ -49,10 +54,10 @@ def main():
     api = HfApi()
     if api.repo_info(args.private_repo, repo_type="dataset").private is not True:
         raise ValueError("The benchmark dataset must be private")
-    if any(j.labels.get("name", "").startswith("gga-23-") and str(j.status.stage).lower()
+    if any(j.labels.get("name", "").startswith("gga-"+phase+"-") and str(j.status.stage).lower()
            not in {"completed", "error", "cancelled", "canceled", "failed", "timeout"}
            for j in api.list_jobs()):
-        raise ValueError("A Phase 23 job is still active")
+        raise ValueError("A job from this phase is still active")
     materiel = next(h for h in api.list_jobs_hardware() if h.name=="rtx-pro-6000")
     if materiel.unit_label != "minute":
         raise ValueError("Unexpected HF Jobs billing unit")
@@ -60,10 +65,19 @@ def main():
     minutes = CAMPAGNES[args.campagne]
     timeout = f"{minutes}m"
     reserve = tarif * minutes
-    if not 0 <= args.cout_deja_reserve <= PLAFOND-reserve:
-        raise ValueError("Phase 23 cap would be exceeded")
+    if phase=="24":
+        plafond=28.
+        reservees=sum(json.loads(p.read_bytes())["reserve_usd"] for p in work.glob("launch-24-*.json"))
+    else:
+        plafond=25.
+        if args.cout_deja_reserve is None:
+            parser.error("--cout-deja-reserve is required for Phase 23")
+        reservees=args.cout_deja_reserve
+    if not 0 <= reservees <= plafond-reserve:
+        raise ValueError("Campaign spending cap would be exceeded")
     paquet = work/f"{run}.tar.gz"
-    pack(paquet, revision, campaign=args.campagne, micro=args.micro)
+    pack(paquet, revision, campaign=args.campagne, micro=args.micro,
+         engine_profile=args.engine_profile, multi=args.multi)
     with paquet.open("rb") as f:
         sha = hashlib.file_digest(f, "sha256").hexdigest()
     bootstrap = (root/"evaluation/hf_rtx6000.sh").read_bytes().replace(b"\r\n", b"\n")
@@ -88,13 +102,16 @@ def main():
     )
     cmd = [cli, "jobs", "run", "--flavor", "rtx-pro-6000", "--timeout", timeout, "--secrets", "HF_TOKEN",
            "--name", f"gga-{run}", "-d", "--", IMAGE, "bash", "-lc", bash]
+    recu = {"run_id":run, "revision":revision, "timeout":timeout, "reserve_usd":reserve,
+            "bundle_sha256":sha, "etat":"envoi_en_cours"}
+    with billet.open("x", encoding="utf-8") as file:
+        file.write(json.dumps(recu, indent=2)+"\n")
     resultat = subprocess.run(cmd, text=True, capture_output=True)
     if resultat.returncode:
         detail = resultat.stderr.replace(os.environ["HF_TOKEN"], "[redacted]").strip()
         raise SystemExit(detail[-1500:] or f"HF CLI exited with {resultat.returncode}")
     sortie = resultat.stdout.replace(os.environ["HF_TOKEN"], "[redacted]").strip()
-    recu = {"run_id": run, "revision": revision, "timeout": timeout, "reserve_usd": reserve,
-            "bundle_sha256": sha, "launch_output": sortie}
+    recu.update(launch_output=sortie, etat="lance")
     billet.write_text(json.dumps(recu, indent=2)+"\n", encoding="utf-8")
     print(sortie)
 

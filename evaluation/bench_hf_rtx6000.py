@@ -38,6 +38,7 @@ WHEELS = "mmfarabi/pennyroyal-v253"
 WHEELS_SHA = "750dd2b030316d573c1460284e722b8b245b9319"
 LICENSED_MODEL_DIR = Path("/work/a20/model")
 PORT = 19010
+CAMPAIGNS24 = ("24-smoke", "24-cycle1", "24-cycle2")
 
 
 def digest(data):
@@ -50,17 +51,21 @@ def write_json(path, data):
     tmp.replace(path)
 
 
-def pack(output, revision, *, campaign="22", micro=False):
+def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", multi=False):
     from evaluation.banc_elargi20 import JEUX20
     from evaluation.banc_elargi22 import JEUX22, JEUX_CORE22
     from evaluation.phase19_sonde import SGLangSonde19
     from notebooks.generer_phase20 import MOTEUR_A20
     from notebooks.generer_phase21 import code21
     from notebooks.generer_phase22 import code22
+    from notebooks.generer_phase24 import PROFILS24, code24
 
     racine = Path(__file__).resolve().parents[1]
     if len(JEUX_CORE22) != 9 or not revision:
         raise ValueError("Unexpected corpus or source revision")
+    if engine_profile not in PROFILS24 or (campaign not in CAMPAIGNS24 and engine_profile!="a20"):
+        raise ValueError("Invalid engine profile for this campaign")
+    engine = PROFILS24[engine_profile]
     if campaign == "22":
         codes = dict(zip(ARMS, (code21(), code22(), code22(preset="22-plus"))))
     elif campaign in ("23-cycle1", "23-cycle2"):
@@ -68,6 +73,16 @@ def pack(output, revision, *, campaign="22", micro=False):
 
         codes = ({"21-base": code21(), "23-direct": code23(), "23-micro": code23(True)}
                  if campaign == "23-cycle1" else {"21-base": code21(), "23-final": code23(micro,final=True)})
+    elif campaign in CAMPAIGNS24:
+        from notebooks.generer_phase23 import code23
+
+        reference = {"23-final": code23(final=True)}
+        if campaign == "24-smoke":
+            codes = {"24-multi": code24(memoire_visuelle_blocs=True)}
+        elif campaign == "24-cycle1":
+            codes = {**reference, "24-strat": code24(), "24-multi": code24(memoire_visuelle_blocs=True)}
+        else:
+            codes = {"21-base": code21(), **reference, "24-final": code24(memoire_visuelle_blocs=multi)}
     else:
         raise ValueError(f"Unknown campaign: {campaign}")
     fichiers = {}
@@ -89,7 +104,7 @@ def pack(output, revision, *, campaign="22", micro=False):
         cible = Path(tmp)
         (cible/"chat_template.jinja").touch()
         moteur = object.__new__(SGLangSonde19)
-        moteur.config18, moteur.poids_locaux, moteur.diagnostic_immediat = MOTEUR_A20, False, False
+        moteur.config18, moteur.poids_locaux, moteur.diagnostic_immediat = engine, False, False
         moteur._trace = lambda *_: None
         moteur._carte19 = lambda: Path("/work/a20/wheels/hot_tokens_64k.pt")
         brouillon = "/work/a20/model/runtime/mtp-int4-g32"
@@ -101,7 +116,7 @@ def pack(output, revision, *, campaign="22", micro=False):
                    "entry": f"{'jeux_banc22' if jeu in JEUX22 else 'jeux_banc20'}/{jeu}/index.html"}
              for jeu in JEUX_CORE22}
     meta = {"revision": revision, "arms": {b: digest(c.encode()) for b,c in codes.items()},
-            "engine": MOTEUR_A20["nom"], "model": MODEL, "model_sha": MODEL_SHA,
+            "engine": engine["nom"], "model": MODEL, "model_sha": MODEL_SHA,
             "wheelhouse": WHEELS, "wheelhouse_sha": WHEELS_SHA, "arguments": args, "games": specs,
             "files": {p:digest(data) for p,data in fichiers.items()}, "campaign": campaign}
     fichiers["manifest.json"] = json.dumps(meta, ensure_ascii=False).encode()
@@ -135,7 +150,7 @@ def load_agent(root, arm, expected, observation_client):
     module = ModuleType("hf_rtx_"+arm.replace("-", "_"))
     sys.modules[module.__name__] = module
     exec(compile(source, str(path), "exec"), module.__dict__)
-    client_type = module.Client21 if arm == "21-base" else module.Client22
+    client_type = module.Client21 if arm == "21-base" else module.Client24 if arm.startswith("24-") else module.Client22
     return module.Agent(client_type(ouvrir=observation_client))
 
 
@@ -185,8 +200,10 @@ class LocalInference:
             numero = self.n
         row = {"id":f"{self.episode}/{numero}","episode":self.episode,"t":self.t,"role":role,
                "messages":messages,"calm":calm,"max_tokens":data["max_tokens"],
+               "thinking":data.get("chat_template_kwargs",{}).get("enable_thinking",False),
                "view_dt_s":self.view_dt_s if role=="actor" else None}
         start = time.monotonic()
+        row["start_wall_s"] = start
         try:
             with self.open(req, timeout=timeout) as response:
                 raw = response.read()
@@ -195,6 +212,17 @@ class LocalInference:
             choice = obj["choices"][0]
             message = choice["message"]
             reply = message.get("content") or message.get("reasoning_content") or ""
+            if self.episode.startswith("24-"):
+                content = message.get("content") or ""
+                marker = content.lower().rfind("</think>")
+                if marker >= 0:
+                    reply = content[marker+len("</think>"):]
+                elif not content and (marker := reply.lower().rfind("</think>")) >= 0:
+                    reply = reply[marker+len("</think>"):]
+                else:
+                    reply = "" if "<think>" in content.lower() else content
+                row["reasoning_present"] = bool(message.get("reasoning_content") or "<think>" in content.lower())
+                reply = reply.strip()
             row.update(reply=reply, usage=obj.get("usage"), finish_reason=choice.get("finish_reason"))
             return io.BytesIO(raw)
         except Exception as exc:
@@ -203,16 +231,19 @@ class LocalInference:
                 row["http_status"] = exc.code
             raise
         finally:
-            row["latency_ms"] = (time.monotonic()-start)*1000
+            row["end_wall_s"] = time.monotonic()
+            row["latency_ms"] = (row["end_wall_s"]-start)*1000
             self.trace.add(row)
 
 
 class InputProgram:
     """Apply one public tool on the next 5 Hz boundary and continue its program between calls."""
-    def __init__(self, page, clock, check_keys):
+    def __init__(self, page, clock, check_keys, *, strict_grid=False):
         self.page, self.clock, self.check_keys = page, clock, check_keys
+        self.strict_grid = strict_grid
         self.keys, self.buttons, self.pointer = set(), set(), None
         self.program, self.task, self.error = [], None, None
+        self.active_since, self.active_time = None, 0.
 
     @staticmethod
     def where(params, x="x", y="y"):
@@ -263,6 +294,14 @@ class InputProgram:
             await self.page.keyboard.down(key)
         for button in sorted(buttons-self.buttons):
             await self.page.mouse.down(button=button)
+        if self.strict_grid:
+            now=time.monotonic()
+            if keys or buttons:
+                if self.active_since is None:
+                    self.active_since=now
+            elif self.active_since is not None:
+                self.active_time+=now-self.active_since
+                self.active_since=None
         self.keys, self.buttons = keys, buttons
 
     async def _execute(self, programme, debut, scroll):
@@ -301,7 +340,7 @@ class InputProgram:
                         or any(b not in ("left","right","middle") for b in buttons)):
                     raise ValueError("Invalid tool program")
         recu = max(frame, math.ceil((time.monotonic()-self.clock)*FPS))
-        debut = max(frame+GRID, math.ceil(recu/GRID)*GRID)
+        debut = (recu//GRID+1)*GRID if self.strict_grid else max(frame+GRID, math.ceil(recu/GRID)*GRID)
         if programme is not None or scroll is not None:
             precedent = self.task
             async def remplacer():
@@ -360,7 +399,7 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
     await page.wait_for_function("typeof globalThis.__ggaGroundTruthRead === 'function'")
     await page.evaluate("globalThis.ggaBenchStart = performance.now()")
     clock = time.monotonic()
-    inputs = InputProgram(page,clock,check)
+    inputs = InputProgram(page,clock,check,strict_grid=manifest.get("campaign") in CAMPAIGNS24)
     retour, frames = {}, []
 
     def decision(obs):
@@ -396,7 +435,8 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
                 retour = await inputs.envoyer(action,frame,ms/1000)
                 exceptions += action.meta.get("phase22")=="erreur"
                 ticks.add({"episode":ident,"t":t,"tool":action.tool,"params":action.params,"meta":action.meta,
-                           "step_ms":ms,"cpu_ms":cpu_ms,"refused":False})
+                           "step_ms":ms,"cpu_ms":cpu_ms,"refused":False,"program_left_s":left/FPS,
+                           "application_frame":retour.get("frame")})
             except (TypeError, ValueError, KeyError) as exc:
                 refus += 1
                 retour = {"ok":False,"error":type(exc).__name__}
@@ -408,16 +448,21 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
         await asyncio.sleep(max(0., clock+duration-time.monotonic()))
         lecteur = await page.evaluate("globalThis.ggaBenchScore")
     finally:
+        if inputs.active_since is not None:
+            inputs.active_time+=max(0.,min(time.monotonic(),clock+duration)-inputs.active_since)
         await inputs.fermer()
         await context.close()
         if agent.coach.fil is not None:
             await asyncio.to_thread(agent.coach.fil.join, 46)
+        if arm.startswith("24-") and agent.job24.fil is not None:
+            await asyncio.to_thread(agent.job24.fil.join, 9)
     raw = lecteur["raw"]
     score = None if raw is None else min(1.,max(0.,raw/spec["scoring"]["reference"]))
     stats = agent.bilan21() if arm=="21-base" else agent.bilan22()
     return {"id":ident,"bras":arm,"jeu":game,"graine":seed,"budget_s":duration,"dernier_t_s":transport.t,
             "endurance":duration>SECONDS, "score_progress_30s":lecteur["progress"],
             "rendu":{"game_s":duration},"refus_sdk":refus,"decisions":decisions,"exceptions":exceptions,
+            "inputs_idle_s":max(0.,duration-inputs.active_time) if inputs.strict_grid else None,
             "duree_murale_s":time.monotonic()-started,"stats":stats,
             "score_local":{"raw":raw,"normalized":score,"raw_bounds":[raw,raw] if raw is not None else None,
                            "normalized_bounds":[score,score] if score is not None else None,"states":lecteur["states"]}}
@@ -426,15 +471,23 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
 def plan(manifest, smoke):
     if smoke:
         return [("22-plus",SMOKE_GAME,SEEDS[0],SECONDS)]
+    campaign = manifest.get("campaign")
+    if campaign == "24-smoke":
+        return [("24-multi", jeu, SEEDS[0], SECONDS) for jeu in ("donjon20", "atelier22")]
+    seeds = SEEDS
+    if campaign in ("24-cycle1", "24-cycle2"):
+        seeds = (*SEEDS,40509) if campaign=="24-cycle1" else (*SEEDS,40509,40510)
     jobs = []
     arms = tuple(manifest.get("arms", ARMS))
-    for index,graine in enumerate(SEEDS):
+    for index,graine in enumerate(seeds):
         for n,jeu in enumerate(manifest["games"]):
             first = (index+n)%len(arms)
             order = (*arms[first:], *arms[:first])
             jobs.extend((bras,jeu,graine,SECONDS) for bras in order)
-    if manifest.get("campaign") == "23-cycle2":
+    if campaign == "23-cycle2":
         jobs.extend(("23-final", jeu, 61073, 300) for jeu in ("esquive20", "tir20", "donjon20", "atelier22"))
+    if campaign == "24-cycle2":
+        jobs.extend(("24-final", jeu, 61073, 300) for jeu in ("esquive20", "tir20", "donjon20", "atelier22"))
     return jobs
 
 
@@ -448,7 +501,7 @@ async def run(root, out, manifest, smoke, publish):
          "arms":list(dict.fromkeys(x[0] for x in jobs)),"sha256":manifest["arms"],
          "plan":list(dict.fromkeys((g,s,d) for _,g,s,d in jobs if d==SECONDS)),
          "endurance_plan":list(dict.fromkeys((g,s,d) for _,g,s,d in jobs if d>SECONDS)),
-         "runtime":"A20 SGLang, private HF Jobs, local Chromium, independent browser harness",
+         "runtime":f'{manifest["engine"]} SGLang, private HF Jobs, local Chromium, independent browser harness',
          "episodes":[]}
     child_env = {k:v for k,v in os.environ.items() if k != "HF_TOKEN"}
     async with async_playwright() as pw:
@@ -487,11 +540,15 @@ def main():
     parser.add_argument("--private-repo")
     parser.add_argument("--run-id")
     parser.add_argument("--smoke",action="store_true")
-    parser.add_argument("--campaign", choices=("22", "23-cycle1", "23-cycle2"), default="22")
+    parser.add_argument("--campaign", choices=("22", "23-cycle1", "23-cycle2", *CAMPAIGNS24), default="22")
     parser.add_argument("--micro", action="store_true")
+    parser.add_argument("--multi", action="store_true")
+    parser.add_argument("--engine-profile", choices=("a20","a24"), default="a20")
     args = parser.parse_args()
     if args.pack:
-        print(json.dumps(pack(args.pack.resolve(),args.revision,campaign=args.campaign,micro=args.micro),ensure_ascii=False))
+        meta = pack(args.pack.resolve(),args.revision,campaign=args.campaign,micro=args.micro,
+                    engine_profile=args.engine_profile,multi=args.multi)
+        print(json.dumps(meta,ensure_ascii=False))
         return
     from hf_rtx6000_runtime import serve, publisher
 
