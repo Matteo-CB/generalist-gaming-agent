@@ -50,7 +50,7 @@ def write_json(path, data):
     tmp.replace(path)
 
 
-def pack(output, revision):
+def pack(output, revision, *, campaign="22", micro=False):
     from evaluation.banc_elargi20 import JEUX20
     from evaluation.banc_elargi22 import JEUX22, JEUX_CORE22
     from evaluation.phase19_sonde import SGLangSonde19
@@ -61,7 +61,15 @@ def pack(output, revision):
     racine = Path(__file__).resolve().parents[1]
     if len(JEUX_CORE22) != 9 or not revision:
         raise ValueError("Unexpected corpus or source revision")
-    codes = dict(zip(ARMS, (code21(), code22(), code22(preset="22-plus"))))
+    if campaign == "22":
+        codes = dict(zip(ARMS, (code21(), code22(), code22(preset="22-plus"))))
+    elif campaign in ("23-cycle1", "23-cycle2"):
+        from notebooks.generer_phase23 import code23
+
+        codes = ({"21-base": code21(), "23-direct": code23(), "23-micro": code23(True)}
+                 if campaign == "23-cycle1" else {"21-base": code21(), "23-final": code23(micro)})
+    else:
+        raise ValueError(f"Unknown campaign: {campaign}")
     fichiers = {}
     for nom in ("bench_hf_rtx6000.py", "hf_rtx6000.sh", "hf_rtx6000_runtime.py"):
         data = (racine/"evaluation"/nom).read_bytes()
@@ -95,7 +103,7 @@ def pack(output, revision):
     meta = {"revision": revision, "arms": {b: digest(c.encode()) for b,c in codes.items()},
             "engine": MOTEUR_A20["nom"], "model": MODEL, "model_sha": MODEL_SHA,
             "wheelhouse": WHEELS, "wheelhouse_sha": WHEELS_SHA, "arguments": args, "games": specs,
-            "files": {p:digest(data) for p,data in fichiers.items()}}
+            "files": {p:digest(data) for p,data in fichiers.items()}, "campaign": campaign}
     fichiers["manifest.json"] = json.dumps(meta, ensure_ascii=False).encode()
     secret = os.environ.get("HF_TOKEN")
     if secret and any(secret.encode() in data for data in fichiers.values()):
@@ -321,13 +329,15 @@ CLOCK_JS = """
     return ((n^(n>>>14))>>>0)/4294967296;
   };
   globalThis.ggaBenchStart = null;
-  globalThis.ggaBenchScore = {raw:null,states:{}};
+  globalThis.ggaBenchScore = {raw:null,states:{},progress:{}};
   const go = () => {
     const value=globalThis.__ggaGroundTruthRead?.();
     if(value && globalThis.ggaBenchStart!==null && performance.now()-globalThis.ggaBenchStart <= seconds*1000){
       if (value.state!=='menu' && typeof value.value==='number')
         globalThis.ggaBenchScore.raw=Math.max(globalThis.ggaBenchScore.raw??value.value,value.value);
       globalThis.ggaBenchScore.states[value.state]=true;
+      const interval = Math.floor((performance.now()-globalThis.ggaBenchStart)/30000);
+      globalThis.ggaBenchScore.progress[interval] = globalThis.ggaBenchScore.raw;
     }
     requestAnimationFrame(go);
   };
@@ -352,6 +362,12 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
     clock = time.monotonic()
     inputs = InputProgram(page,clock,check)
     retour, frames = {}, []
+
+    def decision(obs):
+        debut_cpu = time.thread_time()
+        action = agent.step(obs, [])
+        return action, (time.thread_time()-debut_cpu)*1000
+
     try:
         while frame < duration*FPS:
             await asyncio.sleep(max(0., clock+frame/FPS-time.monotonic()))
@@ -375,12 +391,12 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
                 transport.view_dt_s = (min(ages,key=lambda dt:abs(dt-.55)) if agent.fenetre_vues_large
                                        else ages[0]) if ages else None
             try:
-                action = await asyncio.to_thread(agent.step,obs,[])
+                action, cpu_ms = await asyncio.to_thread(decision, obs)
                 ms = (time.monotonic()-take)*1000
                 retour = await inputs.envoyer(action,frame,ms/1000)
                 exceptions += action.meta.get("phase22")=="erreur"
                 ticks.add({"episode":ident,"t":t,"tool":action.tool,"params":action.params,"meta":action.meta,
-                           "step_ms":ms,"refused":False})
+                           "step_ms":ms,"cpu_ms":cpu_ms,"refused":False})
             except (TypeError, ValueError, KeyError) as exc:
                 refus += 1
                 retour = {"ok":False,"error":type(exc).__name__}
@@ -400,6 +416,7 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
     score = None if raw is None else min(1.,max(0.,raw/spec["scoring"]["reference"]))
     stats = agent.bilan21() if arm=="21-base" else agent.bilan22()
     return {"id":ident,"bras":arm,"jeu":game,"graine":seed,"budget_s":duration,"dernier_t_s":transport.t,
+            "endurance":duration>SECONDS, "score_progress_30s":lecteur["progress"],
             "rendu":{"game_s":duration},"refus_sdk":refus,"decisions":decisions,"exceptions":exceptions,
             "duree_murale_s":time.monotonic()-started,"stats":stats,
             "score_local":{"raw":raw,"normalized":score,"raw_bounds":[raw,raw] if raw is not None else None,
@@ -410,11 +427,14 @@ def plan(manifest, smoke):
     if smoke:
         return [("22-plus",SMOKE_GAME,SEEDS[0],SECONDS)]
     jobs = []
+    arms = tuple(manifest.get("arms", ARMS))
     for index,graine in enumerate(SEEDS):
         for n,jeu in enumerate(manifest["games"]):
-            first = (index+n)%len(ARMS)
-            order = (*ARMS[first:], *ARMS[:first])
+            first = (index+n)%len(arms)
+            order = (*arms[first:], *arms[:first])
             jobs.extend((bras,jeu,graine,SECONDS) for bras in order)
+    if manifest.get("campaign") == "23-cycle2":
+        jobs.extend(("23-final", jeu, 61073, 300) for jeu in ("esquive20", "tir20", "donjon20", "atelier22"))
     return jobs
 
 
@@ -426,7 +446,8 @@ async def run(root, out, manifest, smoke, publish):
     jobs = plan(manifest, smoke)
     d = {"model":MODEL,"provider":"HF Jobs RTX PRO 6000","revision":manifest["revision"],
          "arms":list(dict.fromkeys(x[0] for x in jobs)),"sha256":manifest["arms"],
-         "plan":list(dict.fromkeys((g,s,d) for _,g,s,d in jobs)),
+         "plan":list(dict.fromkeys((g,s,d) for _,g,s,d in jobs if d==SECONDS)),
+         "endurance_plan":list(dict.fromkeys((g,s,d) for _,g,s,d in jobs if d>SECONDS)),
          "runtime":"A20 SGLang, private HF Jobs, local Chromium, independent browser harness",
          "episodes":[]}
     child_env = {k:v for k,v in os.environ.items() if k != "HF_TOKEN"}
@@ -466,9 +487,11 @@ def main():
     parser.add_argument("--private-repo")
     parser.add_argument("--run-id")
     parser.add_argument("--smoke",action="store_true")
+    parser.add_argument("--campaign", choices=("22", "23-cycle1", "23-cycle2"), default="22")
+    parser.add_argument("--micro", action="store_true")
     args = parser.parse_args()
     if args.pack:
-        print(json.dumps(pack(args.pack.resolve(),args.revision),ensure_ascii=False))
+        print(json.dumps(pack(args.pack.resolve(),args.revision,campaign=args.campaign,micro=args.micro),ensure_ascii=False))
         return
     from hf_rtx6000_runtime import serve, publisher
 
