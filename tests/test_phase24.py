@@ -23,6 +23,9 @@ def test_reasoning_is_never_executed_or_reused():
     assert final24({"reasoning_content":"tap p"}) == ""
     assert final24({"content":"<think>tap p"}) == ""
     assert not programme24("PLAN: tap ArrowUp; PROVEN: tap Space",False,True)
+    assert champs24('{"STATE":"playing","PLAN":"Go around","TEST":"none"}')=={
+        "STATE":"playing","PLAN":"Go around"}
+    assert not champs24('{"PLAN":"<think>Look for a route</think>"}')
 
 
 def test_client_thinking_separate_from_actor():
@@ -37,6 +40,9 @@ def test_client_thinking_separate_from_actor():
     assert [b[0]["max_tokens"] for b in bodies]==[56,480]
     assert "custom_params" not in bodies[0][0]
     assert bodies[1][0]["custom_params"]=={"thinking_budget":220}
+    schema=bodies[1][0]["response_format"]["json_schema"]["schema"]
+    assert schema["required"]==["STATE","SCORE","SCORING","CONTROLS_NOTE","NEVER_DO","PLAN","TEST"]
+    assert schema["additionalProperties"] is False
 
 
 def test_aim_alias_and_no_pointer_on_keyboard():

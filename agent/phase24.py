@@ -60,6 +60,22 @@ STRATEGE24 = (
 )
 HYBRIDE24 = "ALWAYS keep moving while aiming/shooting when the game requires dodging. Avoid long stationary fire."
 CHAMPS24 = {"STATE","SCORE","SCORING","CONTROLS_NOTE","NEVER_DO","PLAN","TEST"}
+LIMITE_CHAMPS24 = {"STATE":7,"SCORE":20,"SCORING":80,"CONTROLS_NOTE":80,"NEVER_DO":70,"PLAN":140,"TEST":100}
+SCHEMA_STRATEGE24 = {
+    "type":"json_schema",
+    "json_schema":{
+        "name":"game_strategy",
+        "strict":True,
+        "schema":{
+            "type":"object","additionalProperties":False,
+            "properties":{
+                k:{"type":"string","maxLength":n,**({"enum":["menu","playing","over"]} if k=="STATE" else {})}
+                for k,n in LIMITE_CHAMPS24.items()
+            },
+            "required":list(LIMITE_CHAMPS24),
+        },
+    },
+}
 PENSEE24 = re.compile(r"(?is)<think>.*?</think>|<\s*/?\s*think\s*>")
 TIR24 = re.compile(r"\bhold[ \t]+([\w+]+)[ \t]+((?:\d+[ \t]+){0,2}\d+)\b",re.I)
 
@@ -93,11 +109,21 @@ def statique24(texte):
 
 
 def champs24(texte, *, hybride=False):
+    if texte.lstrip().startswith("{"):
+        try:
+            objet=json.loads(texte)
+        except ValueError:
+            return {}
+        if not isinstance(objet,dict):
+            return {}
+        entrees=((k,v) for k,v in objet.items() if isinstance(v,str) and "\n" not in v and "\r" not in v)
+    else:
+        entrees=(ligne.split(":",1) for ligne in texte.splitlines() if ":" in ligne)
     champs = {}
-    for ligne in texte.splitlines():
-        nom, sep, valeur = ligne.partition(":")
+    for nom,valeur in entrees:
         nom, valeur = nom.strip().upper(), dsl24(valeur.strip())[:210]
-        if (not sep or nom not in CHAMPS24 or not valeur or PENSEE24.search(valeur) or
+        if (nom not in CHAMPS24 or valeur.casefold() in ("","none","unknown","n/a","nothing","-")
+                or PENSEE24.search(valeur) or
                 hybride and statique24(valeur)):
             continue
         champs[nom] = valeur
@@ -119,6 +145,7 @@ class Client24(Client22):
                  "messages":messages}
         if profondeur:
             corps["custom_params"]={"thinking_budget":220}
+            corps["response_format"]=SCHEMA_STRATEGE24
         role = "actor" if acteur else "strategist-deep" if profondeur else "coach"
         requete = Request(self.url, data=json.dumps(corps).encode(),
                           headers={"Content-Type":"application/json","X-GGA-Phase22-Role":role})
@@ -585,6 +612,9 @@ class AgentPhase24(AgentPhase23Final):
 
     def _coacher_messages24(self,info,t,raison):
         rules=STRATEGE24+("\n"+HYBRIDE24 if self.garde_hybride and self._hybride24() else "")
+        if self.strategie_profonde and raison!="veille":
+            rules=rules.replace("one short line per field:","one JSON string per field:")
+            rules += "\nThe final answer is the JSON object alone. Use none for fields with no evidence."
         contexte=[self._brief(info),self._temps(info,t),"Previous plan: "+self.plan,
                   "Reason: "+raison,"Earlier inputs and effects:\n"+self._journal_acteur22(8)]
         controles=self.suivi.controles()
