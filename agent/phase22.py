@@ -242,6 +242,7 @@ class AgentPhase22(AgentPhase21):
         self.avec_souris = False
         self.risques22 = set()
         self.temps_calmes22 = deque(maxlen=3)
+        self.preuve_jeu_t22 = -10.
         self.cible_emise22 = False
         self.cible_vue22 = None
         self.dt_vues22 = deque(maxlen=64)
@@ -365,6 +366,9 @@ class AgentPhase22(AgentPhase21):
                             (tourne["ouvert"] or t <= self.engage_debut+tourne["engage"]+RELACHE22))
             danger = (scene.camera or bool(mobiles) or contact is not None or delta > RUPTURE21
                       or self.memoire.carte.defile(t) or delta > .004 and not applique)
+            if (applique and tenues and any(k in DIRECTIONS_CLAVIER22 for k in tenues)
+                    and scene.bouge and not scene.camera and .002 <= delta <= .06 and self.coach_ecran_t22 < t):
+                self.preuve_jeu_t22 = t
             self.temps_calmes22.append(not danger)
             if (danger and self.en_cours and self.en_cours.get("reflexion")
                     and (t < self.engage_fin or self.en_cours["ouvert"] or getattr(obs,"program_left_s",0.))):
@@ -639,10 +643,17 @@ class AgentPhase22(AgentPhase21):
         return self.client.demander(*arguments, **options), False
 
     def _jeu_calme22(self, t):
-        return (self.reflexion_calme and self.jeu_t is not None and self.menu is None
-                and self.etat_coach not in ("menu", "over") and not self.scene.camera
-                and len(self.temps_calmes22) == 3 and all(self.temps_calmes22)
-                and not self.memoire.carte.defile(t))
+        if (not self.reflexion_calme or self.jeu_t is None or self.menu is not None
+                or self.etat_coach in ("menu", "over") or self.scene.camera
+                or len(self.temps_calmes22) < 3 or not all(self.temps_calmes22)
+                or self.memoire.carte.defile(t)):
+            return False
+        # A still picture alone can be a nested menu. Require recent evidence from this scene.
+        arrivee = max(self.jeu_t, self.coach_ecran_t22, self.menu_t, self.mort_t)
+        score_t = self.memoire.score_hausse_t
+        avatar = self.suivi.avatar
+        return (self.preuve_jeu_t22 >= arrivee or score_t is not None and score_t >= arrivee
+                or avatar is not None and avatar["t"] >= arrivee)
 
     def _observer_cible22(self, obs, retour, t, rupture):
         emise, self.cible_emise22 = self.cible_emise22, False
@@ -912,7 +923,8 @@ class AgentPhase22(AgentPhase21):
                 touches = {k for op in ops for k in op.touches}
                 autorisees = TOUCHES_TEST22.union(self.touches_brief)
                 risquees = INTERDITES_TEST22.union(k.casefold() for k in self.risques22)
-                if ops and touches <= autorisees and not {k.casefold() for k in touches} & risquees:
+                if (ops and all(op.nom != "ecrire" for op in ops) and touches <= autorisees
+                        and not {k.casefold() for k in touches} & risquees):
                     if self.avec_souris or all(op.nom not in POINTEUR_TEST22 and not op.boutons for op in ops):
                         self.memoire.proposer(test,t,propos)
         self.bloc_memoire = None

@@ -910,6 +910,12 @@ def test_coach_allows_unlisted_standard_keys_but_never_risky_ones(touche,autoris
     assert (a.memoire.experience is not None) is autorise
 
 
+def test_coach_cannot_emit_risky_keys_via_typed_text():
+    a = agent22()
+    a._noter22("SCORE: 0\nTEST: type q => reveal tile",1.,1.,0)
+    assert a.memoire.experience is None
+
+
 def test_plus_preset_and_standalone_flags_keep_the_default_clean():
     noms = ("reflexion_calme","coach_adaptatif","visee_clic","fenetre_vues_large")
     assert all(getattr(agent22(),n) is False for n in noms)
@@ -928,6 +934,12 @@ def test_short_reflection_is_bounded_and_preserves_static_prompt_sections():
     a = agent22(p22.Client22(ouvrir=ouvrir),reflexion_calme=True)
     a.jeu_t = 1.
     a.temps_calmes22.extend([True]*3)
+    assert not a._jeu_calme22(2.)
+    a.preuve_jeu_t22 = 1.8
+    assert a._jeu_calme22(2.)
+    a.coach_ecran_t22 = 1.9
+    assert not a._jeu_calme22(2.)
+    a.preuve_jeu_t22 = 1.95
     image = ecran((19,54,94))
     assert a._acteur22(image,{},2.,"",0,False) == "tap ArrowUp; tap Space"
     assert messages[-1]["max_tokens"] == 160
