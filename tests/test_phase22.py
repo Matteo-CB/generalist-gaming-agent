@@ -5,6 +5,7 @@ import ast
 import hashlib
 import io
 import json
+import os
 import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -30,7 +31,7 @@ from notebooks.generer_phase22 import MODULES22, MOTEUR_A22, VARIANTES22, code22
 
 L, H = 1280, 720
 RACINE = Path(p22.__file__).resolve().parents[1]
-SOURCE = Path.home()/"Generalist-Gaming-Agent"/"travail-phase19"/"phase19-banc-v1"
+SOURCE = Path(os.environ.get("GGA_NOTEBOOK_SOURCE22", Path.home()/"Generalist-Gaming-Agent"/"travail-phase19"/"phase19-banc-v1"))
 avec_source = pytest.mark.skipif(not (SOURCE/"kernel-metadata.json").is_file(), reason="notebook source absent")
 JEUX = ("asteroid", "blarglike", "cavebots", "off_line", "off-line", "capitalist", "esquive20", "donjon20",
         "caisses20", "colonie20", "menus20", "tir20", "inverse20", "plateforme22", "salles22", "atelier22", "game_id")
@@ -377,7 +378,7 @@ def test_the_keys_of_the_brief_are_read_and_the_risky_ones_are_not_probed():
 
 def test_play_starts_with_the_brief_keys_probed_then_the_model_plays_with_what_was_seen():
     modele = Modele(acteur=lambda n: ("hold ArrowRight 300", "hold ArrowLeft 300")[n//3 % 2])
-    agent, monde = agent22(modele), Monde()
+    agent, monde = agent22(modele, sondage_prudent=False), Monde()
     actions = derouler(agent, monde, 60)
     metas = [a.meta["phase22"] for a in actions]
     sondages = [m for m in metas if m.startswith("sondage")]
@@ -388,7 +389,7 @@ def test_play_starts_with_the_brief_keys_probed_then_the_model_plays_with_what_w
     assert all(f"Arrow{a}->{b}" in controles for a, b in (("Right", "right"), ("Left", "left"), ("Up", "up"),
                                                              ("Down", "down"))) and "Space" not in controles
     acteur = [a for a in modele.appels if a["role"] == "acteur"]
-    assert acteur and "CONTROLS_VERIFIED: " in acteur[-1]["texte"] and "MEMORY of this game" in acteur[-1]["texte"]
+    assert acteur and "Observed control effects" in acteur[-1]["texte"] and "PLAYBOOK / MEMORY" in acteur[-1]["texte"]
     assert "Keys this game names: ArrowLeft ArrowRight ArrowUp ArrowDown Space" in acteur[-1]["texte"]
     assert agent.fige == 0 and agent.statistiques["erreurs_inference"] == 0 and not agent.erreurs_vlm
     assert all(max(taille) <= p21.COTE21 for a in acteur for taille in a["tailles"])
@@ -451,7 +452,7 @@ def test_the_coach_gets_small_older_pictures_and_the_ledgers_and_an_ended_life_i
     assert len(coach) >= 2 and "DIED:" in coach[-1]["systeme"]
     assert len(coach[-1]["tailles"]) == 3 and all(max(t) <= p22.COTE_COACH22 for t in coach[-1]["tailles"][:-1])
     assert max(coach[-1]["tailles"][-1]) > p22.COTE_COACH22
-    assert "What this game taught so far:" in coach[-1]["texte"] and "Keys seen to act: " in coach[-1]["texte"]
+    assert "What this game taught so far:" in coach[-1]["texte"] and "RULES:" in coach[-1]["texte"]
     assert agent.memoire.lectures and agent.plan == "keep right" and agent.etat_coach == "playing"
 
 
@@ -468,10 +469,10 @@ def test_a_cut_reply_loses_its_last_command_and_a_dead_server_is_left_alone():
 
 
 def test_the_scene_decides_the_program_cut_and_the_picture_size():
-    agent, monde = agent22(Modele(acteur="hold ArrowRight 1400"), sondage=False), Monde(derive=False)
+    agent, monde = agent22(Modele(acteur="hold ArrowRight 1400"), sondage=False, marques=True), Monde(derive=False)
     calmes = [a.meta["phase22"] for a in derouler(agent, monde, 40)]
     assert calmes.count("engage") >= 20                           # a long program runs to its end
-    agent, monde = agent22(Modele(acteur="hold ArrowRight 1400"), sondage=False), Monde(derive=False)
+    agent, monde = agent22(Modele(acteur="hold ArrowRight 1400"), sondage=False, marques=True), Monde(derive=False)
 
     def essaim(i, m):                                             # five things crossing the field
         m.essaim = [((80*k+(37*i+13*k) % 900, 200+70*k, 80*k+(37*i+13*k) % 900+40, 240+70*k), (250, 60, 60))
@@ -598,4 +599,146 @@ def test_the_qualification_notebook_serves_the_phase_22_source_and_fits_a_push(t
     nb = json.loads(fichier.read_text())
     assert [c["id"] for c in nb["cells"]] == ["phase19-chrono", "phase20-prechauffe", "gga-setup", "gga-phase19"]
     assert meta["is_private"] and not meta["enable_internet"] and fichier.stat().st_size < 600_000
-    assert e["bras"] == {"22": empreinte20(code22())} and "16384" in nb["cells"][-1]["source"]
+    assert e["bras"] == {"22": empreinte20(code22())} and "8192" in nb["cells"][-1]["source"]
+
+
+def test_prefix_is_stable_in_the_real_client_wire_order():
+    charges = []
+    def ouvrir(requete, timeout):
+        charges.append(json.loads(requete.data))
+        return io.BytesIO(b'{"choices":[{"message":{"content":"tap Space"}}]}')
+    a = agent22(p22.Client22(ouvrir=ouvrir))
+    a.touches_brief = ["Space"]
+    a._acteur22(ecran((61,33,12)), {"controls":"Press Space"}, 2., "", 0, False)
+    a.memoire.compteur(2.2,[],"Space")
+    a._acteur22(ecran((72,18,11)), {"controls":"Press Space"}, 2.2, "", 0, False)
+    messages = [p["messages"][1]["content"] for p in charges]
+    assert [x["type"] for x in messages[0]] == ["text","text","image_url","text"]
+    assert json.dumps(messages[0][:2],sort_keys=True).encode()==json.dumps(messages[1][:2],sort_keys=True).encode()
+    assert messages[0][-1]["text"] != messages[1][-1]["text"] or messages[0][2] != messages[1][2]
+    a._noter22("STATE: playing\nMECHANIC: Space jumps\nPLAN: tap Space",3.,3.,0)
+    a._acteur22(ecran((75,21,11)), {"controls":"Press Space"}, 3., "", 0, False)
+    assert charges[-1]["messages"][1]["content"][0]==messages[0][0]
+    assert charges[-1]["messages"][1]["content"][1]!=messages[0][1]
+
+
+def test_visual_restart_and_flash_require_a_distinct_return_to_active_opening():
+    opening = np.tile(np.array([[20,140],[150,70]]),(50,80)).astype(np.uint8)
+    opening = np.repeat(opening[:,:,None],3,axis=2)
+    other = np.full_like(opening,235)-opening
+    flash = np.zeros_like(opening)
+    def image(a):
+        return m22.empreinte22(Image.fromarray(a))
+    for variant in ("direct","flash"):
+        r = m22.Reprise22()
+        assert not r.voir(1.,opening,image(opening),0.,True,.10)
+        assert not r.voir(2.,opening,image(opening),0.,True,.10)
+        assert not r.voir(8.,other,image(other),.31,True,.10)
+        if variant=="flash":
+            assert not r.voir(8.2,flash,image(flash),.61,False,.10)
+        assert r.voir(8.4,opening,image(opening),.31,False,.10) == (
+            "flash_restart" if variant=="flash" else "opening_return")
+
+
+def test_coach_score_collapse_and_sdk_relaunch_clear_life_not_game():
+    a = agent22(sondage=False)
+    a.jeu_t = 3.
+    a.memoire.apprendre("jump")
+    a.memoire.lecture(4.,"100")
+    a.memoire.lecture(5.,"150")
+    a.images.extend((t,jpeg(ecran((54,34,11)))) for t in (8.4,9.2,9.8,10.))
+    a._noter22("STATE: playing\nSCORE: 20",10.,10.,0)
+    assert a.vie == 1 and a.causes_reprise == {"score_drop":1}
+    assert a.memoire.meilleure_vie[0] == 150 and a.memoire.appris==["jump"]
+    assert a.memoire.pic_vie == 20
+    assert [t for t,_ in a._vues_coach22(10.,10.)] == [8.4,9.2,9.8,10.]
+    partie = a.partie
+    a.pas, a.dernier_t = 2,10.
+    a.brief = "Reach the flag."
+    a.step(obs(ecran((20,30,40)), 20., {"dropped":[{"code":"relaunch"}]}), [])
+    assert a.partie == partie and a.memoire.appris == ["jump"]
+    assert a.vie == 2 and a.causes_reprise["sdk_reload"] == 1
+
+
+def test_two_clean_views_and_omitted_keyboard_grid():
+    a = agent22()
+    image = ecran((19,54,94))
+    a.scene = p22.Scene22(bouge=True,cases=80)
+    a.images.extend([(4.4,jpeg(image)), (5.,jpeg(image))])
+    a._acteur22(image, {}, 5., "", 0, True)
+    appel = a.client.appels[-1]
+    assert [max(x) for x in appel["tailles"]] == [384,768]
+    assert a._vue(image,768).getpixel((100,100))==(19,54,94)
+    assert a._vue(image,768).tobytes() != a._vue(image,768,grille=True).tobytes()
+    a.scene = p22.Scene22(delta=0.,bouge=False)
+    a._acteur22(image, {}, 6., "", 0, False)
+    assert [max(x) for x in a.client.appels[-1]["tailles"]] == [1024]
+
+
+def test_safe_control_probes_and_timeout_not_journalled():
+    assert "trust it over the brief" not in p22.ACTEUR22
+    a = agent22(Modele(panne=True))
+    a.jeu_t, a.sondes_touches = 2.,["ArrowRight"]
+    a.scene = p22.Scene22(delta=0.,bouge=False)
+    a.journal.extend({"mode":"acteur","ops":True,"t":t,"change":0.,"actif":0.} for t in (2.,2.2))
+    a.camera_recente.extend([True,True])
+    assert not a._sonder(2.4)
+    a.camera_recente.clear()
+    assert a._sonder(2.4)=="hold ArrowRight 250"
+    a = agent22(Modele(panne=True),sondage=False)
+    image = ecran((30,70,90))
+    for i in range(10):
+        a.step(obs(image,i*.2,controles="Use arrow keys."),[])
+    assert not a.journal and not a._boucle()
+    assert a.statistiques["erreurs_inference"]>0
+
+
+def test_incremental_rules_and_test_refutation():
+    a = agent22()
+    a.touches_brief = ["Space"]
+    a._noter22("STATE: playing\nSCORE: 0\nMECHANIC: Space jumps\nTEST: tap Space => door highlights",1.,1.,0)
+    assert a.memoire.experience and a.memoire.experience["commande"]=="tap Space"
+    a.memoire.verifier_test(3., {"t":2., "cmd":"tap Space", "change":0.})
+    a.memoire.verifier_test(13.)
+    assert a.memoire.tests["tap space"][0] == "REFUTED"
+    a._noter22("STATE: playing\nSCORE: 0\nMECHANIC: Walls block\nTEST: tap Space => door lights",14.,14.,0)
+    assert a.memoire.experience is None
+    assert a.memoire.appris == ["Space jumps","Walls block"]
+    a._noter22("STATE: playing\nSCORE: 10\nBEST_STRAT: Keep moving",17.,17.,0)
+    a._noter22("STATE: playing\nSCORE: 10\nBEST_STRAT: Wait forever",18.,18.,0)
+    assert a.memoire.meilleure_strategie == "Keep moving"
+    assert len(a.memoire.playbook("playing",a.plan,p21.ecrire21))<=800
+
+
+def test_gpu_plan_keeps_reserve_and_rejects_an_unqualified_submission():
+    from notebooks.generer_phase22 import MOTEUR_SUR22, budget_gpu22
+
+    assert MOTEUR_SUR22 == MOTEUR_A20
+    plan = budget_gpu22(108000,0,qualifications=(1080,1080),bancs=(5400,))
+    assert plan["prevision_s"]==7560 and plan["reserve_apres_s"]==100440
+    with pytest.raises(ValueError,match="réserve"):
+        budget_gpu22(22000,0,bancs=(5400,))
+    with pytest.raises(ValueError,match="un banc"):
+        budget_gpu22(108000,0,bancs=(5400,),bancs_phase=1)
+    with pytest.raises(ValueError,match="Save & Run"):
+        budget_gpu22(108000,0,soumissions=1)
+    with pytest.raises(ValueError,match="sans consommation"):
+        budget_gpu22(108000,0,qualifications=(1080,),aujourd_hui_interdit=True)
+
+
+@avec_source
+def test_the_compact_notebook_uses_only_core_games_and_the_frozen_arm(tmp_path):
+    from evaluation.banc_elargi22 import JEUX_CORE22
+    from evaluation.score_public_phase13 import JEUX_SCORE13
+    from notebooks.generer_phase21 import code21
+    from notebooks.generer_phase22 import preparer_banc_compact22
+
+    slug = "test-compact-22"
+    preuve = preparer_banc_compact22(SOURCE,tmp_path,"test",slug=slug)
+    nb = json.loads((tmp_path/(slug+".ipynb")).read_bytes())
+    for cellule in nb["cells"]:
+        if cellule["cell_type"] == "code":
+            compile(cellule["source"],cellule["id"],"exec")
+    assert len(JEUX_CORE22) == 9 and not set(JEUX_CORE22) & set(JEUX_SCORE13)
+    assert preuve["bras"] == {"21-base":empreinte20(code21()),"22-top":empreinte20(code22())}
+    assert preuve["timeout_gpu_s"] == 5400
