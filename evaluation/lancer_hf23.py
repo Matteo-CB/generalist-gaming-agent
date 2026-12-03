@@ -14,7 +14,7 @@ from evaluation.bench_hf_rtx6000 import pack
 
 
 IMAGE = "mcr.microsoft.com/playwright/python:v1.52.0-noble"
-CAMPAGNES = {"23-cycle1": ("3h", 3.), "23-cycle2": ("3h30m", 3.5)}
+CAMPAGNES = {"23-cycle1": 180, "23-cycle2": 210}
 PLAFOND = 25.
 
 
@@ -57,8 +57,9 @@ def main():
     if materiel.unit_label != "minute":
         raise ValueError("Unexpected HF Jobs billing unit")
     tarif = materiel.unit_cost_usd
-    timeout, heures = CAMPAGNES[args.campagne]
-    reserve = tarif * 60 * heures
+    minutes = CAMPAGNES[args.campagne]
+    timeout = f"{minutes}m"
+    reserve = tarif * minutes
     if not 0 <= args.cout_deja_reserve <= PLAFOND-reserve:
         raise ValueError("Phase 23 cap would be exceeded")
     paquet = work/f"{run}.tar.gz"
@@ -87,7 +88,10 @@ def main():
     )
     cmd = [cli, "jobs", "run", "--flavor", "rtx-pro-6000", "--timeout", timeout, "--secrets", "HF_TOKEN",
            "--name", f"gga-{run}", "-d", "--", IMAGE, "bash", "-lc", bash]
-    resultat = subprocess.run(cmd, check=True, text=True, capture_output=True)
+    resultat = subprocess.run(cmd, text=True, capture_output=True)
+    if resultat.returncode:
+        detail = resultat.stderr.replace(os.environ["HF_TOKEN"], "[redacted]").strip()
+        raise SystemExit(detail[-1500:] or f"HF CLI exited with {resultat.returncode}")
     sortie = resultat.stdout.replace(os.environ["HF_TOKEN"], "[redacted]").strip()
     recu = {"run_id": run, "revision": revision, "timeout": timeout, "reserve_usd": reserve,
             "bundle_sha256": sha, "launch_output": sortie}
