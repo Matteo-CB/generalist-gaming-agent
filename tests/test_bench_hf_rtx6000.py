@@ -108,3 +108,11 @@ def test_analyse_phase23_separe_endurance_et_menus(tmp_path):
     assert rapport["banc_hors_menus"]["agregats"]["23-final"]["M_core"] == .3
     assert rapport["banc_hors_menus"]["apparie"]["23-final"]["paires"] == 1
     assert rapport["endurance"][0]["score_local"]["raw"] == .9
+
+
+def test_analyse_garde_une_reponse_avec_separateurs_comme_invalide():
+    from evaluation.analyser22 import mesure_appel
+
+    requete = {"reply":"; ;","role":"actor","calm":False,"messages":[],
+               "episode":"21-base/donjon20/40507"}
+    assert not mesure_appel(requete)["ops"]

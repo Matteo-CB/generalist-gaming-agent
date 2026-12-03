@@ -40,9 +40,14 @@ def actions(requete):
         prompt = tuple(lignes(requete["messages"]))
         return lire23(brut, avec_souris=not any(l == "Only keyboard input is available." for l in prompt),
                       calme=any("1 to 3 short commands" in l for l in prompt), coupe=coupe)
-    if requete["calm"]:
-        return lire21(lire_reflexion22(brut.strip(),coupe))
-    return lire21(extraire_commande22(brut.strip(),coupe))
+    # The historical parser treats a line of separators as a token list with a first element.
+    # Keep the original agent intact and count that response as invalid in the report.
+    try:
+        if requete["calm"]:
+            return lire21(lire_reflexion22(brut.strip(),coupe))
+        return lire21(extraire_commande22(brut.strip(),coupe))
+    except IndexError:
+        return []
 
 
 def mesure_appel(call):
@@ -59,7 +64,7 @@ def mesure_appel(call):
         commande = ecrire21(ops)
     else:
         strict = bool(STRICT.fullmatch(rendu.strip())) and 2 <= len(ops) <= 5
-        commande = extraire_commande22(rendu,call.get("finish_reason")=="length",reflexion=call["calm"])
+        commande = ecrire21(ops)
     strict = strict and call.get("finish_reason") != "length"
     signature = commande_test22(commande) if ops else ()
     return {"ops":bool(ops),"strict":strict,"vues":n_vues,
@@ -125,6 +130,8 @@ def metriques(episodes, appels, ticks):
         "http":dict(Counter(str(a.get("http_status","transport")) for a in appels)),
         "commandes_valides":taux(sum(m["ops"] for _,m in succes),len(succes)),
         "sdk_refus":sum(bool(t["refused"]) for t in ticks),
+        "exceptions_recuperees":sum(any(v=="erreur" for k,v in (t.get("meta") or {}).items()
+                                       if k in ("phase21","phase22")) for t in ticks),
         "deux_vues":taux(len(double),len(succes)),"deux_vues_n":len(double),
         "deux_vues_dt_s_p50":median(ages) if ages else None,"deux_vues_dt_n":len(ages),
         "calmes":len(calmes),"think_cmd_strict":taux(sum(m["strict"] for _,m in calmes),len(calmes)),
