@@ -35,12 +35,16 @@ def test_client_thinking_separate_from_actor():
     client.appel24([],acteur=False,profondeur=True,jetons=480)
     assert [b[0]["chat_template_kwargs"]["enable_thinking"] for b in bodies]==[False,True]
     assert [b[0]["max_tokens"] for b in bodies]==[56,480]
+    assert "custom_params" not in bodies[0][0]
+    assert bodies[1][0]["custom_params"]=={"thinking_budget":220}
 
 
 def test_aim_alias_and_no_pointer_on_keyboard():
     assert programme24("aim 192 430",True,True)==lire21("move 192 430")
     assert programme24("move 192 430",True,True)==lire21("move 192 430")
     assert not programme24("aim 192 430",False,True)
+    assert ecrire21(programme24("tap ArrowLeft; aim 192",True,True,True))=="tap ArrowLeft"
+    assert not programme24("aim 192",True,True,True)
     a=AgentPhase24()
     image=Image.new("RGB",(900,600))
     clavier=a._inputs24(image,INFO,0.,1,False)
@@ -94,9 +98,9 @@ def test_bounded_visual_block_keeps_exact_committed_prefix_over_600_seconds():
         compact=[texte24(f"Decision {i}")]
         detail={"type":"image_url","image_url":{"url":"CURRENT"}}
         demande=bloc.preparer("Rules","scene-1",compact,detail)
-        assert len(demande)<=9
+        assert len(demande)<=8
         if i%4==0:
-            assert len(demande)==3
+            assert len(demande)==2
         else:
             assert json.dumps(demande[:len(prefix)])==json.dumps(prefix)
         bloc.applique("tap ArrowRight")

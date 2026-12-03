@@ -33,7 +33,8 @@ CLAVIER24 = (
     "Keyboard DSL: tap KEY [N] sends N distinct key presses. hold KEY[+KEY] [MS] holds keys together. "
     "wait MS simply waits. Separate sequential commands with semicolons. Use a short tap for grid movement. "
     "Follow a safe TEST once when useful. Treat BLOCKED HERE as evidence about this position only. "
-    "Prefer verified control effects over guesses. Reply with exactly one DSL line."
+    "Prefer verified control effects over guesses. Reply with one DSL line, at most three actions. "
+    "Never output prose, XML, or tool calls."
 )
 SOURIS24 = (
     "Play the browser game shown in the current screenshot. Read its controls and objective. "
@@ -44,7 +45,8 @@ SOURIS24 = (
     "drag X Y X2 Y2 drags, scroll X Y DY scrolls. Pointer coordinates use the 0–999 grid. "
     "hold KEY+Mouse X Y MS moves and shoots together when the game supports that combination. "
     "Check visible prerequisites before committing an interaction. Follow a safe TEST once when useful. "
-    "Prefer verified control effects over guesses. Reply with exactly one DSL line."
+    "Prefer verified control effects over guesses. Reply with one DSL line, at most three actions. "
+    "Never output prose, XML, or tool calls."
 )
 STRATEGE24 = (
     "Diagnose progress in this unfamiliar browser game using the brief, evidence and screenshots. "
@@ -103,7 +105,11 @@ def champs24(texte, *, hybride=False):
 
 
 def programme24(texte, souris, calme, coupe=False):
-    return lire23(dsl24(texte), avec_souris=souris, calme=calme, coupe=coupe)
+    if coupe:
+        avant, _, derniere = texte.rpartition("\n")
+        valides, separateur, _ = derniere.rpartition(";")
+        texte = "\n".join((avant,valides if separateur else ""))
+    return lire23(dsl24(texte), avec_souris=souris, calme=calme)
 
 
 class Client24(Client22):
@@ -111,6 +117,8 @@ class Client24(Client22):
         corps = {"model":self.modele, "max_tokens":jetons, "temperature":0., "top_p":1., "top_k":1,
                  "chat_template_kwargs":{"enable_thinking":profondeur}, "skip_special_tokens":True,
                  "messages":messages}
+        if profondeur:
+            corps["custom_params"]={"thinking_budget":220}
         role = "actor" if acteur else "strategist-deep" if profondeur else "coach"
         requete = Request(self.url, data=json.dumps(corps).encode(),
                           headers={"Content-Type":"application/json","X-GGA-Phase22-Role":role})
@@ -174,10 +182,10 @@ class Bloc24:
             self.invalider()
             self.identite = contexte
         self.precedent = {"role":"user","content":compact}
-        messages = [{"role":"system","content":systeme}, *self.precedents, self.precedent]
-        if detail is not None:
-            messages.append({"role":"user","content":[texte24("NOW enlarged. Reply with one DSL line."),detail]})
-        return messages
+        courant = self.precedent if detail is None else {
+            "role":"user","content":[detail,*(part for part in compact if part["type"]=="text")]
+        }
+        return [{"role":"system","content":systeme}, *self.precedents, courant]
 
     def applique(self, commande, compact=None):
         if compact is None:
@@ -415,13 +423,16 @@ class AgentPhase24(AgentPhase23Final):
         if cible:
             dyn.append(f"Last pointer target: {cible}")
         dyn.append("Your commands:")
+        maintenant=vues[-1]
         if not self.memoire_visuelle_blocs:
-            images=[self.client._image(v) for v in vues]
+            if etat=="playing":
+                maintenant.thumbnail((768,768),Image.Resampling.BILINEAR)
+            images=[self.client._image(maintenant)]
             return [{"role":"system","content":systeme},{"role":"user","content":[
                 texte24(self.bloc_memoire),*images,texte24("\n".join(dyn))]}]
-        maintenant=vues[-1]
         detail=maintenant.copy()
-        detail.thumbnail((768,768),Image.Resampling.BILINEAR)
+        if etat=="playing":
+            detail.thumbnail((768,768),Image.Resampling.BILINEAR)
         mini=maintenant.copy()
         mini.thumbnail((256,256),Image.Resampling.BILINEAR)
         ctx=(self._epoque24(),self.bloc_memoire)

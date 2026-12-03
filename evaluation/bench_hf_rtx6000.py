@@ -82,6 +82,8 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
         reference = {"23-final": code23(final=True)}
         if campaign == "24-smoke":
             codes = {"24-multi": code24(memoire_visuelle_blocs=True)}
+            if engine_profile=="a20":
+                codes = {"24-strat":code24(),**codes}
         elif campaign == "24-cycle1":
             codes = {**reference, "24-strat": code24(), "24-multi": code24(memoire_visuelle_blocs=True)}
         elif campaign=="24-cycle2":
@@ -480,7 +482,8 @@ def plan(manifest, smoke):
     if campaign == "24-public":
         raise ValueError("Public games use the official SDK on the authenticated client's computer")
     if campaign == "24-smoke":
-        return [("24-multi", jeu, SEEDS[0], SECONDS) for jeu in ("donjon20", "atelier22")]
+        return [(bras, jeu, SEEDS[0], SECONDS) for jeu in ("donjon20", "atelier22")
+                for bras in manifest["arms"]]
     seeds = SEEDS
     if campaign in ("24-cycle1", "24-cycle2"):
         seeds = (*SEEDS,40509) if campaign=="24-cycle1" else (*SEEDS,40509,40510)
@@ -572,7 +575,7 @@ async def run(root, out, manifest, smoke, publish):
             d["episodes"].append(e)
             write_json(out/"duel.json",d)
             print(json.dumps({k:v for k,v in e.items() if k not in ("stats",)},ensure_ascii=False),flush=True)
-            if smoke or len(d["episodes"])%3==0:
+            if smoke or manifest["campaign"]=="24-smoke" or len(d["episodes"])%3==0:
                 await asyncio.to_thread(publish)
         await browser.close()
     if smoke:

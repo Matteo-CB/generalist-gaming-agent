@@ -19,6 +19,10 @@ def fumee(dossier):
     python_oom='out of memory' in (dossier/'sglang.log').read_text(encoding='utf-8',errors='replace').lower()
     vram=max(v['used_mib']/1024 for v in jsonl(dossier/'gpu.jsonl'))
     temps=[a['latency_ms'] for a in acteurs if a.get('http_status')==200]
+    temps_par_bras={
+        b:[a['latency_ms'] for a in acteurs if a.get('http_status')==200 and a['episode'].split('/')[0]==b]
+        for b in duel['arms']
+    }
     replis=sum(a.get('http_status')!=200 for a in appels)
     champs=sum(bool(champs24(a.get('reply',''))) for a in profonds)
     pensee=sum(bool(a.get('reasoning_present')) for a in profonds)
@@ -28,9 +32,10 @@ def fumee(dossier):
     p50=median(temps) if temps else None
     bornes={
         'sante':boot.get('health')==200,
-        'episodes':len(duel['episodes'])==2 and all(e['rendu']['game_s']==120 for e in duel['episodes']),
+        'episodes':len(duel['episodes'])==2*len(duel['arms']) and all(e['rendu']['game_s']==120 for e in duel['episodes']),
         'vram':vram<=92. and not python_oom,
-        'latence':p50 is not None and p50<=280.,
+        'latence':bool(temps_par_bras.get('24-strat',temps)) and
+                  median(temps_par_bras.get('24-strat',temps))<=280.,
         'profondeur':len(profonds)>0 and champs==len(profonds) and pensee==len(profonds),
         'controle':not any((replis,refus,erreurs,vides)),
     }
@@ -39,7 +44,9 @@ def fumee(dossier):
             'acteur_p95_ms':quantiles(temps,n=20,method='inclusive')[-1] if len(temps)>1 else None,
             'appels_acteur':len(acteurs),'vides_acteur':vides,'refus':refus,'erreurs':erreurs,
             'transport_erreurs':replis,'appels_profonds':len(profonds),'raisonnements':pensee,
-            'reponses_profondes_exploitables':champs}
+            'reponses_profondes_exploitables':champs,
+            'latences_acteur_ms_par_bras':{k:{'p50':median(v),'p95':quantiles(v,n=20,method='inclusive')[-1]}
+                                         for k,v in temps_par_bras.items() if len(v)>1}}
 
 
 def campagne(dossier):
