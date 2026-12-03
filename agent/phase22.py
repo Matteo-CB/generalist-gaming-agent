@@ -1,30 +1,19 @@
-"""Phase 22: the Phase 21 loop with eyes for movement and a memory for the whole game.
-
-The command language, its compiler, the game area and the start step are Phase 21's, untouched. Added here:
-- the actor's picture carries the last moves (what the keys move, what moves on its own, a counter that
-  changed), and the keys are probed for what they do during the first seconds of play;
-- a memory kept for the whole game (screens and the inputs between them, score trend, what paid, what ended a
-  life, what did nothing) is cut to a few lines for the actor and handed whole to the coach;
-- every menu screen met is remembered with the input that left it, and a screen taken for a menu is cleared for
-  good once play is seen on it;
-- a program may be cut sooner when the scene is busy, and at once when something is about to reach the avatar;
-- the model server is reached without any proxy, a reply cut by the token limit loses its last command, and
-  requests that keep failing are paused instead of costing every step.
-Nothing here knows a game."""
+"""Phase 22 visual player with life recovery and an incremental ten-minute playbook."""
 from __future__ import annotations
 
 import io
 import json
 import re
 import threading
+from collections import deque
 from time import perf_counter
 from urllib.request import ProxyHandler, Request, build_opener
 
 import numpy as np
 from PIL import Image
 
-from agent.memoire22 import Memoire22, empreinte22, signature22
-from agent.perception22 import VUES22, Mouvement22, Scene22, Suivi22, analyse22, marquer22, quadriller22
+from agent.memoire22 import Memoire22, Reprise22, empreinte22, nombre22, signature22
+from agent.perception22 import VUES22, Mouvement22, Scene22, Suivi22, analyse22, marquer22, quadriller22, souris22
 from agent.phase21 import (ACTEUR21, ACTEUR_JETONS21, CANDIDAT21, COACH21, COACH_ECART21, COACH_MIN21,
                            COACH_PERIME21, COMMANDES21, COTE21, FIGE21, LETTRE21, MEME_ECRAN21, MODELE21,
                            MOTS_TOUCHES21, OUVERTURE21, PATIENCE21, PETIT21, RUPTURE21, SONDER21, SONDES21, URL21,
@@ -44,7 +33,7 @@ ACTEUR_DELAI22 = 8.          # seconds an actor request may take before it is dr
 COACH_DELAI22 = 45.
 PANNES22 = 3                 # failed requests in a row after which the model is left alone for a while
 PAUSE_MAX22 = 20.            # game seconds of that pause at most
-SONDAGE_S22 = 4.             # game seconds of play during which the keys the brief names are tried one by one
+SONDAGE_S22 = 2.             # game seconds of play during which the keys the brief names are tried one by one
 SONDAGE_MS22 = 250
 RELACHE22 = .25              # seconds after a program's timed part during which its keys still count as held
 PATIENCE_SORTIE22 = 5.       # seconds a remembered exit is replayed on its menu before the model takes over
@@ -57,17 +46,19 @@ SECOURS_DUREE22 = 6.
 DIRECTIONS_CLAVIER22 = ("ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "a", "d", "w", "s")
 SONDABLES22 = (*DIRECTIONS_CLAVIER22, "Space")
 RISQUE22 = re.compile(r"restart|reset|pause|quit|exit|menu|give up|surrender")
-CHAMP22 = re.compile(r"^\s*(STATE|SCREEN|SCORE|DIED|LEARNED|PLAN)\s*:\s*(.*)$", re.I | re.M)
+CHAMP22 = re.compile(r"^\s*(STATE|SCREEN|SCORE|DIED|MECHANIC|LEARNED|BEST_STRAT|TEST|PLAN)\s*:\s*(.*)$", re.I | re.M)
 
 _COMBO21 = "  hold w+Mouse 610 340 600; hold d+Mouse 650 330\n"
 _SUIVRE21 = "- Follow the brief, the controls, and the NOTES from your coach."
 COMMANDES22 = COMMANDES21.replace(_COMBO21, _COMBO21+"  move 420 560; tap 2          (point at a spot, then press "
                                   "the key that acts there: place, build, craft, use)\n")
 ACTEUR22 = ACTEUR21.replace(COMMANDES21, COMMANDES22).replace(
-    _SUIVRE21, "- Follow the brief, the controls and the MEMORY of this game. In it CONTROLS_VERIFIED is what each "
-    "key was seen to do here (trust it over the brief), EXPLORATION is where you are and what is left to try, "
+    _SUIVRE21, "- Follow the brief, controls and playbook. Observed control effects (use as hints; re-verify if behavior changes). "
+    "EXPLORATION is where you are and what is left to try, "
     "PROVEN is what raised the score, NEVER_DO is what failed or ended a life.\n"
-    "- When the same screens keep coming back, go where EXPLORATION says you have not been.")
+    "- When the same screens keep coming back, go where EXPLORATION says you have not been.").replace(
+    "The thin magenta grid lines are a coordinate aid, not part of the game.",
+    "Any edge graduations are a pointer coordinate aid.")
 LEGENDE22 = ("Marks on the screenshot (not part of the game): cyan frame = what your keys move; amber frame and "
              "arrow = moving on its own, the arrow points where it is going; green line = a counter that just changed.")
 COACH22 = COACH21.replace(
@@ -76,6 +67,16 @@ COACH22 = COACH21.replace(
     "for the next 30 seconds", "for the next 20 seconds").replace(
     "Reflect like a coach", "You are also given what this game taught so far: build on it, do not repeat it. "
     "Reflect like a coach")
+COACH_INCREMENTAL22 = (
+    "Update the persistent playbook using visible evidence. Preserve useful earlier rules. "
+    "One line per field: STATE: menu|playing|over; SCORE: number alone or ?; "
+    "MECHANIC: one newly confirmed rule or none; BEST_STRAT: strategy behind a new record or none; "
+    "DIED: visible cause of the last death or none; TEST: one concrete command and its expected visible effect "
+    "within ten seconds, or none; PLAN: concrete actions for the next twenty seconds. "
+    "Only propose TEST when the request allows it. Format TEST as command => expected evidence. "
+    "Never repeat a refuted test or infer the score from a timer. When given pre-death frames, "
+    "read SCORE and STATE only from NOW."
+)
 assert COMMANDES22 != COMMANDES21 and ACTEUR22 != ACTEUR21 and "DIED" in COACH22
 
 
@@ -128,11 +129,18 @@ class Client22(Client21):
 
     def demander22(self, systeme, images, texte, jetons, *, ligne, temperature=0.):
         """(reply, whether the token limit cut it)."""
+        bloc = lambda text: {"type": "text", "text": text}
+        vues = list(map(self._image, images))
+        if isinstance(texte, tuple):
+            fixe, memoire, variable = texte
+            contenu = [bloc(fixe), bloc(memoire), *vues, bloc(variable)]
+        else:
+            contenu = [*vues, bloc(texte)]
         corps = {"model": self.modele, "max_tokens": int(jetons), "temperature": float(temperature),
                  "top_p": .9 if temperature > 0 else 1., "top_k": 20 if temperature > 0 else 1,
                  "chat_template_kwargs": {"enable_thinking": False}, "skip_special_tokens": True,
                  "messages": [{"role": "system", "content": systeme},
-                              {"role": "user", "content": [*map(self._image, images), {"type": "text", "text": texte}]}]}
+                              {"role": "user", "content": contenu}]}
         if ligne:
             corps["stop"] = ["\n"]
         requete = Request(self.url, data=json.dumps(corps).encode(), headers={"Content-Type": "application/json"})
@@ -147,8 +155,8 @@ class Client22(Client21):
 
 
 class Coach22(Coach21):
-    def lancer(self, partie, t, systeme, images, texte):
-        boite = {"partie": partie, "t": t, "texte": "", "erreur": None, "ms": None}
+    def lancer(self, partie, t, systeme, images, texte, *, vie=None, autopsie=False):
+        boite = {"vie": vie, "autopsie": autopsie, "partie": partie, "t": t, "texte": "", "erreur": None, "ms": None}
 
         def travail():
             debut = perf_counter()
@@ -167,12 +175,17 @@ class AgentPhase22(AgentPhase21):
     play starts. `carte`: the map of screens. `secours_code`: a scripted sweep when nothing has paid nor opened
     for SECOURS_S22 seconds. Each can be switched off to measure what it brings."""
 
-    def __init__(self, client=None, *, marques=True, sondage=True, carte=True, secours_code=False):
+    def __init__(self, client=None, *, marques=False, sondage=True, carte=True, secours_code=False,
+                 prefixe=True, redemarrages=True, deux_vues=True, sondage_prudent=True,
+                 memoire_incrementale=True, images_a20=True):
         self.marques, self.sondage, self.avec_carte, self.secours_code = marques, sondage, carte, secours_code
+        self.prefixe, self.redemarrages, self.deux_vues = prefixe, redemarrages, deux_vues
+        self.sondage_prudent, self.memoire_incrementale = sondage_prudent, memoire_incrementale
+        self.images_a20 = images_a20
         super().__init__(client or Client22())
         self.coach = Coach22(self.client)
         for nom in ("sondages22", "menus22", "morts22", "disjoncteur22", "coupes22", "secours22", "vues_vives22",
-                    "urgences22", "sorties_rejouees22"):
+                    "urgences22", "sorties_rejouees22", "deux_vues22"):
             self.statistiques.setdefault(nom, 0)
 
     def _nouvelle(self):
@@ -189,6 +202,17 @@ class AgentPhase22(AgentPhase21):
         self.rupture_t, self.mort_t, self.autopsie = -10., -10., None
         self.pannes, self.pause_modele = 0, -1.
         self.secours_t, self.secours_i = None, 0
+        self.reprise = Reprise22()
+        self.causes_reprise = {}
+        self.vie = 0
+        self.dernier_reload = None
+        self.vues_autopsie = ()
+        self.camera_recente = deque(maxlen=2)
+        self.sondage_t, self.sondages_vus = None, set()
+        self.bloc_fixe = None
+        self.bloc_memoire = None
+        self.avec_souris = False
+        self.risques22 = set()
 
     # ---- one decision ----
     def step(self, obs, tools):
@@ -206,30 +230,53 @@ class AgentPhase22(AgentPhase21):
         retour = getattr(obs, "last_action", None) or {}
         brief = str(info.get("description", ""))
         relance = any(d.get("code") in ("reload", "relaunch") for d in retour.get("dropped") or ())
-        if (relance or t < self.dernier_t-.5 or (t == self.dernier_t and not retour and self.pas)
+        if ((relance and not self.redemarrages) or t < self.dernier_t-.5 or (t == self.dernier_t and not retour and self.pas)
                 or (self.brief is not None and brief != self.brief)):
             self._nouvelle()
+        if self.redemarrages and relance and self.pas:
+            # A browser recovery inside an episode invalidates coordinates, not episode knowledge.
+            rotation = retour.get("received_frame")
+            if rotation is None:
+                rotation = t
+            if rotation != self.dernier_reload:
+                self._fin_de_vie(t, signal="sdk_reload")
+                self.dernier_reload = rotation
         self.brief, self.dernier_t = brief, t
         image = Image.open(io.BytesIO(obs.image)).convert("RGB")
         largeur, hauteur = int(info.get("width") or image.size[0]), int(info.get("height") or image.size[1])
         if not self.pas:
             controles = str(info.get("controls", ""))
+            self.avec_souris = souris22(controles)
             self.candidats = candidats21(controles)
             self.touches_brief = touches_brief22(controles)
             self.directions = [k for k in self.touches_brief if k in DIRECTIONS_CLAVIER22]
-            risquees = risquees22(controles)
+            risquees = self.risques22 = risquees22(controles)
             self.sondes_touches = [k for k in self.touches_brief if k in SONDABLES22 and k not in risquees]
 
         # movement is read on the game area, not on the page around it; when that area grows the two frames
         # are not of the same place and nothing is concluded from them
         self.cadre.voir(image, largeur, hauteur)
-        petit = analyse22(image.crop(self.cadre.image) if self.cadre.image else image)
+        petit = analyse22(image, self.cadre.image)
         if self.cadre.image != self.zone_vue and self.pas:
             self.mouvement.avant, scene = petit, Scene22(delta=0.)
         else:
             scene = self.mouvement.voir(petit)
         self.zone_vue, self.scene = self.cadre.image, scene
         delta = scene.delta
+        self.camera_recente.append(scene.camera)
+        empreinte = None
+        if self.avec_carte or self.redemarrages:
+            empreinte = empreinte22(Image.fromarray(petit.astype(np.uint8)))
+        if self.redemarrages and not relance:
+            actif = (self.jeu_t is not None and
+                     (self.suivi.avatar is not None or scene.bouge and any(
+                         e["mode"] == "acteur" and e["ops"] for e in self.journal)))
+            signal = self.reprise.voir(t, petit, empreinte, delta, actif, RUPTURE21,
+                                       menu=self.menu is not None or self.etat_coach in ("menu","over"))
+            if signal:
+                self._fin_de_vie(t, signal=signal)
+                self.mouvement.avant = petit
+                delta = 0.
         # what changed over the interval that just ended belongs to the program that ran in it
         tourne = self.en_cours
         tenues = tenues22(tourne["prog"]) if tourne is not None else ()
@@ -241,6 +288,8 @@ class AgentPhase22(AgentPhase21):
             tourne["actif"] = max(tourne["actif"], 1. if scene.bouge else 0.)
             if scene.compteur and tourne["ops"] and self.menu is None:   # a menu's buttons are not counters
                 self.memoire.compteur(t, tourne["ops"], tourne["sig"])
+        if self.memoire_incrementale:
+            self.memoire.verifier_test(t, tourne)
         if self.suivant is not None:
             self._clore(self.en_cours)
             self.en_cours, self.suivant = self.suivant, None
@@ -251,7 +300,7 @@ class AgentPhase22(AgentPhase21):
             self.rupture_t = t
         cle = 0
         if self.avec_carte:
-            cle = self.memoire.carte.voir(empreinte22(Image.fromarray(petit.astype(np.uint8))), t,
+            cle = self.memoire.carte.voir(empreinte, t,
                                           tourne["sig"] if tourne is not None else "")["id"]
             if cle != self.cle_vue:
                 self.suivi.ecran()                # "this key does nothing" was true of the screen left behind
@@ -265,6 +314,8 @@ class AgentPhase22(AgentPhase21):
         self._conseiller22(info, t, delta, refus, cle)
 
         depart = self._menus(t)
+        if self.autopsie is not None:
+            self._conseiller22(info, t, delta, refus, cle, recevoir=False)
         if depart is not None:
             return self._hors_journal22(depart, largeur, hauteur)
         if self.jeu_t is None:
@@ -288,14 +339,16 @@ class AgentPhase22(AgentPhase21):
             mode, texte = "sondage", sonde
         elif secours:
             mode, texte = "secours", secours
-        elif self.fige >= SONDER21 and self.fige % 2 == 0:
+        elif not self.sondage_prudent and self.fige >= SONDER21 and self.fige % 2 == 0:
             mode, texte = "sonde", SONDES21[self.sonde % len(SONDES21)]
             self.sonde += 1
             self.statistiques["sondes21"] += 1
         elif t < self.pause_modele:
-            mode, texte = "repete", ecrire21(self._dernier_bon())
+            return Action("skip", {}, {"phase22": "pause_inference"})
         else:
             mode, texte = "acteur", self._acteur22(image, info, t, refus, cle, vif)
+        if texte is None:
+            return Action("skip", {}, {"phase22": "inference_indisponible"})
         ops = lire21(texte)
         if mode == "acteur":
             if ops:
@@ -404,24 +457,64 @@ class AgentPhase22(AgentPhase21):
             self.menu, self.modele_joue = None, True
             self.etat_semantique = "PLAYING"
 
-    def _fin_de_vie(self, t, cause=""):
+    def _fin_de_vie(self, t, cause="", *, signal="menu"):
         if t-self.mort_t >= MORT_ECART22:
             self.statistiques["morts22"] += 1
+            self.vie += 1
             self.mort_t = t
-            self.memoire.mort(t)
-            if not cause:
-                self.autopsie = t                 # the coach is asked what the last frames show
+            self.causes_reprise[signal] = self.causes_reprise.get(signal, 0)+1
+            actions = self.memoire.gagnants(ecrire21) or [
+                e["cmd"] for e in self.journal if e["mode"] == "acteur" and e["actif"]]
+            self.memoire.mort(t, actions)
+            if self.redemarrages or not cause:
+                self.autopsie = t
+            if self.redemarrages:
+                self.vues_autopsie = tuple(self.images)
+                self.reprise = Reprise22()
+                self.mouvement, self.suivi = Mouvement22(), Suivi22()
+                self.memoire.carte.ici = None
+                self.cle_vue, self.zone_vue = None, None
+                self.en_cours, self.suivant, self.pointeur = None, None, None
+                self.ecran_coach = None
+                self.engage_debut = self.engage_fin = -1.
+                self.jeu_t, self.etat_coach, self.fige = None, "", 0
+                self.bouge_fenetre = False
+                self.camera_recente.clear()
+                self.journal.clear()
+                courante = self.images[-1] if self.images and self.images[-1][0] == t else None
+                self.images.clear()
+                if courante is not None:
+                    self.images.append(courante)
+                self.sondage_t, self.sondages_vus = None, set()
+            self.bloc_memoire = None
         if cause:
             self.memoire.cause(t, cause)
 
     # ---- scripted turns ----
     def _sonder(self, t):
         """During the first seconds of play, short holds of each key the brief names until it was seen enough."""
-        if not self.sondage or self.jeu_t is None or t-self.jeu_t > SONDAGE_S22 or self.menu is not None:
+        if not self.sondage or self.jeu_t is None or self.menu is not None:
             return ""
-        restantes = [k for k in self.sondes_touches if self.suivi.effets.get(k, (0, 0, 0))[2] < VUES22]
+        if self.sondage_prudent:
+            recentes = [e for e in self.journal if e["mode"] == "acteur" and e["ops"]
+                        and e["change"] is not None and t-e["t"] <= 3.]
+            deja_actif = (self.scene.bouge or len(self.camera_recente) == 2 and all(self.camera_recente)
+                          or any(e["actif"] for e in recentes)
+                          or self.memoire.score_hausse_t is not None and t-self.memoire.score_hausse_t < 3.)
+            if (not self.sondes_touches or len(recentes) < 2 or deja_actif
+                    or t-self.jeu_t > 8. or max(e["change"] for e in recentes) >= RUPTURE21):
+                return ""
+            if self.sondage_t is None:
+                self.sondage_t = t
+            if t-self.sondage_t >= SONDAGE_S22:
+                return ""
+        elif t-self.jeu_t > 4.:
+            return ""
+        restantes = [k for k in self.sondes_touches if self.suivi.effets.get(k, (0, 0, 0))[2] < VUES22
+                     and (not self.sondage_prudent or k not in self.sondages_vus)]
         if not restantes:
             return ""
+        self.sondages_vus.add(restantes[0])
         self.statistiques["sondages22"] += 1
         return f"hold {restantes[0]} {SONDAGE_MS22}"
 
@@ -445,17 +538,25 @@ class AgentPhase22(AgentPhase21):
         return balayage[(self.secours_i-1) % len(balayage)]
 
     # ---- the prompts ----
-    def _vue(self, image, cote, marques=False, t=0.):
+    def _vue(self, image, cote, marques=False, t=0., *, grille=None):
         """What the model sees: the game area, enlarged when small, the last moves, the grid on top."""
-        vue = image.crop(self.cadre.image) if self.cadre.image else image.copy()
-        zone, cote_vue = vue.size, max(vue.size)
+        boite = self.cadre.image
+        zone = (boite[2]-boite[0],boite[3]-boite[1]) if boite else image.size
+        cote_vue = max(zone)
         if cote_vue < PETIT21:
             k = min(3, -(-PETIT21//cote_vue))
-            vue = vue.resize((vue.size[0]*k, vue.size[1]*k), Image.NEAREST)
-        vue.thumbnail((cote, cote))
+            vue = image.resize((zone[0]*k,zone[1]*k),Image.NEAREST,box=boite)
+            vue.thumbnail((cote,cote),Image.Resampling.BILINEAR)
+        elif cote_vue > cote:
+            taille = tuple(max(1,round(v*cote/cote_vue)) for v in zone)
+            vue = image.resize(taille,Image.Resampling.BILINEAR,box=boite,reducing_gap=2.)
+        else:
+            vue = image.crop(boite) if boite else image
         if marques:
             vue = marquer22(vue, None, zone, self.suivi, self.scene, t)
-        return quadriller22(vue)
+        if grille is None:
+            grille = self.avec_souris
+        return quadriller22(vue, discret=True) if grille else vue
 
     def _demander(self, *arguments, **options):
         precis = getattr(self.client, "demander22", None)
@@ -465,26 +566,51 @@ class AgentPhase22(AgentPhase21):
 
     def _acteur22(self, image, info, t, refus, cle, vif):
         etat = "menu" if self.menu is not None else self.etat_coach or "playing"
-        directions = self.directions or [k for k in self.suivi.effets if k in DIRECTIONS_CLAVIER22]
-        texte = [self._brief(info)]
-        if self.touches_brief:
-            texte.append("Keys this game names: "+" ".join(self.touches_brief))
-        texte += [self._temps(info, t), "MEMORY of this game:\n"+self.memoire.briefing(
-            t, etat, self.suivi.controles(), directions, self.plan, ecrire21)]
-        texte.append("Recent inputs (oldest first):\n"+self._journal(4))
-        alertes = self._alertes(refus, cle)
-        if alertes:
-            texte.append("WARNING: "+alertes)
-        calme = self.fige >= 1 or self.menu is not None or t-self.rupture_t < 2. or etat != "playing"
-        anime = vif or self.scene.camera or self.scene.cases >= ANIME22
+        if self.bloc_fixe is None:
+            fixe = [self._brief(info)]
+            if self.touches_brief:
+                fixe.append("Keys this game names: "+" ".join(self.touches_brief))
+            fixe.append(LEGENDE22 if self.marques else "Images show the game area. Pointer coordinates use 0-999.")
+            self.bloc_fixe = "\n".join(fixe)
+        if self.bloc_memoire is None:
+            self.bloc_memoire = "PLAYBOOK / MEMORY:\n"+self.memoire.playbook(etat,self.plan,ecrire21)
+        anime = len(self.images) >= 2 and (vif or self.scene.camera or self.scene.bouge or self.scene.cases >= ANIME22)
+        calme = self.fige >= 1 or self.menu is not None or etat != "playing"
         cote = COTE_VIF22 if anime and not calme else COTE21
         self.statistiques["vues_vives22"] += cote == COTE_VIF22
-        if self.marques:
-            texte.append(LEGENDE22)
-        texte.append("The screenshot is NOW. Your commands:")
+        vues = []
+        candidat = next(((temps,jpeg) for temps,jpeg in reversed(self.images)
+                         if .45 <= t-temps <= .75 and temps >= max(self.rupture_t,self.mort_t)), None)
+        if self.deux_vues and anime and not calme and candidat:
+            with Image.open(io.BytesIO(candidat[1])) as avant:
+                if self.cadre.image is None and max(avant.size) > 384:
+                    echelle = 384/max(avant.size)
+                    avant.draft("RGB",tuple(max(1,round(v*echelle)) for v in avant.size))
+                vues.append(self._vue(avant if avant.mode == "RGB" else avant.convert("RGB"),384,grille=False))
+                vues[-1].load()
+        vues.append(self._vue(image,cote,self.marques,t))
+        self.statistiques["deux_vues22"] += len(vues)==2
+        texte = ["Images: earlier, then NOW." if len(vues)==2 else "Image: NOW.", self._temps(info,t),
+                 "Recent inputs (oldest first):\n"+self._journal(4)]
+        effets = self.suivi.controles()
+        if effets:
+            texte.append("Observed control effects (hints): "+effets)
+        exploration = self.memoire.carte.exploration(t,self.directions)
+        if exploration:
+            texte.append("EXPLORATION: "+exploration[:130])
+        if self.memoire_incrementale and self.memoire.experience:
+            e = self.memoire.experience
+            if t-e["t"] <= 10.:
+                texte.append("TEST: "+e["texte"])
+        alertes = self._alertes(refus,cle)
+        if alertes:
+            texte.append("WARNING: "+alertes)
+        texte.append("Your commands:")
+        blocs = (self.bloc_fixe,self.bloc_memoire,"\n".join(texte))
+        texte = blocs if self.prefixe and isinstance(self.client,Client22) else "\n".join(blocs)
         debut = perf_counter()
         try:
-            reponse, coupe = self._demander(ACTEUR22, [self._vue(image, cote, self.marques, t)], "\n".join(texte),
+            reponse, coupe = self._demander(ACTEUR22, vues, texte,
                                             ACTEUR_JETONS21, ligne=True,
                                             temperature=.35 if self.fige >= 2 or self._boucle() else 0.)
         except Exception as erreur:
@@ -494,7 +620,7 @@ class AgentPhase22(AgentPhase21):
             if self.pannes >= PANNES22:           # the server is down or stuck: stop paying for it at every step
                 self.pause_modele = t+min(PAUSE_MAX22, 2.**(self.pannes-PANNES22+1))
                 self.statistiques["disjoncteur22"] += 1
-            return ""
+            return None
         finally:
             self.latences_inference_ms.append((perf_counter()-debut)*1000)
         self.pannes = 0
@@ -504,26 +630,30 @@ class AgentPhase22(AgentPhase21):
             self.statistiques["coupes22"] += 1
         return reponse
 
-    def _conseiller22(self, info, t, delta, refus, cle):
-        boite = self.coach.recevoir()
+    def _conseiller22(self, info, t, delta, refus, cle, *, recevoir=True):
+        boite = self.coach.recevoir() if recevoir else None
         if boite is not None:
             self.latences_coach_ms.append(boite["ms"])
             if boite["erreur"]:
                 self.statistiques["coach_erreurs"] += 1
                 self.erreurs_vlm = (self.erreurs_vlm+["coach "+boite["erreur"]])[-12:]
-            elif boite["partie"] != self.partie or t-boite["t"] > COACH_PERIME21:
+            elif (boite["partie"] != self.partie or t-boite["t"] > COACH_PERIME21
+                  or boite.get("vie") not in (None,self.vie)):
                 self.statistiques["conseils_perimes"] += 1
             else:
                 self.statistiques["coach_reponses"] += 1
-                self._noter22(boite["texte"], t, boite["t"], cle)
+                self._noter22(boite["texte"], t, boite["t"], cle, autopsie=boite.get("autopsie",False))
         depuis = None if self.coach_t is None else t-self.coach_t
-        if not (depuis is None or depuis >= COACH_ECART21 or (self.autopsie is not None and depuis >= 2.)
+        if not self.images:
+            return
+        if not (depuis is None or depuis >= COACH_ECART21 or self.autopsie is not None
                 or (depuis >= COACH_MIN21 and (self.fige >= 3 or delta > RUPTURE21 or self._boucle()))):
             return
         if not self.coach.libre(self.partie):
             return
         fin, self.autopsie = self.autopsie, None
         vues = self._vues_coach22(t, fin)
+        self.vues_autopsie = ()
         texte = [self._brief(info), self._temps(info, t)]
         resume = self.memoire.resume(t, ecrire21)
         if resume:
@@ -541,53 +671,90 @@ class AgentPhase22(AgentPhase21):
         if fin is not None:
             texte.append("A life or the game just ended: the older screenshots are its last moments. Say in DIED "
                          "what ended it and in PLAN how to avoid it.")
-        self.coach.lancer(self.partie, t, COACH22, [vue for _, vue in vues], "\n".join(texte))
+        if self.memoire_incrementale:
+            texte.append(self.memoire.playbook(self.etat_coach or "playing",self.plan,ecrire21))
+            texte.append("TEST allowed." if self.memoire.autorise_test(t) else "TEST: none.")
+            refuses = [test for etat,test in self.memoire.tests.values() if etat=="REFUTED"]
+            if refuses:
+                texte.append("REFUTED tests: "+" | ".join(refuses[-4:])[:460])
+        self.coach.lancer(self.partie, t, COACH_INCREMENTAL22 if self.memoire_incrementale else COACH22,
+                          [vue for _, vue in vues], "\n".join(texte), vie=self.vie,autopsie=fin is not None)
         self.coach_t, self.ecran_coach = t, (self.ecran_vu, cle)
 
     def _vues_coach22(self, t, fin=None):
         """Two older frames, small, and the frame of now at full size, all cut to the current game area. After a
         life ended the older ones are its last moments."""
         images = list(self.images)
+        histoire = list(self.vues_autopsie) if fin is not None and self.vues_autopsie else images[:-1]
         ages = (8., 3.) if fin is None else (t-fin+1.6, t-fin+.8, t-fin+.2)
         choisies = []
         for age in ages:
-            avant = [i for i in images[:-1] if i[0] <= t-age+(.6 if fin is None else .12)]
+            avant = [i for i in histoire if i[0] <= t-age+(.6 if fin is None else .12)
+                     and (fin is None or i[0] < fin)]
             if avant and all(avant[-1][0] != c[0] for c in choisies):
                 choisies.append(avant[-1])
 
         def ouvrir(jpeg):
             return Image.open(io.BytesIO(jpeg)).convert("RGB")
 
-        return ([(quand, self._vue(ouvrir(jpeg), COTE_COACH22)) for quand, jpeg in choisies]
+        return ([(quand, self._vue(ouvrir(jpeg), 512 if self.images_a20 and fin is not None else COTE_COACH22))
+                 for quand, jpeg in choisies]
                 + [(images[-1][0], self._vue(ouvrir(images[-1][1]), COTE21))])
 
-    def _noter22(self, texte, t, quand, cle):
+    def _noter22(self, texte, t, quand, cle, *, autopsie=False):
         champs = {nom.upper(): valeur.strip() for nom, valeur in CHAMP22.findall(texte)}
         if champs.get("PLAN"):
             self.plan = champs["PLAN"][:190]
-        self.memoire.apprendre(champs.get("LEARNED", ""))
+        self.memoire.apprendre(champs.get("MECHANIC") or champs.get("LEARNED",""),
+                                limite=5 if self.memoire_incrementale else 3)
         notes = [f"{nom}: {champs[nom][:190]}" for nom in ("SCREEN", "LEARNED", "PLAN") if champs.get(nom)]
         if notes:
             self.notes = "\n".join(notes)
             self.statistiques["coach_appliques"] += 1
         score = champs.get("SCORE", "")
-        if score and score != "?":
-            self.lectures.append((quand, score[:24]))
-            self.memoire.lecture(quand, score, [e["sig"] for e in self.journal if e["sig"] and e["mode"] == "acteur"])
+        valeur = nombre22(score)
+        precedent = self.memoire.record_score()
+        if valeur is not None:
+            if self.redemarrages and not autopsie and self.memoire.chute_score(score) and self.jeu_t is not None:
+                self._fin_de_vie(t, signal="score_drop")
+            depuis = self.memoire.lectures[-1][0] if self.memoire.lectures else -1.
+            signatures = [e["sig"] for e in self.journal
+                          if depuis < e["t"] <= quand and e["sig"] and e["mode"]=="acteur"]
+            self.lectures.append((quand,score[:24]))
+            self.memoire.lecture(quand,score,signatures)
+        strategie = champs.get("BEST_STRAT","")
+        if (self.memoire_incrementale and valeur is not None and valeur > precedent and valeur > 0
+                and strategie.casefold() not in ("","none","?","n/a")):
+            self.memoire.meilleure_strategie = strategie[:120]
+        if self.memoire_incrementale and not autopsie:
+            test = champs.get("TEST","")
+            commande, separateur, prediction = test.partition("=>")
+            if separateur and prediction.strip():
+                ops = lire21(commande.strip())
+                propos = ecrire21(ops)
+                if ops and all(k in self.touches_brief and k not in self.risques22 for op in ops for k in op.touches):
+                    if self.avec_souris or all(op.nom not in ("clic","clics","glisser","bouger","molette") for op in ops):
+                        self.memoire.proposer(test,t,propos)
+        self.bloc_memoire = None
         etat = champs.get("STATE", "").lower()
         self.etat_coach = next((nom for nom in ("playing", "menu", "over") if etat.startswith(nom)), self.etat_coach)
-        if etat.startswith("playing"):
+        if (not autopsie and etat.startswith("playing") and self.menu is not None
+                and (self.ecrans[self.menu]["sortie"] is None or self.candidat_i > 0)
+                and self.ecran_coach is not None and self._connu(self.ecran_coach[0]) == self.menu
+                and self.ecran_vu.montre(self.ecran_coach[0]) >= MEME_ECRAN21):
             self._refuter()                       # the coach saw play on what code took for a menu
-        elif etat.startswith(("menu", "over")) and self.ecran_coach is not None:
+        elif not autopsie and etat.startswith(("menu", "over")) and self.ecran_coach is not None:
             ecran, alors = self.ecran_coach
             if alors == cle and ecran.lisible() and self._connu(ecran) is None and self._connu(ecran, True) is None \
                     and len(self.ecrans) < ECRANS22 and self.scene.delta <= RUPTURE21:
                 self.ecrans.append({"ecran": ecran, "sortie": None, "refute": False, "ouverture": False,
                                     "genre": "over" if etat.startswith("over") else "menu"})
         cause = champs.get("DIED", "")
-        if etat.startswith("over") or (cause and cause.lower().strip(" .") not in ("none", "no", "?", "n/a")):
+        if not autopsie and (etat.startswith("over") or (cause and cause.lower().strip(" .") not in ("none", "no", "?", "n/a"))):
             if self.jeu_t is not None:
-                self._fin_de_vie(quand, cause)
+                self._fin_de_vie(t, cause, signal="coach_over")
+        elif autopsie and cause:
+            self.memoire.cause(t,cause)
 
     def bilan22(self, t=None):
         t = self.dernier_t if t is None else t
@@ -595,4 +762,6 @@ class AgentPhase22(AgentPhase21):
                 "menus": [(e["genre"], e["refute"], bool(e["sortie"])) for e in self.ecrans],
                 "tendance": self.memoire.tendance(t), "morts": dict(self.memoire.morts),
                 "gains": dict(self.memoire.gains.most_common(4)),
-                "compteurs": dict(self.memoire.compteurs.most_common(4)), "plan": self.plan}
+                "compteurs": dict(self.memoire.compteurs.most_common(4)), "plan": self.plan,
+                "vies": 1+self.vie,"reprises":dict(self.causes_reprise),
+                "best_life":self.memoire.meilleure_vie,"experiences":dict(self.memoire.tests)}

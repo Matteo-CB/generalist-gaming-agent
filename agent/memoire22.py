@@ -31,7 +31,8 @@ def empreinte22(image):
 
 def ressemblance22(a, b):
     """Share of the cells of two prints that show the same colour."""
-    return float((np.abs(a-b).max(1) <= ECART22).mean())
+    proches = np.abs(a-b) <= ECART22
+    return float((proches[:, 0] & proches[:, 1] & proches[:, 2]).mean())
 
 
 def signature22(ops):
@@ -118,6 +119,45 @@ class Carte22:
         return "; ".join(parties)
 
 
+class Reprise22:
+    """Life start fingerprints, kept only after observed active gameplay."""
+
+    def __init__(self):
+        self.debut = None
+        self.origines = []
+        self.precedente = None
+        self.flash = None
+
+    def voir(self, t, image, empreinte, delta, actif, rupture, *, menu=False):
+        if menu:
+            self.precedente, self.flash = None, None
+            return ""
+        age = t-self.debut if self.debut is not None else 0.
+        secousse = delta > rupture
+        flash = self.flash is not None and t-self.flash <= 1.2
+        # The comparison is useful only at the opening or around an abrupt transition.
+        if self.debut is None or age <= 2. or secousse or flash:
+            uniforme = sum(image[:, :, c].std(dtype=np.float32) for c in range(3)) < 27
+            if self.debut is None and actif and not uniforme:
+                self.debut = t
+            if self.debut is not None and age <= 2. and not uniforme:
+                self.origines.append(empreinte)
+                self.origines = self.origines[-12:]
+            if age >= 6. and (secousse or flash):
+                ancienne_proche = self.precedente is not None and any(
+                    ressemblance22(self.precedente, x) >= .90 for x in self.origines)
+                if uniforme and secousse and not ancienne_proche:
+                    self.flash = t
+                    return ""
+                if not uniforme:
+                    self.flash = None
+                    if (flash or not ancienne_proche) and any(
+                            ressemblance22(empreinte, x) >= .96 for x in self.origines):
+                        return "flash_restart" if flash else "opening_return"
+        self.precedente = empreinte
+        return ""
+
+
 class Memoire22:
     """The ledgers of one game."""
 
@@ -132,16 +172,29 @@ class Memoire22:
         self.sans_effet = {}              # screen id -> Counter of programs that changed nothing there
         self.appris = []                  # the coach's findings, the last distinct ones
         self.vies, self.debut_vie = [], None
+        self.score_hausse_t = None
+        self.pic_vie = None
+        self.meilleure_vie = None
+        self.meilleure_strategie = ""
+        self.experience = None
+        self.tests = {}
         self.hausse_t = None              # game time of the last score rise
 
     # ---- what happened ----
+    def chute_score(self, texte):
+        valeur = nombre22(texte)
+        return valeur is not None and self.pic_vie is not None and self.pic_vie > 0 \
+            and 0 <= valeur <= .20*self.pic_vie
+
     def lecture(self, t, texte, signatures=()):
         """A score the coach read. A rise is credited to the inputs used since the previous reading."""
         valeur = nombre22(texte)
         if valeur is None:
             return
-        if self.lectures and valeur > self.lectures[-1][1]:
-            self.hausse_t = t
+        precedent = self.pic_vie
+        self.pic_vie = valeur if precedent is None else max(precedent, valeur)
+        if precedent is not None and valeur > precedent:
+            self.score_hausse_t = self.hausse_t = t
             for signature in set(signatures):
                 self.gains[signature] += 2
         if self.debut_vie is None:
@@ -160,11 +213,73 @@ class Memoire22:
         if signature and ops:
             self.exemples[signature] = ops
 
-    def mort(self, t):
+    def mort(self, t, actions=()):
         """A life ended: what it brought is kept."""
-        if self.lectures and self.debut_vie is not None:
-            self.vies = (self.vies+[self.lectures[-1][1]-self.debut_vie])[-12:]
-            self.debut_vie = self.lectures[-1][1]
+        if self.pic_vie is not None and self.debut_vie is not None:
+            self.vies = (self.vies+[self.pic_vie-self.debut_vie])[-12:]
+            if self.meilleure_vie is None or self.pic_vie > self.meilleure_vie[0]:
+                self.meilleure_vie = (self.pic_vie, tuple(actions)[-3:])
+        self.pic_vie = self.debut_vie = None
+        self.score_hausse_t = None
+        if self.experience is not None:
+            self._clore_test("INTERRUPTED")
+
+    def record_score(self):
+        return max(self.pic_vie if self.pic_vie is not None else float("-inf"),
+                   self.meilleure_vie[0] if self.meilleure_vie else float("-inf"))
+
+    def autorise_test(self, t):
+        if not self.lectures or self.experience is not None:
+            return False
+        return (all(score == 0 for _, score in self.lectures) and self.record_score() <= 0
+                or t-(self.score_hausse_t if self.score_hausse_t is not None else self.lectures[0][0]) >= 20.)
+
+    def proposer(self, texte, t, commande=""):
+        propre = re.sub(r"\s+", " ", texte or "").strip()[:140]
+        if propre.casefold() in ("", "none", "?", "n/a") or not self.autorise_test(t):
+            return
+        cle = (commande or propre).casefold().strip(" .")
+        if cle not in self.tests:
+            self.experience = {"cle": cle, "texte": propre, "t": t, "commande": commande,
+                               "score": self.pic_vie, "essai_t": None, "changement": False}
+
+    def verifier_test(self, t, entree=None):
+        e = self.experience
+        if e is None:
+            return
+        if entree and e["commande"] and entree["t"] >= e["t"] and entree["cmd"] == e["commande"]:
+            if e["essai_t"] is None:
+                e["essai_t"] = entree["t"]
+            e["changement"] |= (entree["change"] or 0.) >= .002
+        if (e["essai_t"] is not None and e["score"] is not None and self.lectures
+                and self.lectures[-1][0] > e["essai_t"] and self.lectures[-1][1] > e["score"]):
+            self._clore_test("SCORE_IMPROVED")
+        elif t-e["t"] >= 12.:
+            etat = ("NOT_TRIED" if e["essai_t"] is None else
+                    "INCONCLUSIVE" if e["changement"] else "REFUTED")
+            self._clore_test(etat)
+
+    def _clore_test(self, resultat):
+        self.tests[self.experience["cle"]] = (resultat, self.experience["texte"])
+        self.experience = None
+
+    def playbook(self, etat, plan, ecrire):
+        lignes = [f"STATE: {etat}"]
+        if self.lectures:
+            lignes.append(f"SCORE: {self.lectures[-1][1]:g}")
+        if self.appris:
+            lignes.append("RULES: "+" | ".join(x[:72] for x in self.appris))
+        if self.meilleure_vie:
+            score, actions = self.meilleure_vie
+            lignes.append(f"BEST_LIFE: {score:g} " + " | ".join(a[:38] for a in actions))
+        if self.meilleure_strategie:
+            lignes.append("BEST_STRAT: "+self.meilleure_strategie[:96])
+        if self.morts:
+            lignes.append("NEVER_DO: "+" | ".join(f"{c[:48]} (x{self.morts[c]})" for c in self.mortels()[:2]))
+        if plan:
+            lignes.append("PLAN: "+plan[:130])
+        texte = "\n".join(lignes)
+        return texte[:800]
 
     def cause(self, t, cause):
         """The coach's reading of what ended a life."""
@@ -177,10 +292,11 @@ class Memoire22:
         if noeud is not None and commande:
             self.sans_effet.setdefault(noeud, Counter())[commande[:60]] += 1
 
-    def apprendre(self, texte):
+    def apprendre(self, texte, limite=3):
         texte = re.sub(r"\s+", " ", texte or "").strip()[:LIGNE22]
-        if texte and texte not in self.appris:
-            self.appris = (self.appris+[texte])[-3:]
+        connus = {x.casefold().strip(" .") for x in self.appris}
+        if texte.casefold().strip(" .") not in connus | {"", "none", "?", "n/a"}:
+            self.appris = (self.appris+[texte])[-limite:]
 
     # ---- what it comes to ----
     def tendance(self, t):

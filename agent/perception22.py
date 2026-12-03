@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from functools import lru_cache
+
+import re
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -48,9 +51,9 @@ class Scene22:
     taches: list = field(default_factory=list)
 
 
-def analyse22(image):
+def analyse22(image, boite=None):
     """The analysis copy of a frame."""
-    return np.asarray(image.resize((LARGEUR22, HAUTEUR22), Image.BOX), dtype=np.int16)
+    return np.asarray(image.resize((LARGEUR22, HAUTEUR22), Image.BOX, box=boite), dtype=np.int16)
 
 
 def _taches22(cases):
@@ -83,7 +86,7 @@ class Mouvement22:
             return Scene22()
         avant, self.avant = self.avant, petit
         ecart = np.abs(petit-avant)
-        pixels = ecart.max(2) > PIXEL22
+        pixels = (ecart[:, :, 0] > PIXEL22) | (ecart[:, :, 1] > PIXEL22) | (ecart[:, :, 2] > PIXEL22)
         cases = pixels.reshape(HAUTEUR22//CASE22, CASE22, LARGEUR22//CASE22, CASE22).sum((1, 3)) >= 2
         scene = Scene22(delta=float(ecart.mean())/255., cases=int(cases.sum()), bouge=False)
         self.place *= OUBLI22
@@ -291,12 +294,21 @@ class Suivi22:
 
 # ---- what the model is shown ----
 
-def quadriller22(image):
+def souris22(controles):
+    return bool(re.search(r"\b(?:mouse|souris|click(?:s|ing)?|cursor|aim(?:ing)?|drag(?:ging)?|pointer|hover)\b",
+                          controles or "", re.I))
+
+
+def quadriller22(image, *, discret=False):
     """The 0-999 grid: faint lines every 100 units labelled on the top and left edges, and in the middle of the
     picture small crosses every 50, so that a target between two lines can still be placed."""
-    fond = image.convert("RGBA")
-    l, h = fond.size
-    calque = Image.new("RGBA", fond.size, (0, 0, 0, 0))
+    return Image.alpha_composite(image.convert("RGBA"), _grille22(image.size, discret)).convert("RGB")
+
+
+@lru_cache(maxsize=12)
+def _grille22(taille, discret):
+    l, h = taille
+    calque = Image.new("RGBA", taille)
     d = ImageDraw.Draw(calque)
     corps = max(10, min(l, h)//45)
     try:
@@ -305,17 +317,24 @@ def quadriller22(image):
         police = ImageFont.load_default()
     for v in range(100, 1000, 100):
         x, y = round(v*(l-1)/999), round(v*(h-1)/999)
-        d.line([(x, 0), (x, h)], fill=(255, 0, 255, 40), width=1)
-        d.line([(0, y), (l, y)], fill=(255, 0, 255, 40), width=1)
+        if discret:
+            for a,b in (((x,0),(x,5)),((x,h-6),(x,h-1)),((0,y),(5,y)),((l-6,y),(l-1,y))):
+                d.line([a,b], fill=(255,255,255,150), width=1)
+        else:
+            d.line([(x, 0), (x, h)], fill=(255, 0, 255, 40), width=1)
+            d.line([(0, y), (l, y)], fill=(255, 0, 255, 40), width=1)
         for tx, ty in ((x+2, 1), (1, y+1)):
             d.rectangle([tx-1, ty-1, tx+3*corps*.62, ty+corps+1], fill=(0, 0, 0, 120))
             d.text((tx, ty), str(v), fill=(255, 255, 255, 220), font=police)
     for vx in range(250, 800, 100):
         for vy in range(250, 800, 100):
             x, y = round(vx*(l-1)/999), round(vy*(h-1)/999)
-            d.line([(x-3, y), (x+3, y)], fill=(255, 0, 255, 70), width=1)
-            d.line([(x, y-3), (x, y+3)], fill=(255, 0, 255, 70), width=1)
-    return Image.alpha_composite(fond, calque).convert("RGB")
+            if discret:
+                d.point((x,y), fill=(255,255,255,28))
+            else:
+                d.line([(x-3, y), (x+3, y)], fill=(255, 0, 255, 70), width=1)
+                d.line([(x, y-3), (x, y+3)], fill=(255, 0, 255, 70), width=1)
+    return calque
 
 
 def marquer22(vue, boite, taille, suivi, scene, t):
@@ -359,4 +378,4 @@ def marquer22(vue, boite, taille, suivi, scene, t):
             dl, dh = max(8., tache["l"]*taille[0]*kx/2), max(5., tache["h"]*taille[1]*ky/2)
             d.line([(cx-dl, cy+dh+2), (cx+dl, cy+dh+2)], fill=(60, 255, 90, 230), width=2)
             dessine = True
-    return Image.alpha_composite(fond, calque).convert("RGB") if dessine else vue
+    return calque if dessine else vue
