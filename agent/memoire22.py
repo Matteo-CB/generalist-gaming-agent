@@ -243,13 +243,18 @@ class Memoire22:
                 or t-(self.score_hausse_t if self.score_hausse_t is not None else self.lectures[0][0]) >= 20.)
 
     def proposer(self, texte, t, commande=""):
-        propre = re.sub(r"\s+", " ", texte or "").strip()[:140]
+        propre = re.sub(r"\s+", " ", texte or "").strip()
         if propre.casefold() in ("", "none", "?", "n/a") or not self.autorise_test(t):
             return
+        _, separateur, prediction = propre.partition("=>")
+        if commande and separateur:
+            propre = f"{commande} => {prediction.strip()}"
+        programme = commande_test22(commande)
         cle = (commande or propre).casefold().strip(" .")
-        if cle not in self.tests:
-            self.experience = {"cle": cle, "texte": propre, "t": t, "commande": commande,
-                               "programme": commande_test22(commande), "score": self.pic_vie,
+        deja_teste = programme and any(commande_test22(c) == programme for c in self.tests)
+        if cle not in self.tests and not deja_teste:
+            self.experience = {"cle": cle, "texte": propre[:140], "t": t, "commande": commande,
+                               "programme": programme, "score": self.pic_vie,
                                "essai_t": None, "changement": False}
 
     def verifier_test(self, t, entree=None):

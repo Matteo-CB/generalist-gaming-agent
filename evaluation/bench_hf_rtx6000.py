@@ -1,0 +1,503 @@
+"""Run the Phase 22 corpus on a private HF Job with the pinned A20 engine.
+
+The browser harness only uses repository-owned games and the public action contract.
+The official SDK and competition assets are not included in the remote payload.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import base64
+import hashlib
+import io
+import json
+import math
+import os
+import signal
+import subprocess
+import sys
+import tarfile
+import tempfile
+import threading
+import time
+from pathlib import Path
+from statistics import median, quantiles
+from types import ModuleType
+from urllib.request import ProxyHandler, build_opener
+
+from PIL import Image
+
+ARMS = ("21-base", "22-top", "22-plus")
+SEEDS = (40507, 40508)
+SMOKE_GAME = "donjon20"
+FPS, GRID, SECONDS = 20, 4, 120
+W, H = 1600, 1000
+MODEL = "albucino/Qwen3.8-Flash-Next-W4A16-FP8PLE"
+MODEL_SHA = "c6af9fee7ad2cb8ef44b534a99b8c1b81fb0f6da"
+WHEELS = "mmfarabi/pennyroyal-v253"
+WHEELS_SHA = "750dd2b030316d573c1460284e722b8b245b9319"
+LICENSED_MODEL_DIR = Path("/work/a20/model")
+PORT = 19010
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def write_json(path, data):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False)+"\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def pack(output, revision):
+    from evaluation.banc_elargi20 import JEUX20
+    from evaluation.banc_elargi22 import JEUX22, JEUX_CORE22
+    from evaluation.phase19_sonde import SGLangSonde19
+    from notebooks.generer_phase20 import MOTEUR_A20
+    from notebooks.generer_phase21 import code21
+    from notebooks.generer_phase22 import code22
+
+    racine = Path(__file__).resolve().parents[1]
+    if len(JEUX_CORE22) != 9 or not revision:
+        raise ValueError("Unexpected corpus or source revision")
+    codes = dict(zip(ARMS, (code21(), code22(), code22(preset="22-plus"))))
+    fichiers = {}
+    for nom in ("bench_hf_rtx6000.py", "hf_rtx6000.sh", "hf_rtx6000_runtime.py"):
+        data = (racine/"evaluation"/nom).read_bytes()
+        fichiers[nom] = data.replace(b"\r\n", b"\n") if nom.endswith(".sh") else data
+    fichiers["protocole_local.py"] = (racine/"agent"/"protocole.py").read_bytes()
+    for dossier in ("jeux_banc20", "jeux_banc22"):
+        base = racine/"evaluation"/dossier
+        for chemin in base.rglob("*"):
+            relatif = chemin.relative_to(base)
+            if (chemin.suffix in (".html", ".js") and chemin.is_file()
+                    and (len(relatif.parts)==1 or relatif.parts[0] in JEUX_CORE22)):
+                fichiers[chemin.relative_to(racine/"evaluation").as_posix()] = chemin.read_bytes()
+    for arm, source in codes.items():
+        fichiers[arm+".py"] = source.encode()
+
+    with tempfile.TemporaryDirectory(prefix="gga-a20-args-", dir=output.parent) as tmp:
+        cible = Path(tmp)
+        (cible/"chat_template.jinja").touch()
+        moteur = object.__new__(SGLangSonde19)
+        moteur.config18, moteur.poids_locaux, moteur.diagnostic_immediat = MOTEUR_A20, False, False
+        moteur._trace = lambda *_: None
+        moteur._carte19 = lambda: Path("/work/a20/wheels/hot_tokens_64k.pt")
+        brouillon = "/work/a20/model/runtime/mtp-int4-g32"
+        args = moteur._arguments(Path("/work/a20/engine"), cible, brouillon)
+        args = [str(x).replace(str(cible), LICENSED_MODEL_DIR.as_posix()).replace("\\", "/") for x in args]
+        args[0] = "/work/a20/engine/bin/sglang"
+
+    specs = {jeu: {**({**JEUX20, **JEUX22}[jeu]),
+                   "entry": f"{'jeux_banc22' if jeu in JEUX22 else 'jeux_banc20'}/{jeu}/index.html"}
+             for jeu in JEUX_CORE22}
+    meta = {"revision": revision, "arms": {b: digest(c.encode()) for b,c in codes.items()},
+            "engine": MOTEUR_A20["nom"], "model": MODEL, "model_sha": MODEL_SHA,
+            "wheelhouse": WHEELS, "wheelhouse_sha": WHEELS_SHA, "arguments": args, "games": specs,
+            "files": {p:digest(data) for p,data in fichiers.items()}}
+    fichiers["manifest.json"] = json.dumps(meta, ensure_ascii=False).encode()
+    secret = os.environ.get("HF_TOKEN")
+    if secret and any(secret.encode() in data for data in fichiers.values()):
+        raise ValueError("Secret detected in bundle")
+    with tarfile.open(output, "x:gz") as paquet:
+        for path, data in fichiers.items():
+            entry = tarfile.TarInfo(path)
+            entry.size = len(data)
+            paquet.addfile(entry, io.BytesIO(data))
+    return meta
+
+
+def imports_local_protocol():
+    from protocole_local import Action, Observation, ToolSpec, verifier_cles_chaine
+
+    gga, protocol = ModuleType("gga"), ModuleType("gga.protocol")
+    for cls in (Action, Observation, ToolSpec):
+        setattr(protocol, cls.__name__, cls)
+    gga.protocol = protocol
+    sys.modules.update({"gga": gga, "gga.protocol": protocol})
+    return Observation, verifier_cles_chaine
+
+
+def load_agent(root, arm, expected, observation_client):
+    path = root/(arm+".py")
+    source = path.read_bytes()
+    if digest(source) != expected:
+        raise ValueError("Assembled agent fingerprint mismatch")
+    module = ModuleType("hf_rtx_"+arm.replace("-", "_"))
+    sys.modules[module.__name__] = module
+    exec(compile(source, str(path), "exec"), module.__dict__)
+    client_type = module.Client21 if arm == "21-base" else module.Client22
+    return module.Agent(client_type(ouvrir=observation_client))
+
+
+def read_prompts(messages):
+    rows = []
+    for msg in messages:
+        contents = msg["content"]
+        if isinstance(contents, str):
+            contents = [{"type":"text", "text":contents}]
+        parts = []
+        for part in contents:
+            if part["type"] == "text":
+                parts.append(part)
+            else:
+                jpeg = base64.b64decode(part["image_url"]["url"].split(",",1)[1])
+                with Image.open(io.BytesIO(jpeg)) as image:
+                    parts.append({"type":"image","size":image.size,"sha256":digest(jpeg)})
+        rows.append({"role":msg["role"], "content":parts})
+    return rows
+
+
+class Log:
+    def __init__(self, path):
+        self.path, self.lock = path, threading.Lock()
+
+    def add(self, data):
+        with self.lock, self.path.open("a", encoding="utf-8") as file:
+            file.write(json.dumps(data, ensure_ascii=False, allow_nan=False)+"\n")
+
+
+class LocalInference:
+    def __init__(self, episode, trace):
+        self.episode, self.trace, self.t = episode, trace, 0.
+        self.open = build_opener(ProxyHandler({})).open
+        self.n = 0
+        self.view_dt_s = None
+        self.lock = threading.Lock()
+
+    def __call__(self, req, timeout):
+        data = json.loads(req.data)
+        mode = req.get_header("X-gga-phase22-role")
+        calm = mode == "calm"
+        role = "actor" if calm or mode == "actor" or data.get("stop")==["\n"] else "coach"
+        messages = read_prompts(data["messages"])
+        with self.lock:
+            self.n += 1
+            numero = self.n
+        row = {"id":f"{self.episode}/{numero}","episode":self.episode,"t":self.t,"role":role,
+               "messages":messages,"calm":calm,"max_tokens":data["max_tokens"],
+               "view_dt_s":self.view_dt_s if role=="actor" else None}
+        start = time.monotonic()
+        try:
+            with self.open(req, timeout=timeout) as response:
+                raw = response.read()
+                row["http_status"] = response.status
+            obj = json.loads(raw)
+            choice = obj["choices"][0]
+            message = choice["message"]
+            reply = message.get("content") or message.get("reasoning_content") or ""
+            row.update(reply=reply, usage=obj.get("usage"), finish_reason=choice.get("finish_reason"))
+            return io.BytesIO(raw)
+        except Exception as exc:
+            row.update(error=type(exc).__name__)
+            if getattr(exc,"code",None) is not None:
+                row["http_status"] = exc.code
+            raise
+        finally:
+            row["latency_ms"] = (time.monotonic()-start)*1000
+            self.trace.add(row)
+
+
+class InputProgram:
+    """Apply one public tool on the next 5 Hz boundary and continue its program between calls."""
+    def __init__(self, page, clock, check_keys):
+        self.page, self.clock, self.check_keys = page, clock, check_keys
+        self.keys, self.buttons, self.pointer = set(), set(), None
+        self.program, self.task, self.error = [], None, None
+
+    @staticmethod
+    def where(params, x="x", y="y"):
+        if x not in params and y not in params:
+            return None
+        point = (params[x], params[y])
+        if any(type(n) is not int or not 0 <= n < lim for n,lim in zip(point,(W,H))):
+            raise ValueError("Invalid pointer coordinates")
+        return point
+
+    def _plan(self, tool, p):
+        self.check_keys(p)
+        if tool == "sequence":
+            if not 0 < len(p["steps"]) <= 200:
+                raise ValueError("Invalid step count")
+            return [(s.get("keys",()),s.get("buttons",()),self.where(s),s["duration_frames"])
+                    for s in p["steps"]]
+        vide = ((),(),None,0)
+        if tool == "press_key":
+            return [((p["key"],),(),None,2),vide]
+        if tool == "hold_keys":
+            return [(p["keys"],(),None,max(1,round(p["duration_ms"]*FPS/1000))),vide]
+        if tool in {"key_down","key_up"}:
+            keys = (self.keys | {p["key"]}) if tool == "key_down" else (self.keys-{p["key"]})
+            return [(sorted(keys),sorted(self.buttons),None,10*FPS),vide]
+        if tool == "move":
+            return [(sorted(self.keys),sorted(self.buttons),self.where(p),10*FPS),vide]
+        if tool == "click":
+            return [((),(p.get("button","left"),),self.where(p),2),vide]
+        if tool == "drag":
+            return [((),("left",),self.where(p),2),((),("left",),self.where(p,"x2","y2"),2),vide]
+        if tool == "wait":
+            return [vide] if p.get("release_inputs",True) else None
+        if tool in {"skip","scroll"}:
+            return None
+        raise ValueError("Unknown tool")
+
+    async def _state(self, keys, buttons, xy):
+        keys, buttons = set(keys), set(buttons)
+        for key in sorted(self.keys-keys):
+            await self.page.keyboard.up(key)
+        for button in sorted(self.buttons-buttons):
+            await self.page.mouse.up(button=button)
+        if xy is not None and xy != self.pointer:
+            await self.page.mouse.move(*xy)
+            self.pointer = xy
+        for key in sorted(keys-self.keys):
+            await self.page.keyboard.down(key)
+        for button in sorted(buttons-self.buttons):
+            await self.page.mouse.down(button=button)
+        self.keys, self.buttons = keys, buttons
+
+    async def _execute(self, programme, debut, scroll):
+        try:
+            await asyncio.sleep(max(0., self.clock+debut/FPS-time.monotonic()))
+            if scroll is not None:
+                xy, dy = scroll
+                if xy is not None and xy != self.pointer:
+                    await self.page.mouse.move(*xy)
+                    self.pointer = xy
+                await self.page.mouse.wheel(0,dy)
+                return
+            self.program = []
+            frame = debut
+            for keys, buttons, xy, count in programme:
+                self.program.append({"keys":list(keys),"buttons":list(buttons),"start_frame":frame,
+                                     "end_frame":frame+count})
+                frame += count
+            for keys,buttons,xy,count in programme:
+                await self._state(keys,buttons,xy)
+                if count:
+                    debut += count
+                    await asyncio.sleep(max(0., self.clock+debut/FPS-time.monotonic()))
+            await self._state((),(),None)
+        except Exception as exc:
+            self.error = type(exc).__name__
+
+    async def envoyer(self, action, frame, wall_latency):
+        self.check_keys(action.meta)
+        programme = self._plan(action.tool,action.params)
+        scroll = (self.where(action.params),action.params["dy"]) if action.tool=="scroll" else None
+        if programme is not None:
+            for keys,buttons,_,count in programme:
+                if (type(count) is not int or count < 0 or count > 10*FPS or len(keys)>8
+                        or any(not isinstance(k,str) or not k for k in keys)
+                        or any(b not in ("left","right","middle") for b in buttons)):
+                    raise ValueError("Invalid tool program")
+        recu = max(frame, math.ceil((time.monotonic()-self.clock)*FPS))
+        debut = max(frame+GRID, math.ceil(recu/GRID)*GRID)
+        if programme is not None or scroll is not None:
+            precedent = self.task
+            async def remplacer():
+                await asyncio.sleep(max(0., self.clock+debut/FPS-time.monotonic()))
+                if precedent is not None:
+                    precedent.cancel()
+                    await asyncio.gather(precedent,return_exceptions=True)
+                await self._execute(programme,debut,scroll)
+            self.task = asyncio.create_task(remplacer())
+        return {"ok":True,"tool":action.tool,"frame":debut,"received_frame":recu,"wall_latency_s":wall_latency}
+
+    async def fermer(self):
+        if self.task is not None:
+            self.task.cancel()
+            await asyncio.gather(self.task, return_exceptions=True)
+
+
+CLOCK_JS = """
+({seed,seconds}) => {
+  let x=seed>>>0;
+  Math.random=()=>{
+    x=(x+0x6d2b79f5)|0;
+    let n=Math.imul(x^(x>>>15),1|x);
+    n=(n+Math.imul(n^(n>>>7),61|n))^n;
+    return ((n^(n>>>14))>>>0)/4294967296;
+  };
+  globalThis.ggaBenchStart = null;
+  globalThis.ggaBenchScore = {raw:null,states:{}};
+  const go = () => {
+    const value=globalThis.__ggaGroundTruthRead?.();
+    if(value && globalThis.ggaBenchStart!==null && performance.now()-globalThis.ggaBenchStart <= seconds*1000){
+      if (value.state!=='menu' && typeof value.value==='number')
+        globalThis.ggaBenchScore.raw=Math.max(globalThis.ggaBenchScore.raw??value.value,value.value);
+      globalThis.ggaBenchScore.states[value.state]=true;
+    }
+    requestAnimationFrame(go);
+  };
+  requestAnimationFrame(go);
+}
+"""
+
+
+async def episode(root, browser, manifest, arm, game, seed, appels, ticks, observer, check, duration=SECONDS):
+    ident = f"{arm}/{game}/{seed}"
+    transport = LocalInference(ident,appels)
+    agent = load_agent(root,arm,manifest["arms"][arm],transport)
+    spec = manifest["games"][game]
+    started = time.monotonic()
+    refus, decisions, exceptions, frame = 0, 0, 0, 0
+    context = await browser.new_context(viewport={"width":W,"height":H})
+    await context.add_init_script(f"({CLOCK_JS})({json.dumps({'seed':seed,'seconds':duration})})")
+    page = await context.new_page()
+    await page.goto((root/spec["entry"]).as_uri(),wait_until="load")
+    await page.wait_for_function("typeof globalThis.__ggaGroundTruthRead === 'function'")
+    await page.evaluate("globalThis.ggaBenchStart = performance.now()")
+    clock = time.monotonic()
+    inputs = InputProgram(page,clock,check)
+    retour, frames = {}, []
+    try:
+        while frame < duration*FPS:
+            await asyncio.sleep(max(0., clock+frame/FPS-time.monotonic()))
+            t = frame/FPS
+            take = time.monotonic()
+            jpg = await page.screenshot(type="jpeg",quality=80, timeout=5000)
+            frames.append((t,jpg))
+            program = [x for x in inputs.program if x["end_frame"]>frame]
+            left = max((x["end_frame"] for x in program), default=frame)-frame
+            obs = observer(image=jpg, elapsed_s=t, info={"description":spec["description"],
+                           "controls":spec["controls"],"width":W,"height":H,"fps":FPS,"grid_frames":GRID,
+                           "remaining_s":duration-t},frames=frames[-4:],held={"keys":sorted(inputs.keys),
+                           "buttons":sorted(inputs.buttons),"pointer":inputs.pointer},program_left_s=left/FPS,
+                           program=program,last_action=retour,frame=frame)
+            frames = frames[-4:]
+            transport.t = t
+            if arm!="21-base":
+                bas,haut = (.30,1.35) if agent.fenetre_vues_large else (.45,.75)
+                ages = [t-quand for quand,_ in reversed(agent.images)
+                        if bas <= t-quand <= haut and quand>=max(agent.rupture_t,agent.mort_t)]
+                transport.view_dt_s = (min(ages,key=lambda dt:abs(dt-.55)) if agent.fenetre_vues_large
+                                       else ages[0]) if ages else None
+            try:
+                action = await asyncio.to_thread(agent.step,obs,[])
+                ms = (time.monotonic()-take)*1000
+                retour = await inputs.envoyer(action,frame,ms/1000)
+                exceptions += action.meta.get("phase22")=="erreur"
+                ticks.add({"episode":ident,"t":t,"tool":action.tool,"params":action.params,"meta":action.meta,
+                           "step_ms":ms,"refused":False})
+            except (TypeError, ValueError, KeyError) as exc:
+                refus += 1
+                retour = {"ok":False,"error":type(exc).__name__}
+                ticks.add({"episode":ident,"t":t,"refused":True,"error":type(exc).__name__})
+            decisions += 1
+            if inputs.error:
+                raise RuntimeError("Browser input failed: "+inputs.error)
+            frame = max(frame+GRID,math.ceil((time.monotonic()-clock)*FPS/GRID)*GRID)
+        await asyncio.sleep(max(0., clock+duration-time.monotonic()))
+        lecteur = await page.evaluate("globalThis.ggaBenchScore")
+    finally:
+        await inputs.fermer()
+        await context.close()
+        if agent.coach.fil is not None:
+            await asyncio.to_thread(agent.coach.fil.join, 46)
+    raw = lecteur["raw"]
+    score = None if raw is None else min(1.,max(0.,raw/spec["scoring"]["reference"]))
+    stats = agent.bilan21() if arm=="21-base" else agent.bilan22()
+    return {"id":ident,"bras":arm,"jeu":game,"graine":seed,"budget_s":duration,"dernier_t_s":transport.t,
+            "rendu":{"game_s":duration},"refus_sdk":refus,"decisions":decisions,"exceptions":exceptions,
+            "duree_murale_s":time.monotonic()-started,"stats":stats,
+            "score_local":{"raw":raw,"normalized":score,"raw_bounds":[raw,raw] if raw is not None else None,
+                           "normalized_bounds":[score,score] if score is not None else None,"states":lecteur["states"]}}
+
+
+def plan(manifest, smoke):
+    if smoke:
+        return [("22-plus",SMOKE_GAME,SEEDS[0],SECONDS)]
+    jobs = []
+    for index,graine in enumerate(SEEDS):
+        for n,jeu in enumerate(manifest["games"]):
+            first = (index+n)%len(ARMS)
+            order = (*ARMS[first:], *ARMS[:first])
+            jobs.extend((bras,jeu,graine,SECONDS) for bras in order)
+    return jobs
+
+
+async def run(root, out, manifest, smoke, publish):
+    from playwright.async_api import async_playwright
+
+    observation, check = imports_local_protocol()
+    appels, ticks = Log(out/"calls.jsonl"), Log(out/"ticks.jsonl")
+    jobs = plan(manifest, smoke)
+    d = {"model":MODEL,"provider":"HF Jobs RTX PRO 6000","revision":manifest["revision"],
+         "arms":list(dict.fromkeys(x[0] for x in jobs)),"sha256":manifest["arms"],
+         "plan":list(dict.fromkeys((g,s,d) for _,g,s,d in jobs)),
+         "runtime":"A20 SGLang, private HF Jobs, local Chromium, independent browser harness",
+         "episodes":[]}
+    child_env = {k:v for k,v in os.environ.items() if k != "HF_TOKEN"}
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(headless=True, env=child_env)
+        for arm,game,seed,duration in jobs:
+            e = await episode(root,browser,manifest,arm,game,seed,appels,ticks,observation,check,duration)
+            d["episodes"].append(e)
+            write_json(out/"duel.json",d)
+            print(json.dumps({k:v for k,v in e.items() if k not in ("stats",)},ensure_ascii=False),flush=True)
+            if smoke or len(d["episodes"])%3==0:
+                await asyncio.to_thread(publish)
+        await browser.close()
+    if smoke:
+        e = d["episodes"][0]
+        actors = [row for line in (out/"calls.jsonl").read_text(encoding="utf-8").splitlines()
+                  if (row:=json.loads(line))["role"]=="actor"]
+        succes = [row for row in actors if row.get("http_status")==200]
+        temps = [row["latency_ms"] for row in succes]
+        empty = sum(not row.get("reply","").strip() for row in succes)
+        morts = [x for x in e["stats"]["morts"] if x.startswith("test:")]
+        rapport = {"episode":e["id"],"complet":e["rendu"]["game_s"]==SECONDS,"score":e["score_local"],
+                   "appels_acteur":len(actors),"succes_acteur":len(succes),"reponse_vide":empty,
+                   "morts_test":morts,"died_rejetes":e["stats"].get("died_rejetes22"),
+                   "refus_contrat":e["refus_sdk"],"exceptions":e["exceptions"],
+                   "acteur_ms_p50":median(temps) if temps else None,
+                   "acteur_ms_p95":quantiles(temps,n=20,method="inclusive")[-1] if len(temps)>1 else None}
+        rapport["ok"] = (rapport["complet"] and bool(temps) and not any((empty,morts,e["refus_sdk"],
+                         e["exceptions"],len(succes)!=len(actors))))
+        write_json(out/"smoke.json",rapport)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pack",type=Path)
+    parser.add_argument("--revision")
+    parser.add_argument("--private-repo")
+    parser.add_argument("--run-id")
+    parser.add_argument("--smoke",action="store_true")
+    args = parser.parse_args()
+    if args.pack:
+        print(json.dumps(pack(args.pack.resolve(),args.revision),ensure_ascii=False))
+        return
+    from hf_rtx6000_runtime import serve, publisher
+
+    root = Path(__file__).resolve().parent
+    out = Path("/work/a20/output")
+    out.mkdir(parents=True,exist_ok=True)
+    manifest = json.loads((root/"manifest.json").read_bytes())
+    for path, expected in manifest["files"].items():
+        if digest((root/path).read_bytes()) != expected:
+            raise ValueError("Bundle fingerprint mismatch: "+path)
+    publish = publisher(args.private_repo,args.run_id,out)
+    proc = None
+    try:
+        proc = serve(manifest,out)
+        publish()
+        asyncio.run(run(root,out,manifest,args.smoke,publish))
+    except BaseException as exc:
+        write_json(out/"failure.json",{"error":type(exc).__name__})
+        raise
+    finally:
+        if proc is not None:
+            try:
+                os.killpg(proc.pid,signal.SIGTERM)
+                proc.wait(timeout=12)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid,signal.SIGKILL)
+                proc.wait(timeout=5)
+        publish()
+
+
+if __name__ == "__main__":
+    main()

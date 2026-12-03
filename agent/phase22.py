@@ -6,18 +6,21 @@ import json
 import re
 import threading
 from collections import deque
+from dataclasses import replace
+from statistics import median
 from time import perf_counter
 from urllib.request import ProxyHandler, Request, build_opener
 
 import numpy as np
 from PIL import Image
 
-from agent.memoire22 import Memoire22, Reprise22, empreinte22, nombre22, signature22
-from agent.perception22 import VUES22, Mouvement22, Scene22, Suivi22, analyse22, marquer22, quadriller22, souris22, viseur22
-from agent.phase21 import (ACTEUR21, ACTEUR_JETONS21, CANDIDAT21, COACH21, COACH_ECART21, COACH_MIN21,
-                           COACH_PERIME21, COMMANDES21, COTE21, FIGE21, LETTRE21, MEME_ECRAN21, MODELE21,
+from agent.memoire22 import Memoire22, Reprise22, commande_test22, empreinte22, nombre22, signature22
+from agent.perception22 import (VUES22, Mouvement22, Scene22, Suivi22, analyse22, marquer22,
+                                 quadriller22, souris22, touches_intervalle22, viseur22)
+from agent.phase21 import (ACTEUR21, CANDIDAT21, COACH21, COACH_ECART21, COACH_MIN21,
+                           COACH_PERIME21, COMMANDES21, COTE21, FIGE21, IMAGES_S21, LETTRE21, MEME_ECRAN21, MODELE21,
                            MOTS_TOUCHES21, OUVERTURE21, PATIENCE21, PETIT21, RUPTURE21, SONDER21, SONDES21, URL21,
-                           AgentPhase21, Client21, Coach21, Ecran21, candidats21, compiler21, ecrire21, lire21)
+                           AgentPhase21, Client21, Coach21, Ecran21, candidats21, compiler21, ecrire21, lire21, touche21)
 from agent.protocole import Action
 
 
@@ -29,13 +32,13 @@ COTE_VIF22 = 768             # long side of the actor's picture in fast play (fe
 COTE_COACH22 = 640           # long side of the coach's older pictures; its last one keeps COTE21
 ANIME22 = 40                 # changed cells (of 1000) of a scene in fast play
 COACH_JETONS22 = 280
+ACTEUR_JETONS22 = 64
 ACTEUR_DELAI22 = 8.          # seconds an actor request may take before it is dropped
 COACH_DELAI22 = 45.
 PANNES22 = 3                 # failed requests in a row after which the model is left alone for a while
 PAUSE_MAX22 = 20.            # game seconds of that pause at most
 SONDAGE_S22 = 2.             # game seconds of play during which the keys the brief names are tried one by one
 SONDAGE_MS22 = 250
-RELACHE22 = .25              # seconds after a program's timed part during which its keys still count as held
 PATIENCE_SORTIE22 = 5.       # seconds a remembered exit is replayed on its menu before the model takes over
 ECRANS22 = 12                # menu screens remembered
 PREUVES22 = 3                # signs of play on a screen taken for a menu that clear it for good
@@ -49,7 +52,10 @@ TOUCHES_TEST22 = {*SONDABLES22, "Enter", "e", "r", "z", "x", "1", "2", "3", "4"}
 INTERDITES_TEST22 = {"escape", "p", "m", "q", "tab", *(f"f{n}" for n in range(1,13))}
 POINTEUR_TEST22 = {"clic", "clics", "glisser", "viser", "molette"}
 RISQUE22 = re.compile(r"restart|reset|pause|quit|exit|menu|give up|surrender")
-CHAMP22 = re.compile(r"^\s*(STATE|SCREEN|SCORE|DIED|MECHANIC|LEARNED|BEST_STRAT|TEST|PLAN)\s*:\s*(.*)$", re.I | re.M)
+CHAMP22 = re.compile(r"^[ \t]*(STATE|SCREEN|SCORE|DIED|MECHANIC|LEARNED|BEST_STRAT|TEST|PLAN)[ \t]*:[ \t]*(.*)$",
+                     re.I | re.M)
+VIDE_CHAMP22 = {"", "none", "n/a", "nothing", "-", "?", "unknown", "no"}
+PREFIXE_COMMANDE22 = re.compile(r"^(?:(?:cmd|commands?|action)[ \t]*:[ \t]*|[-*][ \t]+)", re.I)
 
 _COMBO21 = "  hold w+Mouse 610 340 600; hold d+Mouse 650 330\n"
 _SUIVRE21 = "- Follow the brief, the controls, and the NOTES from your coach."
@@ -60,7 +66,9 @@ ACTEUR22 = ACTEUR21.replace(COMMANDES21, COMMANDES22).replace(
     _SUIVRE21, "- Follow the brief, controls and playbook. Observed control effects (use as hints; re-verify if behavior changes). "
     "EXPLORATION is where you are and what is left to try, "
     "PROVEN lists inputs used when the score rose. NEVER_DO lists causes of death.\n"
-    "- When the same screens keep coming back, go where EXPLORATION says you have not been.").replace(
+    "- When the same screens keep coming back, go where EXPLORATION says you have not been.\n"
+    "- If TEST is shown and you are not in immediate danger, run its exact command once to test it.\n"
+    '- NEVER repeat commands listed under "no effect on this screen".').replace(
     "- The magenta grid lines are a coordinate aid, not part of the game.\n", "")
 ACTEUR_PLUS22 = ACTEUR22.replace("Reply with ONE line of commands and nothing else.",
                                  "Use the response format specified in the current request.")
@@ -78,7 +86,8 @@ COACH_INCREMENTAL22 = (
     "MECHANIC: one newly confirmed rule or none; BEST_STRAT: strategy behind a new record or none; "
     "DIED: visible cause of the last death or none; TEST: one concrete command and its expected visible effect "
     "within ten seconds, or none; PLAN: concrete actions for the next twenty seconds. "
-    "Only propose TEST when the request allows it. Format TEST as command => expected evidence. "
+    "Only propose TEST when allowed. Format: exact DSL command => expected evidence. "
+    "Use tap KEY, hold KEY 400, click X Y, or move X Y; tap KEY. At most 1000 ms, no prose before =>. "
     "Never repeat a refuted test or infer the score from a timer. When given pre-death frames, "
     "read SCORE and STATE only from NOW."
 )
@@ -126,21 +135,73 @@ def tenues22(ops):
     return tuple(sorted(next(iter(ensembles))))
 
 
-def lire_reflexion22(reponse, coupe=False):
-    """Read the command line after short deliberation, or the last valid direct reply."""
-    lignes = reponse.splitlines()
-    commandes = [(i, m[1]) for i, ligne in enumerate(lignes)
-                 if (m := re.match(r"^\s*CMD\s*:\s*(.*)$", ligne, re.I))]
-    if not commandes:
-        commandes = [(i, ligne) for i, ligne in enumerate(lignes)
-                     if not re.match(r"^\s*THINK\s*:", ligne, re.I)]
-    for i, commande in reversed(commandes):
-        if coupe and i == len(lignes)-1:
-            commande = commande.rpartition(";")[0]
+def extraire_commande22(reponse, coupe=False, *, reflexion=False):
+    """Prefer the last valid CMD line, then a valid direct line without prose or fences."""
+    lignes = [(i, l.strip()) for i, l in enumerate(reponse.splitlines())
+              if l.strip() and not l.strip().startswith(("```", "~~~"))]
+    if not lignes:
+        return ""
+    explicites, directes = [], []
+    for i, ligne in lignes:
+        ligne = re.sub(r"^[-*][ \t]+", "", ligne).strip("`* ")
+        if re.match(r"^THINK[ \t]*:", ligne, re.I):
+            continue
+        groupe = explicites if re.match(r"^CMD[ \t]*:", ligne, re.I) else directes
+        groupe.append((i, PREFIXE_COMMANDE22.sub("", ligne).strip("`* ")))
+    for i, commande in [*reversed(explicites), *(reversed(directes) if reflexion else directes)]:
+        if coupe and i == lignes[-1][0]:
+            commande = re.split(r"[;|]", commande)
+            commande = "; ".join(commande[:-1]) if len(commande) > 1 else (
+                commande[0] if not reflexion else "")
         ops = lire21(commande)
         if ops:
-            return ecrire21(ops[:5])
+            return ecrire21(ops[:5] if reflexion else ops)
     return ""
+
+
+def lire_reflexion22(reponse, coupe=False):
+    return extraire_commande22(reponse, coupe, reflexion=True)
+
+
+def champs_coach22(texte):
+    """Parse fields without crossing lines, including embedded labels on malformed replies."""
+    champs, rejets = {}, 0
+    correspondances = list(CHAMP22.finditer(texte))
+    for i, champ in enumerate(correspondances):
+        nom, valeur = champ[1].upper(), champ[2].strip()
+        autre_champ = CHAMP22.match(valeur)
+        if nom == "DIED" and (autre_champ or not valeur and i+1 < len(correspondances)):
+            rejets += 1
+        if not autre_champ and valeur.casefold().strip(" .") not in VIDE_CHAMP22:
+            champs[nom] = valeur
+    return champs, rejets
+
+
+def normaliser_test22(commande):
+    """Normalize overlooked DSL shorthand while bounding a probe's held input."""
+    parties = []
+    for fragment in commande.split(";"):
+        fragment = re.sub(r"^press[ \t]+", "tap ", fragment.strip(), flags=re.I)
+        if re.fullmatch(r"[a-z0-9]+(?:\+[a-z0-9]+)*", fragment, re.I):
+            touches = [touche21(t) for t in fragment.split("+")]
+            if all(touches):
+                fragment = f"hold {'+'.join(touches)} 400" if len(touches) > 1 else f"tap {touches[0]}"
+        ops = lire21(fragment)
+        if len(ops) != 1 or ops[0].nom not in {"appui", "tenir", "clic", "viser"}:
+            return []
+        op = ops[0]
+        if op.nom in {"tenir", "viser"} and op.ms is not None and op.ms > 1000:
+            op = replace(op, ms=800 if op.ms > 1500 else 1000)
+        elif op.nom == "tenir" and op.ms is None:
+            op = replace(op, ms=400)
+        elif op.nom == "appui" and op.n != 1:
+            op = replace(op, n=1)
+        parties.append(op)
+    if len(parties) > 2 or len(parties) == 2 and (parties[0].nom, parties[1].nom) != ("viser", "appui"):
+        return []
+    if len(parties) == 2 and parties[0].ms and parties[0].ms > 850:
+        parties[0] = replace(parties[0], ms=800)
+    return parties
 
 
 class Client22(Client21):
@@ -163,9 +224,9 @@ class Client22(Client21):
                  "chat_template_kwargs": {"enable_thinking": False}, "skip_special_tokens": True,
                  "messages": [{"role": "system", "content": systeme},
                               {"role": "user", "content": contenu}]}
-        if ligne is True:
-            corps["stop"] = ["\n"]
-        requete = Request(self.url, data=json.dumps(corps).encode(), headers={"Content-Type": "application/json"})
+        role = "calm" if ligne == "plan" else "actor" if ligne else "coach"
+        requete = Request(self.url, data=json.dumps(corps).encode(),
+                          headers={"Content-Type": "application/json", "X-GGA-Phase22-Role": role})
         with self.ouvrir(requete, timeout=ACTEUR_DELAI22 if ligne else COACH_DELAI22) as reponse:
             choix = json.loads(reponse.read())["choices"][0]
         message = choix.get("message") or {}
@@ -200,12 +261,15 @@ class AgentPhase22(AgentPhase21):
     def __init__(self, client=None, *, marques=False, sondage=True, carte=True, secours_code=False,
                  prefixe=True, redemarrages=True, deux_vues=True, sondage_prudent=True,
                  memoire_incrementale=True, images_a20=True, preset="22-top",
-                 reflexion_calme=False, coach_adaptatif=False, visee_clic=False, fenetre_vues_large=False):
+                 reflexion_calme=False, coach_adaptatif=False, visee_clic=False, fenetre_vues_large=False,
+                 degel_boucle=False, feedback_causal=False, cadence_arcade=False, garde_latence_vues=False):
         if preset not in ("22-top", "22-plus"):
             raise ValueError(f"Unknown Phase 22 preset: {preset}")
         plus = preset == "22-plus"
         self.reflexion_calme, self.coach_adaptatif = plus or reflexion_calme, plus or coach_adaptatif
         self.visee_clic, self.fenetre_vues_large = plus or visee_clic, plus or fenetre_vues_large
+        self.degel_boucle, self.feedback_causal = plus or degel_boucle, plus or feedback_causal
+        self.cadence_arcade, self.garde_latence_vues = plus or cadence_arcade, plus or garde_latence_vues
         self.marques, self.sondage, self.avec_carte, self.secours_code = marques, sondage, carte, secours_code
         self.prefixe, self.redemarrages, self.deux_vues = prefixe, redemarrages, deux_vues
         self.sondage_prudent, self.memoire_incrementale = sondage_prudent, memoire_incrementale
@@ -213,7 +277,8 @@ class AgentPhase22(AgentPhase21):
         super().__init__(client or Client22())
         self.coach = Coach22(self.client)
         for nom in ("sondages22", "menus22", "morts22", "disjoncteur22", "coupes22", "secours22", "vues_vives22",
-                    "urgences22", "sorties_rejouees22", "deux_vues22"):
+                    "urgences22", "sorties_rejouees22", "deux_vues22", "reponse_vide",
+                    "died_rejetes22", "degel_boucle22"):
             self.statistiques.setdefault(nom, 0)
 
     def _nouvelle(self):
@@ -224,6 +289,12 @@ class AgentPhase22(AgentPhase21):
         self.ecran_vu = self.ecran_coach = None
         self.plan, self.etat_coach = "", ""
         self.jeu_t = None                         # game time when play began
+        self.en_game_over = False
+        self.ecran_over22 = None
+        self.depart_over22 = False
+        self.issue_menu22 = None
+        self.echecs_menu22 = {}
+        self.latences_acteur22 = deque(maxlen=6)
         self.touches_brief, self.directions, self.sondes_touches = [], [], []
         self.bouge_fenetre, self.zone_vue, self.cle_vue = False, None, None
         self.engage_debut = -1.
@@ -320,11 +391,8 @@ class AgentPhase22(AgentPhase21):
                 self._fin_de_vie(t, signal=signal)
                 self.mouvement.avant = petit
                 delta = 0.
-        # what changed over the interval that just ended belongs to the program that ran in it
-        tourne = self.en_cours
-        tenues = tenues22(tourne["prog"]) if tourne is not None else ()
-        if tenues and not tourne["ouvert"] and t > self.engage_debut+tourne["engage"]+RELACHE22:
-            tenues = ()                           # its keys were released: what happens now is not their doing
+        # Attribution uses the application frame, not the time the model proposed the command.
+        tourne, tenues, applique = self._intervalle22(obs, t, retour)
         self.suivi.voir(scene, tenues, t)
         if tourne is not None and self.pas:
             tourne["change"] = max(tourne["change"] or 0., delta)
@@ -332,12 +400,17 @@ class AgentPhase22(AgentPhase21):
             if scene.compteur and tourne["ops"] and self.menu is None:   # a menu's buttons are not counters
                 self.memoire.compteur(t, tourne["ops"], tourne["sig"])
         if self.memoire_incrementale:
-            self.memoire.verifier_test(t, tourne)
+            self.memoire.verifier_test(t, tourne if applique else None)
         if self.suivant is not None:
             self._clore(self.en_cours)
             self.en_cours, self.suivant = self.suivant, None
             self.latence = min(1.5, max(.2, .7*self.latence+.3*(t-self.en_cours["t"])))
             self.engage_debut, self.engage_fin = t, t+self.en_cours["engage"]
+            cadre_application = retour.get("frame")
+            self.en_cours["appliquee"] = (retour.get("ok", True) and not retour.get("notice")
+                                          and not retour.get("dropped"))
+            self.en_cours["applique_t"] = (cadre_application/(info.get("fps") or IMAGES_S21)
+                                           if isinstance(cadre_application, int) else t)
         self.bouge_fenetre = self.bouge_fenetre or scene.bouge
         if delta > RUPTURE21 and self.pas:
             self.rupture_t = self.coach_ecran_t22 = t
@@ -349,6 +422,7 @@ class AgentPhase22(AgentPhase21):
                 self.coach_ecran_t22 = t
                 self.suivi.ecran()                # "this key does nothing" was true of the screen left behind
             self.cle_vue = cle
+        self._effet_menu22(t, retour, cle, delta)
         refus = self._refus(retour)
         if isinstance(retour.get("wall_latency_s"), (int, float)):
             self.ages_application_ms.append(retour["wall_latency_s"]*1000)
@@ -358,16 +432,22 @@ class AgentPhase22(AgentPhase21):
             self._observer_cible22(obs, retour, t, delta > RUPTURE21 or relance)
         self.ecran_vu = Ecran21(image)
         self._conseiller22(info, t, delta, refus, cle)
+        if self.feedback_causal and tourne and self.memoire.lectures:
+            lecture_t, score = self.memoire.lectures[-1]
+            score_avant = tourne.get("score_avant")
+            if score_avant is not None and lecture_t > tourne["t"]:
+                tourne["score_delta"] = score-score_avant
 
+        contact = self.suivi.contact(t)
+        mobiles = self.suivi.mobiles(t)
         if self.reflexion_calme:
-            contact = self.suivi.contact(t)
-            mobiles = self.suivi.mobiles(t)
-            applique = bool(tourne and tourne["prog"] and
-                            (tourne["ouvert"] or t <= self.engage_debut+tourne["engage"]+RELACHE22))
-            danger = (scene.camera or bool(mobiles) or contact is not None or delta > RUPTURE21
-                      or self.memoire.carte.defile(t) or delta > .004 and not applique)
-            if (applique and tenues and any(k in DIRECTIONS_CLAVIER22 for k in tenues)
-                    and scene.bouge and not scene.camera and .002 <= delta <= .06 and self.coach_ecran_t22 < t):
+            mouvement_attribue = (applique and tourne is not None and tourne["mode"] == "acteur"
+                                  and not self._inactif22() and not refus
+                                  and scene.bouge and not scene.camera and .0008 <= delta <= .12
+                                  and self.rupture_t < t and not self.memoire.carte.defile(t))
+            danger = (scene.camera or bool(self.suivi.autonomes(t, mouvement_attribue)) or contact is not None
+                      or delta > RUPTURE21 or self.memoire.carte.defile(t) or delta > .004 and not applique)
+            if mouvement_attribue and not danger:
                 self.preuve_jeu_t22 = t
             self.temps_calmes22.append(not danger)
             if (danger and self.en_cours and self.en_cours.get("reflexion")
@@ -382,14 +462,11 @@ class AgentPhase22(AgentPhase21):
             self._conseiller22(info, t, delta, refus, cle, recevoir=False)
         if depart is not None:
             self.temps_calmes22.clear()
-            return self._hors_journal22(depart, largeur, hauteur)
-        if self.jeu_t is None:
+            return self._hors_journal22(depart, largeur, hauteur, t, cle)
+        if self.jeu_t is None and not self._inactif22():
             self.jeu_t = t
         # the timed part of the running program goes to its end; sooner when the scene is busy, and not at all
         # when something is about to reach the avatar
-        if not self.reflexion_calme:
-            contact = self.suivi.contact(t)
-            mobiles = self.suivi.mobiles(t)
         vif = len(mobiles) >= VIF22 or (contact is not None and contact < DANGER22)
         urgent = contact is not None and contact < URGENCE22
         fin = min(self.engage_fin, self.engage_debut+ENGAGE_VIF22) if vif else self.engage_fin
@@ -424,11 +501,104 @@ class AgentPhase22(AgentPhase21):
             else:
                 self.statistiques["vides21"] += 1
                 self.reponses_invalides = (self.reponses_invalides+[texte[:120]])[-12:]
-                if self.fige < 3:                 # no dead turn: what moved the screen last plays again
-                    ops, mode = self._dernier_bon(), "repete"
-                    self.statistiques["repetes21"] += bool(ops)
+                ops, mode = self._repli22(cle)
+            if self._inactif22() and ecrire21(ops) in self.echecs_menu22.get(cle, ()):
+                ops, mode = self._alternative22(cle), "alternative"
         return self._envoyer(ops, mode, largeur, hauteur, t, cle,
                              reflexion=mode == "acteur" and self._jeu_calme22(t))
+
+    def _intervalle22(self, obs, t, retour):
+        avant = self.images[-1][0] if self.images else t
+        fps = (getattr(obs, "info", None) or {}).get("fps") or IMAGES_S21
+        frame = getattr(obs, "frame", None)
+        application = retour.get("frame")
+        accepte = retour.get("ok", True) and not retour.get("notice") and not retour.get("dropped")
+        nouveau = (accepte and self.suivant is not None and isinstance(application, int)
+                   and frame is not None and application < frame and bool(self.suivant["prog"]))
+        tourne = self.suivant if nouveau else self.en_cours
+        if tourne is None or not tourne.get("appliquee", True):
+            return None, (), False
+        application = application/fps if nouveau else tourne.get("applique_t", self.engage_debut)
+        prog = getattr(obs, "program", ()) or ()
+        if prog and frame is not None:
+            touches = touches_intervalle22(prog, round(avant*fps), frame)
+            if touches:
+                return tourne, touches, True
+        action = tourne.get("action")
+        if action is None:
+            touches = tenues22(tourne["prog"])
+            return tourne, touches, bool(touches)
+        debut, fin = (max(0, round((quand-application)*fps)) for quand in (avant, t))
+        if action.tool == "sequence":
+            etapes, depart = [], 0
+            for etape in action.params["steps"]:
+                arrivee = depart+etape["duration_frames"]
+                etapes.append({**etape, "start_frame": depart, "end_frame": arrivee})
+                depart = arrivee
+            touches = touches_intervalle22(etapes, debut, fin)
+            interagit = touches is None or any(
+                op.nom == "viser" for op in tourne["prog"]) and debut < depart
+            return tourne, touches, bool(touches) or interagit
+        if action.tool == "hold_keys":
+            touches = tuple(action.params["keys"]) if debut < action.params["duration_ms"]*fps/1000 else ()
+            return tourne, touches, bool(touches and fin > debut)
+        if action.tool == "press_key" and debut == 0 < fin:
+            return tourne, (action.params["key"],), True
+        if action.tool in {"click", "move", "drag", "scroll"} and debut == 0 < fin:
+            return tourne, None, True
+        return tourne, (), False
+
+    def _inactif22(self):
+        return self.menu is not None or self.en_game_over or self.etat_coach in ("menu", "over")
+
+    def _repetitions22(self, cle):
+        commandes = [e for e in self.journal if e["cle"] == cle and e["ops"] and e["change"] is not None]
+        if not commandes:
+            return 0
+        derniere = commande_test22(commandes[-1]["cmd"])
+        compte = 0
+        for e in reversed(commandes):
+            if commande_test22(e["cmd"]) != derniere or e["change"] >= .008:
+                break
+            compte += 1
+        return compte
+
+    def _commande_vaincue22(self, cle, ops):
+        signature = commande_test22(ecrire21(ops))
+        return bool(signature) and any(
+            signature == commande_test22(cmd) for cmd in self.memoire.sans_effet.get(cle, {}))
+
+    def _alternative22(self, cle):
+        essayees = {e["sig"] for e in self.journal if e["cle"] == cle and e["sig"]}
+        noeud = self.memoire.carte.ici
+        if noeud and noeud["id"] == cle:
+            essayees.update(noeud["essais"])
+        touches = ("Enter", "Space", *self.touches_brief) if self._inactif22() else self.touches_brief
+        for touche in dict.fromkeys(touches):
+            ops = lire21(f"tap {touche}")
+            if (touche not in self.risques22 and touche.casefold() not in INTERDITES_TEST22
+                    and signature22(ops) not in essayees and not self._commande_vaincue22(cle, ops)):
+                return ops
+        return lire21("wait 150")
+
+    def _repli22(self, cle):
+        ops = self._dernier_bon() if self.fige < 3 else []
+        if self.degel_boucle and (
+                self._repetitions22(cle) >= 2 or self._boucle() or self._commande_vaincue22(cle, ops)):
+            return self._alternative22(cle), "alternative"
+        self.statistiques["repetes21"] += bool(ops)
+        return ops, "repete"
+
+    def _effet_menu22(self, t, retour, cle, delta):
+        if self.issue_menu22 is None:
+            return
+        emission, lieu, commande = self.issue_menu22
+        if t <= emission:
+            return
+        self.issue_menu22 = None
+        if self._inactif22() and delta < FIGE21 and retour.get("ok", True) and not retour.get("notice"):
+            self.memoire.inutile(lieu, commande)
+            self.echecs_menu22.setdefault(cle, set()).add(commande)
 
     def _envoyer(self, ops, mode, largeur, hauteur, t, cle, *, reflexion=False):
         action, engage, self.pointeur = compiler21(ops, largeur, hauteur, self.pointeur, self.cadre.ecran,
@@ -440,16 +610,23 @@ class AgentPhase22(AgentPhase21):
         entree = {"t": t, "cmd": cmd, "change": None, "actif": 0., "cle": cle if ops else None,
                   "ops": ops if mode in ("acteur", "repete") and ops else None, "prog": ops, "sig": sig,
                   "engage": engage, "mode": mode, "cadre": self.cadre.ecran, "reflexion": reflexion,
+                  "action": action, "score_avant": self.memoire.lectures[-1][1] if self.memoire.lectures else None,
                   "ouvert": bool(ops) and ops[-1].nom == "tenir" and ops[-1].ms is None}
         self.journal.append(entree)
         self.suivant = entree
         self.memoire.carte.essayer(sig)
+        if self._inactif22() and self._est_sortie22(ops):
+            self.issue_menu22 = (t, cle, cmd)
         if mode == "acteur":
             self.memoire.exemple(sig, ops)
         action.meta["phase22"] = f"{mode}: {cmd}"[:200]
         return action
 
-    def _hors_journal22(self, choix, largeur, hauteur):
+    @staticmethod
+    def _est_sortie22(ops):
+        return any(o.touches or o.boutons or o.nom in {"clic", "clics", "glisser"} for o in ops)
+
+    def _hors_journal22(self, choix, largeur, hauteur, t, cle):
         ops, cadre = choix or ([], None)
         if not ops:
             return Action("skip", {}, {"phase22": "depart"})
@@ -457,7 +634,10 @@ class AgentPhase22(AgentPhase21):
         self.dernier_outil = action.tool
         if self.visee_clic:
             self.cible_emise22 = action.tool != "skip" and any(o.nom in POINTEUR_TEST22-{"molette"} for o in ops)
-        action.meta["phase22"] = f"depart: {ecrire21(ops)}"[:200]
+        commande = ecrire21(ops)
+        if self._est_sortie22(ops):
+            self.issue_menu22 = (t, cle, commande)
+        action.meta["phase22"] = f"depart: {commande}"[:200]
         return action
 
     def _clore(self, entree):
@@ -481,10 +661,19 @@ class AgentPhase22(AgentPhase21):
         if not self.ecrans and t <= OUVERTURE21 and ecran.lisible():
             self.ecrans.append({"ecran": ecran, "sortie": None, "refute": False, "genre": "menu", "ouverture": True})
         ici = self._connu(ecran)
+        if self.en_game_over:
+            meme = (self.ecran_over22 is None or ecran.montre(self.ecran_over22) >= MEME_ECRAN21)
+            if ici is None and not meme:
+                if self.depart_over22 and self.scene.bouge and .0008 <= self.scene.delta <= .12:
+                    self._reprendre_jeu22()
+                else:
+                    self.depart_over22 = True
+            else:
+                self.depart_over22 = False
         if self.menu is not None and ici != self.menu:                  # the screen was left
             self.statistiques["sorties_depart21"] += 1
             quitte = self.ecrans[self.menu]
-            if ici is None and self.etat_coach in ("menu", "over"):
+            if ici is None and self.etat_coach in ("menu", "over") and not self.en_game_over:
                 self.etat_coach = ""
             if not self.modele_joue and self.dernier_choix:
                 quitte["sortie"] = self.dernier_choix
@@ -495,15 +684,18 @@ class AgentPhase22(AgentPhase21):
         if ici is not None and ici != self.menu:                        # a menu screen comes up
             self.menu_t, self.candidat_i, self.modele_joue, self.preuves, self.dernier_choix = t, 0, False, 0, None
             self.statistiques["menus22"] += 1
-            if self.jeu_t is not None and t-max(self.jeu_t, self.mort_t) >= VIE22 and self.menu is None:
+            if self.ecrans[ici]["genre"] == "over":
+                self._entrer_over22(t, ecran)
+            elif self.jeu_t is not None and t-max(self.jeu_t, self.mort_t) >= VIE22 and self.menu is None:
                 self._fin_de_vie(t)
         self.menu = ici
         if ici is None:
-            self.etat_semantique = "PLAYING"
+            self.etat_semantique = "MENU" if self._inactif22() else "PLAYING"
             return None
         connu = self.ecrans[ici]
         # play seen on what code took for a menu: the avatar answering the keys, a counter going up
-        if (self.suivi.avatar is not None and self.suivi.avatar["t"] == t) or self.scene.compteur:
+        if (not self.en_game_over
+                and ((self.suivi.avatar is not None and self.suivi.avatar["t"] == t) or self.scene.compteur)):
             self.preuves += 1
             if self.preuves >= PREUVES22:
                 self._refuter()
@@ -513,17 +705,23 @@ class AgentPhase22(AgentPhase21):
         if not self.modele_joue and (not scripts or t-self.menu_t >= patience):
             self.modele_joue = True               # not a menu these inputs leave: the model reads its buttons
         if self.modele_joue:
-            self.etat_semantique = "PLAYING"
+            self.etat_semantique = "MENU"
             return None
         self.etat_semantique = "MENU"
         self.statistiques["depart21"] += 1
         if self.pas % CANDIDAT21:
             return []
         ordre = ([connu["sortie"]] if connu["sortie"] else [])+[(lire21(c), None) for c in self.candidats]
-        self.dernier_choix = ordre[self.candidat_i % len(ordre)]
-        self.statistiques["sorties_rejouees22"] += bool(connu["sortie"]) and self.candidat_i % len(ordre) == 0
-        self.candidat_i += 1
-        return self.dernier_choix
+        echecs = self.echecs_menu22.get(self.cle_vue, ())
+        for _ in ordre:
+            choix = ordre[self.candidat_i % len(ordre)]
+            self.candidat_i += 1
+            if ecrire21(choix[0]) not in echecs:
+                self.dernier_choix = choix
+                self.statistiques["sorties_rejouees22"] += choix is connu["sortie"]
+                return choix
+        self.modele_joue = True
+        return None
 
     def _refuter(self):
         if self.menu is not None:
@@ -532,7 +730,22 @@ class AgentPhase22(AgentPhase21):
             self.etat_coach = "playing"
             self.etat_semantique = "PLAYING"
 
+    def _entrer_over22(self, t, ecran, cause="", *, signal="menu"):
+        if self.en_game_over:
+            return
+        if self.jeu_t is not None:
+            self._fin_de_vie(t, cause, signal=signal)
+        self.jeu_t, self.en_game_over, self.ecran_over22 = None, True, ecran
+        self.depart_over22 = False
+        self.etat_coach = "over"
+
+    def _reprendre_jeu22(self):
+        self.en_game_over, self.ecran_over22, self.depart_over22 = False, None, False
+        self.etat_coach = "playing"
+
     def _fin_de_vie(self, t, cause="", *, signal="menu"):
+        if self.en_game_over:
+            return
         if t-self.mort_t >= MORT_ECART22:
             self.statistiques["morts22"] += 1
             self.vie += 1
@@ -558,6 +771,7 @@ class AgentPhase22(AgentPhase21):
                 self.temps_calmes22.clear()
                 self.cible_vue22 = None
                 self.cible_emise22 = False
+                self.issue_menu22 = None
                 self.journal.clear()
                 courante = self.images[-1] if self.images and self.images[-1][0] == t else None
                 self.images.clear()
@@ -571,7 +785,7 @@ class AgentPhase22(AgentPhase21):
     # ---- scripted turns ----
     def _sonder(self, t):
         """During the first seconds of play, short holds of each key the brief names until it was seen enough."""
-        if not self.sondage or self.jeu_t is None or self.menu is not None:
+        if not self.sondage or self.jeu_t is None or self._inactif22():
             return ""
         if self.sondage_prudent:
             recentes = [e for e in self.journal if e["mode"] == "acteur" and e["ops"]
@@ -643,8 +857,7 @@ class AgentPhase22(AgentPhase21):
         return self.client.demander(*arguments, **options), False
 
     def _jeu_calme22(self, t):
-        if (not self.reflexion_calme or self.jeu_t is None or self.menu is not None
-                or self.etat_coach in ("menu", "over") or self.scene.camera
+        if (not self.reflexion_calme or self.jeu_t is None or self._inactif22() or self.scene.camera
                 or len(self.temps_calmes22) < 3 or not all(self.temps_calmes22)
                 or self.memoire.carte.defile(t)):
             return False
@@ -677,7 +890,8 @@ class AgentPhase22(AgentPhase21):
         return None
 
     def _acteur22(self, image, info, t, refus, cle, vif):
-        etat = self.ecrans[self.menu]["genre"] if self.menu is not None else self.etat_coach or "playing"
+        etat = ("over" if self.en_game_over else self.ecrans[self.menu]["genre"]
+                if self.menu is not None else self.etat_coach or "playing")
         if self.bloc_fixe is None:
             fixe = [self._brief(info)]
             if self.touches_brief:
@@ -693,6 +907,9 @@ class AgentPhase22(AgentPhase21):
         if self.bloc_memoire is None:
             self.bloc_memoire = "PLAYBOOK / MEMORY:\n"+self.memoire.playbook(etat,self.plan,ecrire21)
             self.etat_memoire = etat
+        contact = self.suivi.contact(t) if self.cadence_arcade or self.garde_latence_vues else None
+        rapide = vif or contact is not None or (
+            self.cadence_arcade and self.suivi.autonomes(t, self.preuve_jeu_t22 == t))
         anime = len(self.images) >= 2 and (vif or self.scene.camera or self.scene.bouge or self.scene.cases >= ANIME22)
         calme = self.fige >= 1 or self.menu is not None or etat != "playing"
         cote = COTE_VIF22 if anime and not calme else COTE21
@@ -703,12 +920,19 @@ class AgentPhase22(AgentPhase21):
                      if mini <= t-temps <= maxi and temps >= max(self.rupture_t,self.mort_t))
         candidat = (min(candidats,key=lambda vue: abs(t-vue[0]-.55),default=None)
                     if self.fenetre_vues_large else next(candidats,None))
+        cote_avant = 384
+        if self.garde_latence_vues and (vif or contact is not None) and self.latences_acteur22:
+            p50 = median(self.latences_acteur22)
+            if p50 > 550.:
+                cote_avant = 256
+            if p50 > 900. and contact is not None and contact <= 1.2:
+                candidat, cote = None, COTE_VIF22
         if self.deux_vues and anime and not calme and candidat:
             with Image.open(io.BytesIO(candidat[1])) as avant:
-                if self.cadre.image is None and max(avant.size) > 384:
-                    echelle = 384/max(avant.size)
+                if self.cadre.image is None and max(avant.size) > cote_avant:
+                    echelle = cote_avant/max(avant.size)
                     avant.draft("RGB",tuple(max(1,round(v*echelle)) for v in avant.size))
-                vues.append(self._vue(avant if avant.mode == "RGB" else avant.convert("RGB"),384,grille=False))
+                vues.append(self._vue(avant if avant.mode == "RGB" else avant.convert("RGB"),cote_avant,grille=False))
                 vues[-1].load()
         cible = self._cible22(info,image,t)
         maintenant = self._vue(image,cote,self.marques,t)
@@ -717,7 +941,7 @@ class AgentPhase22(AgentPhase21):
         if self.fenetre_vues_large:
             self.dt_vues22.append(round(t-candidat[0],3) if len(vues)==2 else None)
         texte = ["Images: earlier, then NOW." if len(vues)==2 else "Image: NOW.", self._temps(info,t),
-                 "Recent inputs (oldest first):\n"+self._journal(4)]
+                 "Recent inputs (oldest first):\n"+self._journal_acteur22(4)]
         if cible:
             texte.append(f"Last pointer target (crosshair): {cible}")
         effets = self.suivi.controles()
@@ -740,18 +964,27 @@ class AgentPhase22(AgentPhase21):
         if reflexion:
             texte.append("Use exactly two lines. THINK: one short sentence about the goal, obstacles and next moves. "
                          "CMD: a valid chain of 2 to 5 commands.")
-        elif self.reflexion_calme:
-            texte.append("Reply with ONE line of commands and nothing else.")
+        else:
+            if self.reflexion_calme:
+                texte.append("Reply with ONE line of commands and nothing else.")
+            if self.cadence_arcade and rapide and not self._inactif22():
+                texte.append("FAST ACTION: output ONE short decisive move (150-400 ms), do NOT chain opposite directions.")
         texte.append("Your commands:")
         blocs = (self.bloc_fixe,self.bloc_memoire,"\n".join(texte))
         texte = blocs if self.prefixe and isinstance(self.client,Client22) else "\n".join(blocs)
+        temperature = .35 if self.fige >= 2 or self._boucle() else 0.
+        if self.degel_boucle:
+            repetitions = self._repetitions22(cle)
+            derniere = next((e["prog"] for e in reversed(self.journal) if e["cle"] == cle and e["ops"]), [])
+            if repetitions >= 2 or self._commande_vaincue22(cle, derniere):
+                temperature = .55 if repetitions >= 4 else .35
+                self.statistiques["degel_boucle22"] += 1
         debut = perf_counter()
         try:
             self.appels_calmes22 += reflexion
             reponse, coupe = self._demander(ACTEUR_PLUS22 if self.reflexion_calme else ACTEUR22, vues, texte,
-                                            160 if reflexion else ACTEUR_JETONS21,
-                                            ligne="plan" if reflexion else True,
-                                            temperature=.35 if self.fige >= 2 or self._boucle() else 0.)
+                                            160 if reflexion else ACTEUR_JETONS22,
+                                            ligne="plan" if reflexion else True, temperature=temperature)
         except Exception as erreur:
             self.statistiques["erreurs_inference"] += 1
             self.erreurs_vlm = (self.erreurs_vlm+[f"{type(erreur).__name__}: {erreur}"[:160]])[-12:]
@@ -764,13 +997,31 @@ class AgentPhase22(AgentPhase21):
             self.latences_inference_ms.append((perf_counter()-debut)*1000)
         self.pannes = 0
         self.statistiques["reponses"] += 1
-        if reflexion:
-            self.statistiques["coupes22"] += coupe
-            return lire_reflexion22(reponse, coupe)
-        if coupe and ";" in reponse:              # the limit fell inside the last command: it is not played
-            reponse = reponse.rsplit(";", 1)[0]
-            self.statistiques["coupes22"] += 1
-        return reponse
+        self.latences_acteur22.append(self.latences_inference_ms[-1])
+        self.statistiques["reponse_vide"] += not reponse.strip()
+        self.statistiques["coupes22"] += coupe
+        return extraire_commande22(reponse, coupe, reflexion=reflexion)
+
+    def _journal_acteur22(self, n):
+        if not self.feedback_causal:
+            return self._journal(n)
+        lignes = []
+        for entree in list(self.journal)[-n:]:
+            delta = entree["change"]
+            if delta is None:
+                effet = "NOT OBSERVED YET"
+            elif delta < .002:
+                effet = "NO VISUAL EFFECT"
+            elif delta < .01:
+                effet = f"TINY CHANGE ({delta:.1%})"
+            elif delta < .15:
+                effet = f"MOVED / CHANGED ({delta:.1%})"
+            else:
+                effet = "NEW SCREEN / BIG SHIFT"
+            score = entree.get("score_delta", 0.)
+            effet += " + SCORE UP" if score > 0 else " - SCORE DROP" if score < 0 else ""
+            lignes.append(f"  t={entree['t']:.0f}s: {entree['cmd'][:90]} -> {effet}")
+        return "\n".join(lignes) if lignes else "  (none yet)"
 
     def _raison_coach22(self, t, delta, cle):
         if self.autopsie is not None:
@@ -890,7 +1141,8 @@ class AgentPhase22(AgentPhase21):
                 + [(images[-1][0],self._vue(ouvrir(images[-1][1]),cote))])
 
     def _noter22(self, texte, t, quand, cle, *, autopsie=False):
-        champs = {nom.upper(): valeur.strip() for nom, valeur in CHAMP22.findall(texte)}
+        champs, rejets = champs_coach22(texte)
+        self.statistiques["died_rejetes22"] += rejets
         if champs.get("PLAN"):
             self.plan = champs["PLAN"][:190]
         self.memoire.apprendre(champs.get("MECHANIC") or champs.get("LEARNED",""),
@@ -918,7 +1170,7 @@ class AgentPhase22(AgentPhase21):
             test = champs.get("TEST","")
             commande, separateur, prediction = test.partition("=>")
             if separateur and prediction.strip():
-                ops = lire21(commande.strip())
+                ops = normaliser_test22(commande)
                 propos = ecrire21(ops)
                 touches = {k for op in ops for k in op.touches}
                 autorisees = TOUCHES_TEST22.union(self.touches_brief)
@@ -929,8 +1181,22 @@ class AgentPhase22(AgentPhase21):
                         self.memoire.proposer(test,t,propos)
         self.bloc_memoire = None
         etat = champs.get("STATE", "").lower()
-        self.etat_coach = next((nom for nom in ("playing", "menu", "over") if etat.startswith(nom)), self.etat_coach)
-        if (not autopsie and etat.startswith("playing") and self.menu is not None
+        etat_courant = self.ecran_coach is None or (
+            self.ecran_coach[1] == cle and self.ecran_vu is not None
+            and self.ecran_vu.montre(self.ecran_coach[0]) >= MEME_ECRAN21)
+        coach_hors_over = (
+            self.ecran_coach is None
+            or self.ecran_over22 is None
+            or self.ecran_coach[0].montre(self.ecran_over22) < MEME_ECRAN21
+        )
+        if (not autopsie and self.en_game_over and self.depart_over22 and self.menu is None
+                and (etat_courant or coach_hors_over) and etat == "playing"):
+            self._reprendre_jeu22()
+        if (not autopsie and not self.en_game_over
+                and (etat_courant or self.menu is None and etat == "playing")):
+            self.etat_coach = next((nom for nom in ("playing", "menu", "over") if etat.startswith(nom)),
+                                   self.etat_coach)
+        if (not autopsie and not self.en_game_over and etat.startswith("playing") and self.menu is not None
                 and (self.ecrans[self.menu]["sortie"] is None or self.candidat_i > 0)
                 and self.ecran_coach is not None and self._connu(self.ecran_coach[0]) == self.menu
                 and self.ecran_vu.montre(self.ecran_coach[0]) >= MEME_ECRAN21):
@@ -942,9 +1208,8 @@ class AgentPhase22(AgentPhase21):
                 self.ecrans.append({"ecran": ecran, "sortie": None, "refute": False, "ouverture": False,
                                     "genre": "over" if etat.startswith("over") else "menu"})
         cause = champs.get("DIED", "")
-        if not autopsie and (etat.startswith("over") or (cause and cause.lower().strip(" .") not in ("none", "no", "?", "n/a"))):
-            if self.jeu_t is not None:
-                self._fin_de_vie(t, cause, signal="coach_over")
+        if not autopsie and etat.startswith("over") and etat_courant:
+            self._entrer_over22(t, self.ecran_vu, cause, signal="coach_over")
         elif autopsie and cause:
             self.memoire.cause(t,cause)
 
@@ -958,4 +1223,5 @@ class AgentPhase22(AgentPhase21):
                 "vies": 1+self.vie,"reprises":dict(self.causes_reprise),
                 "best_life":self.memoire.meilleure_vie,"experiences":dict(self.memoire.tests),
                 "appels_calmes22":self.appels_calmes22,"ruptures_plan22":self.rupture_plan22,
-                "raisons_coach22":dict(self.raisons_coach22),"dt_deux_vues22":list(self.dt_vues22)}
+                "raisons_coach22":dict(self.raisons_coach22),"dt_deux_vues22":list(self.dt_vues22),
+                **{k:self.statistiques[k] for k in ("reponse_vide","died_rejetes22","degel_boucle22")}}

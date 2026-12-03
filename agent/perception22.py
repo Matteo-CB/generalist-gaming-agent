@@ -6,6 +6,7 @@ into tracks, and the track whose moves depend on the key held is the avatar. Not
 from __future__ import annotations
 
 import math
+from collections import Counter
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -161,6 +162,21 @@ class Mouvement22:
         return tache
 
 
+def touches_intervalle22(programme, debut, fin):
+    """Dominant keys in a capture interval, even when a tap has already been released."""
+    poids = Counter()
+    pointeur = False
+    for etape in programme:
+        duree = min(fin, etape["end_frame"])-max(debut, etape["start_frame"])
+        if duree <= 0:
+            continue
+        touches = tuple(sorted(etape.get("keys", ())))
+        if touches:
+            poids[touches] += duree
+        pointeur |= bool(etape.get("buttons"))
+    return poids.most_common(1)[0][0] if poids else None if pointeur else ()
+
+
 def _moyenne22(pas):
     """Mean move of a list of steps and their spread around it."""
     mx, my = sum(p[0] for p in pas)/len(pas), sum(p[1] for p in pas)/len(pas)
@@ -277,6 +293,15 @@ class Suivi22:
         return sorted((p for p in self.pistes if p is not self.avatar and p["t"] == t
                        and math.hypot(p["vx"], p["vy"]) >= MOBILE22),
                       key=lambda p: -math.hypot(p["vx"], p["vy"]))
+
+    def autonomes(self, t, mouvement_attribue):
+        """Keep known ambient motion even during input, without labeling an untracked pawn autonomous."""
+        mobiles = self.mobiles(t)
+        if mouvement_attribue and len(mobiles) == 1:
+            repos = mobiles[0].get("pas", {}).get((), ())
+            if not any(math.hypot(*pas) >= EFFET22 for pas in repos):
+                return []
+        return mobiles
 
     def contact(self, t):
         """Seconds before the nearest thing on its way to the avatar reaches it; None when nothing comes."""

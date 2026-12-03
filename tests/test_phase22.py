@@ -429,18 +429,21 @@ def test_a_menu_the_coach_names_is_remembered_with_the_input_that_left_it():
     derouler(agent, monde, 20)
     modele.coach = "STATE: over\nSCREEN: game over panel\nSCORE: 20\nDIED: fell in the pit\nPLAN: click Retry"
     modele.acteur = "click 500 640"
-    for i in range(30):                                           # the panel stays until the coach has read it
-        agent.step(obs(fin, 4.+.2*i), [])
+    for i in range(30):
+        action = agent.step(obs(fin, 4.+.2*i), [])
         agent.coach.fil.join()
+        if agent.en_game_over and action.meta["phase22"] == "acteur: click 500 640":
+            break
+    sortie_t = 4.+.2*(i+1)
     over = [e for e in agent.ecrans if e["genre"] == "over"]
     assert over and not over[0]["ouverture"] and "fell in the pit" in agent.memoire.morts
     assert agent.statistiques["morts22"] == 1 and "fell in the pit" in agent.memoire.briefing(
         10., "over", "", (), "", p21.ecrire21)
     modele.coach, modele.acteur = COACH.format(score=20), "hold ArrowRight 300"
-    derouler(agent, monde, 12, t0=10.)                            # play again: the panel was left by the click
+    derouler(agent, monde, 12, t0=sortie_t)
     assert p21.ecrire21(over[0]["sortie"][0]) == "click 500 640"
-    rejoue = agent.step(obs(fin, 12.6), [])
-    suite = [agent.step(obs(fin, 12.8+.2*i), []) for i in range(3)]
+    rejoue = agent.step(obs(fin, sortie_t+2.6), [])
+    suite = [agent.step(obs(fin, sortie_t+2.8+.2*i), []) for i in range(3)]
     assert any(a.meta["phase22"] == "depart: click 500 640" for a in (rejoue, *suite))
 
 
@@ -917,11 +920,12 @@ def test_coach_cannot_emit_risky_keys_via_typed_text():
 
 
 def test_plus_preset_and_standalone_flags_keep_the_default_clean():
-    noms = ("reflexion_calme","coach_adaptatif","visee_clic","fenetre_vues_large")
+    noms = ("reflexion_calme","coach_adaptatif","visee_clic","fenetre_vues_large",
+            "degel_boucle","feedback_causal","cadence_arcade","garde_latence_vues")
     assert all(getattr(agent22(),n) is False for n in noms)
     assert all(getattr(agent22(preset="22-plus"),n) is True for n in noms)
     a = agent22(visee_clic=True)
-    assert [getattr(a,n) for n in noms] == [False,False,True,False]
+    assert [getattr(a,n) for n in noms] == [False,False,True,False,False,False,False,False]
 
 
 def test_short_reflection_is_bounded_and_preserves_static_prompt_sections():
@@ -949,7 +953,7 @@ def test_short_reflection_is_bounded_and_preserves_static_prompt_sections():
     assert a._acteur22(image,{},2.2,"",0,False) == "tap Enter"
     a.temps_calmes22.append(False)
     a._acteur22(image,{},2.4,"",0,True)
-    assert messages[-1]["max_tokens"] == p21.ACTEUR_JETONS21 and messages[-1]["stop"] == ["\n"]
+    assert messages[-1]["max_tokens"] == p22.ACTEUR_JETONS22 and "stop" not in messages[-1]
     assert messages[0]["messages"][1]["content"][:2]==messages[-1]["messages"][1]["content"][:2]
     assert p22.lire_reflexion22("THINK: choose carefully\ntap ArrowUp")=="tap ArrowUp"
     assert len(p21.lire21(p22.lire_reflexion22("CMD: "+"; ".join(["tap Space"]*7))))==5
@@ -1049,3 +1053,138 @@ def test_wide_view_window_selects_the_closest_fresh_frame_and_logs_its_age():
             a.images.extend([(5.42,jpeg(image)),(5.68,jpeg(image)),(6.,jpeg(image))])
             a._acteur22(image,{},6.,"",0,True)
             assert a.dt_vues22[-1]==.58
+
+
+def test_multiline_actor_reply_does_not_stop_on_a_leading_newline():
+    messages = []
+    def ouvrir(requete, timeout):
+        messages.append(json.loads(requete.data))
+        return io.BytesIO(json.dumps({"choices": [{"message": {
+            "content": "\n\nTHINK: move safely\n\n```text\n- Action: tap Enter\n```"},
+            "finish_reason": "stop"}]}).encode())
+    a = agent22(p22.Client22(ouvrir=ouvrir))
+    assert a._acteur22(ecran((30,70,90)), {}, 3., "", 0, False) == "tap Enter"
+    assert "stop" not in messages[0] and messages[0]["max_tokens"] == 64
+    assert a.statistiques["reponse_vide"] == 0
+    assert p22.extraire_commande22("tap Space\nCMD: tap Enter\nCMD: tap ArrowUp") == "tap ArrowUp"
+
+
+def test_rejected_cross_field_death_does_not_end_the_life():
+    a = agent22()
+    a.jeu_t = 1.
+    a._noter22("STATE: playing\nDIED:\nTEST: none\nPLAN: explore", 9., 9., 0)
+    a._noter22("DIED: SCORE: 4\nPLAN: explore", 18., 18., 0)
+    assert a.vie == 0 and not a.memoire.morts and a.autopsie is None
+    assert a.statistiques["died_rejetes22"] == 2 and a.plan == "explore"
+
+
+def test_game_over_persists_without_rearming_and_blocks_a_failed_exit():
+    a = agent22(sondage=False)
+    a.pas, a.jeu_t, a.coach_t = 7, 1., 10.
+    image = ecran((20,20,40), TITRE)
+    a.ecran_vu = p21.Ecran21(image)
+    a._noter22("STATE: over\nDIED: hit a hazard", 10., 10., 0)
+    a._envoyer(p21.lire21("click 500 450"), "acteur", L, H, 10.1, 0)
+    for t in (10.4, 20., 30.):
+        a.step(obs(image,t,{"ok": True}), [])
+        a._noter22("STATE: over\nDIED: hit a hazard", t,t,a.cle_vue)
+        assert a.vie == 1 and a.jeu_t is None and a.en_game_over
+    assert "click 500 450" in a.memoire.sans_effet[0]
+    partie = ecran((130,160,40), [((230,260,440,450), (230,60,15))])
+    a.step(obs(partie,31.,{"ok":True}), [])
+    assert a.en_game_over and a.jeu_t is None
+    a._noter22("STATE: playing",31.05,31.05,a.cle_vue)
+    assert a.en_game_over and a.jeu_t is None
+    a.ecran_coach = (a.ecran_vu, a.cle_vue)
+    a._noter22("STATE: playing",31.1,31.1,a.cle_vue)
+    a.step(obs(partie,31.2,{"ok":True}), [])
+    assert not a.en_game_over and a.jeu_t == 31.2
+
+
+@pytest.mark.parametrize("texte", ["tap ArrowUp", "hold ArrowUp 200; hold ArrowRight 200", "click 500 450"])
+def test_applied_input_confirms_calm_play_including_taps_sequences_and_pointer(texte, monkeypatch):
+    a = agent22(reflexion_calme=True, sondage=False, carte=False, redemarrages=False)
+    a.pas, a.jeu_t, a.coach_t = 6, 1., 4.
+    a.temps_calmes22.extend((True, True))
+    image = ecran((30,70,90))
+    a.images.append((4.,jpeg(image)))
+    a._envoyer(p21.lire21(texte), "acteur", L,H,4.,0)
+    observation = obs(image,4.2,{"ok":True,"frame":81})
+    observation.frame = 84
+    monkeypatch.setattr(a.mouvement,"voir",lambda p:p22.Scene22(delta=.0015,bouge=True))
+    a.step(observation, [])
+    assert a.preuve_jeu_t22 == 4.2 and a._jeu_calme22(4.2)
+    assert v22.touches_intervalle22([
+        {"start_frame": 81,"end_frame": 83,"keys": ["ArrowUp"]},
+        {"start_frame": 83,"end_frame": 88,"keys": ["ArrowRight"]},
+    ], 82, 87) == ("ArrowRight",)
+
+
+def test_coach_test_is_normalized_before_display_and_following():
+    a = agent22()
+    a._noter22("SCORE: 0\nTEST: hold ArrowLeft 5000 => opens the path",10.,10.,0)
+    assert a.memoire.experience["texte"] == "hold ArrowLeft 800 => opens the path"
+    assert "run its exact command once" in p22.ACTEUR22
+    a.memoire.verifier_test(11.,{"t":11.,"cmd":"hold ArrowLeft 500","change":0.})
+    a.memoire.verifier_test(22.)
+    assert a.memoire.tests["hold arrowleft 800"][0] == "REFUTED"
+    assert p21.ecrire21(p22.normaliser_test22("press X")) == "tap x"
+    assert p21.ecrire21(p22.normaliser_test22("ArrowLeft+ArrowUp")) == "hold ArrowLeft+ArrowUp 400"
+
+
+def test_degel_raises_temperature_and_alternative_never_replays_the_failed_input():
+    messages = []
+    def ouvrir(requete, timeout):
+        messages.append(json.loads(requete.data))
+        return io.BytesIO(b'{"choices":[{"message":{"content":""}}]}')
+    a = agent22(p22.Client22(ouvrir=ouvrir),degel_boucle=True)
+    a.touches_brief = ["ArrowLeft","ArrowRight"]
+    ops = p21.lire21("hold ArrowLeft 300")
+    for t in range(4):
+        a._envoyer(ops,"acteur",L,H,t,1)
+        a.suivant["change"], a.suivant["actif"] = .001,1.
+    a.memoire.inutile(1,"hold ArrowLeft 600")
+    a._acteur22(ecran((20,22,25)),{},5.,"",1,False)
+    assert messages[-1]["temperature"] == .55 and a.statistiques["degel_boucle22"] == 1
+    repli, mode = a._repli22(1)
+    assert mode == "alternative" and p21.ecrire21(repli) == "tap ArrowRight"
+
+
+def test_causal_feedback_has_four_bands_and_signed_score_changes():
+    a = agent22(feedback_causal=True)
+    for t, delta in enumerate((.0005,.003,.034,.16)):
+        a._envoyer(p21.lire21("tap Space"),"acteur",L,H,t,1)
+        a.suivant["change"], a.suivant["score_delta"] = delta, (1 if t==2 else -1 if t==3 else 0)
+    rapport = a._journal_acteur22(4)
+    for ligne in ("NO VISUAL EFFECT","TINY CHANGE (0.3%)","MOVED / CHANGED (3.4%) + SCORE UP",
+                  "NEW SCREEN / BIG SHIFT - SCORE DROP"):
+        assert ligne in rapport
+
+
+def test_arcade_cadence_changes_only_the_dynamic_block():
+    messages = []
+    def ouvrir(requete, timeout):
+        messages.append(json.loads(requete.data))
+        return io.BytesIO(b'{"choices":[{"message":{"content":"tap Enter"}}]}')
+    a = agent22(p22.Client22(ouvrir=ouvrir),cadence_arcade=True)
+    image = ecran((30,70,90))
+    a._acteur22(image,{},2.,"",0,False)
+    a._acteur22(image,{},3.,"",0,True)
+    ancien, nouveau = [p["messages"][1]["content"] for p in messages]
+    assert ancien[:2] == nouveau[:2]
+    assert "FAST ACTION" not in ancien[-1]["text"] and "150-400 ms" in nouveau[-1]["text"]
+
+
+def test_latency_guard_resizes_then_drops_the_second_view(monkeypatch):
+    modele = Modele()
+    a = agent22(modele,garde_latence_vues=True)
+    image = ecran((30,70,90))
+    a.images.extend(((1.4,jpeg(image)), (2.,jpeg(image))))
+    a.scene.bouge = True
+    a.latences_acteur22.extend([600.]*6)
+    monkeypatch.setattr(a.suivi,"contact",lambda t:1.)
+    a._acteur22(image,{},2.,"",0,True)
+    assert tuple(map(max,modele.appels[-1]["tailles"])) == (256,768)
+    a.latences_acteur22.extend([950.]*6)
+    a._acteur22(image,{},2.,"",0,True)
+    assert tuple(map(max,modele.appels[-1]["tailles"])) == (768,)

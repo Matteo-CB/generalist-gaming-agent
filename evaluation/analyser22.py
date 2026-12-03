@@ -10,7 +10,7 @@ from statistics import median, quantiles
 
 from agent.memoire22 import commande_test22
 from agent.phase21 import lire21
-from agent.phase22 import lire_reflexion22
+from agent.phase22 import extraire_commande22, lire_reflexion22
 from evaluation.banc_elargi22 import JEUX_CORE22, bilan22
 from evaluation.banc_elargi20 import brut20, normalise20
 
@@ -35,9 +35,7 @@ def actions(requete):
     brut = (requete.get("reply") or "").strip()
     if requete["calm"]:
         return lire21(lire_reflexion22(brut,requete.get("finish_reason")=="length"))
-    if requete.get("finish_reason")=="length" and ";" in brut:
-        brut = brut.rsplit(";",1)[0]
-    return lire21(brut)
+    return lire21(extraire_commande22(brut,requete.get("finish_reason")=="length"))
 
 
 def mesure_appel(call):
@@ -50,7 +48,7 @@ def mesure_appel(call):
     n_vues = sum(p["type"]=="image" for m in call["messages"] for p in m["content"])
     strict = (bool(STRICT.fullmatch(rendu.strip())) and 2 <= len(ops) <= 5
               and call.get("finish_reason")!="length")
-    commande = lire_reflexion22(rendu,call.get("finish_reason")=="length") if call["calm"] else rendu
+    commande = extraire_commande22(rendu,call.get("finish_reason")=="length",reflexion=call["calm"])
     signature = commande_test22(commande) if ops else ()
     return {"ops":bool(ops),"strict":strict,"vues":n_vues,
             "test_present":bool(essais),"test_suivi":bool(signature) and any(
@@ -73,7 +71,16 @@ def metriques(episodes, appels, ticks):
     double = [a for a,m in succes if m["vues"]==2]
     ages = [a["view_dt_s"] for a in double if a.get("view_dt_s") is not None]
     delays = [a["latency_ms"] for a,_ in succes]
-    p95 = quantiles(delays,n=20,method="inclusive")[-1] if len(delays)>1 else next(iter(delays),None)
+    def p95(values):
+        return quantiles(values,n=20,method="inclusive")[-1] if len(values)>1 else next(iter(values),None)
+
+    coach = [a for a in appels if a["role"]=="coach" and a.get("http_status")==200]
+    times_coach = [a["latency_ms"] for a in coach]
+    vide = sum(not (a.get("reply") or "").strip() for a,_ in succes)
+    usage = [a.get("usage") or {} for a in [*(a for a,_ in succes),*coach]]
+    prompt_total = sum(u.get("prompt_tokens") or 0 for u in usage)
+    cached = sum((u.get("prompt_tokens_details") or {}).get("cached_tokens") or u.get("cached_tokens") or 0
+                 for u in usage)
     exps = Counter()
     morts = Counter()
     for episode in episodes:
@@ -84,8 +91,14 @@ def metriques(episodes, appels, ticks):
     exps["CONFIRMED"] += exps.pop("SCORE_IMPROVED",0)
     return {
         "acteur_appels":len(acteurs),"acteur_reponses":len(succes),
-        "acteur_ms_p50":median(delays) if delays else None,"acteur_ms_p95":p95,
+        "acteur_ms_p50":median(delays) if delays else None,"acteur_ms_p95":p95(delays),
+        "reponse_vide":vide,"taux_reponse_vide":taux(vide,len(succes)),
+        "died_rejetes22":sum((e.get("stats") or {}).get("died_rejetes22",0) for e in episodes),
+        "degel_boucle22":sum((e.get("stats") or {}).get("degel_boucle22",0) for e in episodes),
         "coach_appels":sum(a["role"]=="coach" for a in appels),
+        "coach_ms_p50":median(times_coach) if times_coach else None,"coach_ms_p95":p95(times_coach),
+        "prefix_cache":{"input":prompt_total,"cached":cached,"fraction":taux(cached,prompt_total),
+                        "input_uncached":prompt_total-cached,"request_usage":sum(bool(u) for u in usage)},
         "http":dict(Counter(str(a.get("http_status","transport")) for a in appels)),
         "commandes_valides":taux(sum(m["ops"] for _,m in succes),len(succes)),
         "sdk_refus":sum(bool(t["refused"]) for t in ticks),
@@ -101,7 +114,7 @@ def metriques(episodes, appels, ticks):
     }
 
 
-def autopsie(episodes, appels, ticks):
+def autopsie(episodes, appels, ticks, bras=BRAS):
     """Rank observed symptoms by paired score deficit where available.
 
     The associated deficit is not an estimate of causal points lost by the symptom.
@@ -117,8 +130,9 @@ def autopsie(episodes, appels, ticks):
             continue
         episode = scope[a["episode"]]
         m = mesure_appel(a)
-        voisin = pairs.get((BRAS[1-BRAS.index(episode["bras"])],episode["jeu"],episode["graine"]))
-        deficit = max(0,normalise20(voisin)-normalise20(episode)) if voisin and episode["complet"] else None
+        voisins = [pairs.get((nom,episode["jeu"],episode["graine"])) for nom in bras if nom != episode["bras"]]
+        meilleurs = [normalise20(e) for e in voisins if e is not None]
+        deficit = max(0,max(meilleurs)-normalise20(episode)) if meilleurs and episode["complet"] else None
         lignes_prompt = list(lignes(a["messages"]))
         signaux = []
         if a.get("http_status")!=200:
@@ -148,7 +162,7 @@ def autopsie(episodes, appels, ticks):
         resultat.append({"symptome":signe,"observations":len(cases),"episodes":len({c["episode"] for c in cases}),
                          "deficit_apparie_associe":sum(deficits.values()) if deficits else None,
                          "extraits":cases[:3]})
-    return sorted(resultat,key=lambda e:(e["deficit_apparie_associe"] or 0,e["observations"]),reverse=True)[:3]
+    return sorted(resultat,key=lambda e:(e["deficit_apparie_associe"] or 0,e["observations"]),reverse=True)[:5]
 
 
 def analyser(dossier):
@@ -158,7 +172,8 @@ def analyser(dossier):
     duel = json.loads(path.read_bytes())
     dossier = path.parent
     live = duel.get("live") or duel
-    episodes = [e for e in live["episodes"] if e.get("bras") in BRAS]
+    bras_run = tuple(duel.get("arms") or BRAS)
+    episodes = [e for e in live["episodes"] if e.get("bras") in bras_run]
     for e in episodes:
         termine = (e.get("rendu") or {}).get("game_s") or e.get("dernier_t_s",0)
         e["complet"] = (not (e.get("erreur") or e.get("budget_stop") or e.get("exceptions"))
@@ -171,26 +186,26 @@ def analyser(dossier):
     plan = duel.get("plan") or [(jeu,graine,120) for graine in duel["graines_prevues"] for jeu in JEUX_CORE22]
     jeux = {}
     mesures = {}
-    for bras in BRAS:
+    for bras in bras_run:
         joues = [e for e in episodes if e["bras"]==bras]
         ids = {e["id"] for e in joues}
         mesures[bras] = metriques(joues,[a for a in appels if a["episode"] in ids],
                                   [t for t in ticks if t["episode"] in ids])
     for jeu in JEUX_CORE22:
         jeux[jeu] = {}
-        for bras in BRAS:
+        for bras in bras_run:
             s = [e for e in episodes if e["jeu"]==jeu and e["bras"]==bras and e.get("score_local") is not None]
             jeux[jeu][bras] = {"n":len(s),"bruts":[brut20(e) for e in s],"normalises":[normalise20(e) for e in s],
                               "dernier_t_s":[e["dernier_t_s"] for e in s],
                               "complets":[e["complet"] for e in s],
                               "lecteur_disponible":[(e["score_local"] or {}).get("raw") is not None for e in s]}
-    return {"modèle":duel.get("model"),"fournisseur":duel.get("provider"),"banc":bilan22(complets,plan,BRAS),
+    return {"modèle":duel.get("model"),"fournisseur":duel.get("provider"),"banc":bilan22(complets,plan,bras_run),
             "traces_requetes_disponibles":bool(appels),
-            "scores_observes":bilan22(scores_observes,plan,BRAS),
+            "scores_observes":bilan22(scores_observes,plan,bras_run),
             "par_jeu":jeux,"mesures":mesures,"causalite":"Symptômes observés. Déficits associés non attribuables.",
-            "goulots":autopsie(episodes,appels,ticks),
+            "goulots":autopsie(episodes,appels,ticks,bras_run),
             "medianes_normalisees":{bras:median(v) if (v:=[normalise20(e) for e in scores_observes if e["bras"]==bras])
-                                   else None for bras in BRAS},
+                                   else None for bras in bras_run},
             "total_reported_or_list_usd":duel.get("total_reported_or_list_usd"),
             "conservative_usd":duel.get("conservative_usd"),"budget_stop":duel.get("budget_stop")}
 
