@@ -9,13 +9,15 @@ from pathlib import Path
 from statistics import median, quantiles
 
 from agent.memoire22 import commande_test22
-from agent.phase21 import lire21
+from agent.phase21 import ecrire21, lire21
 from agent.phase22 import extraire_commande22, lire_reflexion22
-from evaluation.banc_elargi22 import JEUX_CORE22, bilan22
+from agent.phase23 import CHAMPS23, _pointeur23, lire23
+from evaluation.banc_elargi22 import JEUX_CORE22, bilan22, comparer22
 from evaluation.banc_elargi20 import brut20, normalise20
 
 BRAS = ("22-top","22-plus")
 STRICT = re.compile(r"THINK:[ \t]+\S[^\r\n]*\r?\nCMD:[ \t]+\S[^\r\n]*",re.I)
+STRICT23 = re.compile(r"WHY:[ \t]+(\S[^\r\n]*)\r?\nCMD:[ \t]+\S[^\r\n]*", re.I)
 
 
 def jsonl(path):
@@ -32,10 +34,15 @@ def lignes(prompt):
 
 
 def actions(requete):
-    brut = (requete.get("reply") or "").strip()
+    brut = requete.get("reply") or ""
+    coupe = requete.get("finish_reason") == "length"
+    if requete.get("episode", "").startswith("23-"):
+        prompt = tuple(lignes(requete["messages"]))
+        return lire23(brut, avec_souris=not any(l == "Only keyboard input is available." for l in prompt),
+                      calme=any("1 to 3 short commands" in l for l in prompt), coupe=coupe)
     if requete["calm"]:
-        return lire21(lire_reflexion22(brut,requete.get("finish_reason")=="length"))
-    return lire21(extraire_commande22(brut,requete.get("finish_reason")=="length"))
+        return lire21(lire_reflexion22(brut.strip(),coupe))
+    return lire21(extraire_commande22(brut.strip(),coupe))
 
 
 def mesure_appel(call):
@@ -46,11 +53,17 @@ def mesure_appel(call):
     preuves = [v.strip() for l in lignes_prompt if l.startswith("PROVEN: ") for v in l[8:].split("|")]
     visee = any(l.startswith("Last pointer target") for l in lignes_prompt)
     n_vues = sum(p["type"]=="image" for m in call["messages"] for p in m["content"])
-    strict = (bool(STRICT.fullmatch(rendu.strip())) and 2 <= len(ops) <= 5
-              and call.get("finish_reason")!="length")
-    commande = extraire_commande22(rendu,call.get("finish_reason")=="length",reflexion=call["calm"])
+    if call.get("episode", "").startswith("23-"):
+        rationale = STRICT23.fullmatch(rendu.strip())
+        strict = bool(rationale and len(rationale[1].split()) <= 12 and 1 <= len(ops) <= 3)
+        commande = ecrire21(ops)
+    else:
+        strict = bool(STRICT.fullmatch(rendu.strip())) and 2 <= len(ops) <= 5
+        commande = extraire_commande22(rendu,call.get("finish_reason")=="length",reflexion=call["calm"])
+    strict = strict and call.get("finish_reason") != "length"
     signature = commande_test22(commande) if ops else ()
     return {"ops":bool(ops),"strict":strict,"vues":n_vues,
+            "hybride":any(o.touches for o in ops) and any(_pointeur23(o) for o in ops),
             "test_present":bool(essais),"test_suivi":bool(signature) and any(
                 commande_test22(e)==signature for e in essais),
             "proven_present":bool(preuves),"proven_rejoue":bool(signature) and any(
@@ -77,10 +90,16 @@ def metriques(episodes, appels, ticks):
     coach = [a for a in appels if a["role"]=="coach" and a.get("http_status")==200]
     times_coach = [a["latency_ms"] for a in coach]
     vide = sum(not (a.get("reply") or "").strip() for a,_ in succes)
-    usage = [a.get("usage") or {} for a in [*(a for a,_ in succes),*coach]]
-    prompt_total = sum(u.get("prompt_tokens") or 0 for u in usage)
-    cached = sum((u.get("prompt_tokens_details") or {}).get("cached_tokens") or u.get("cached_tokens") or 0
-                 for u in usage)
+    def cache(appels):
+        usage = [a.get("usage") or {} for a in appels]
+        prompt_total = sum(u.get("prompt_tokens") or 0 for u in usage)
+        cached = sum((u.get("prompt_tokens_details") or {}).get("cached_tokens") or u.get("cached_tokens") or 0
+                     for u in usage)
+        return {"input":prompt_total,"cached":cached,"fraction":taux(cached,prompt_total),
+                "input_uncached":prompt_total-cached,"request_usage":sum(bool(u) for u in usage)}
+
+    acteurs_ok = [a for a,_ in succes]
+    cpu = [t["cpu_ms"] for t in ticks if t.get("cpu_ms") is not None]
     exps = Counter()
     morts = Counter()
     for episode in episodes:
@@ -97,8 +116,12 @@ def metriques(episodes, appels, ticks):
         "degel_boucle22":sum((e.get("stats") or {}).get("degel_boucle22",0) for e in episodes),
         "coach_appels":sum(a["role"]=="coach" for a in appels),
         "coach_ms_p50":median(times_coach) if times_coach else None,"coach_ms_p95":p95(times_coach),
-        "prefix_cache":{"input":prompt_total,"cached":cached,"fraction":taux(cached,prompt_total),
-                        "input_uncached":prompt_total-cached,"request_usage":sum(bool(u) for u in usage)},
+        "prefix_cache":cache([*acteurs_ok,*coach]),"cache_acteur":cache(acteurs_ok),"cache_coach":cache(coach),
+        "degel_taux":taux(sum((e.get("stats") or {}).get("degel_boucle22",0) for e in episodes),len(acteurs)),
+        "combos_hybrides":taux(sum(m["hybride"] for _,m in succes),len(succes)),
+        "cpu_ms_p50":median(cpu) if cpu else None,"cpu_ms_p95":p95(cpu),
+        "faux_died":sum(sum(c.lower().startswith(("test:", "plan:", "state:", "score:")) for c in
+                            (e.get("stats") or {}).get("morts", {})) for e in episodes),
         "http":dict(Counter(str(a.get("http_status","transport")) for a in appels)),
         "commandes_valides":taux(sum(m["ops"] for _,m in succes),len(succes)),
         "sdk_refus":sum(bool(t["refused"]) for t in ticks),
@@ -147,6 +170,11 @@ def autopsie(episodes, appels, ticks, bras=BRAS):
             signaux.append("reponse_reseau_plus_de_1s")
         if m["mention_menu"] and any("screen has not changed" in l.lower() for l in lignes_prompt):
             signaux.append("menu_immobile")
+        if any(CHAMPS23.match(l.strip()) and not l.upper().startswith(("WHY:", "THINK:"))
+               for l in (a.get("reply") or "").splitlines()):
+            signaux.append("echo_playbook")
+        if any(l.startswith("FAST HYBRID") for l in lignes_prompt) and not m["hybride"]:
+            signaux.append("commande_non_hybride_en_action")
         proches = [t for t in by_ep[a["episode"]] if 0<=t["t"]-a["t"]<=.5]
         for signe in signaux:
             ev[signe].append({"id":a["id"],"episode":a["episode"],"t":a["t"],
@@ -173,19 +201,23 @@ def analyser(dossier):
     dossier = path.parent
     live = duel.get("live") or duel
     bras_run = tuple(duel.get("arms") or BRAS)
-    episodes = [e for e in live["episodes"] if e.get("bras") in bras_run]
-    for e in episodes:
+    campagne = [e for e in live["episodes"] if e.get("bras") in bras_run]
+    for e in campagne:
         termine = (e.get("rendu") or {}).get("game_s") or e.get("dernier_t_s",0)
         e["complet"] = (not (e.get("erreur") or e.get("budget_stop") or e.get("exceptions"))
                         and termine>=e["budget_s"]-2)
+    episodes = [e for e in campagne if not e.get("endurance")]
+    endurance = [e for e in campagne if e.get("endurance")]
     scores_observes = [e for e in episodes if e.get("score_local") is not None
                        and not (e.get("erreur") or e.get("budget_stop") or e.get("exceptions"))]
     appels = list(jsonl(dossier/"calls.jsonl"))
     ticks = list(jsonl(dossier/"ticks.jsonl"))
     complets = [e for e in episodes if e["complet"]]
     plan = duel.get("plan") or [(jeu,graine,120) for graine in duel["graines_prevues"] for jeu in JEUX_CORE22]
+    hors_menus = [item for item in plan if item[0] != "menus20"]
     jeux = {}
     mesures = {}
+    par_jeu_mesures = {}
     for bras in bras_run:
         joues = [e for e in episodes if e["bras"]==bras]
         ids = {e["id"] for e in joues}
@@ -193,16 +225,28 @@ def analyser(dossier):
                                   [t for t in ticks if t["episode"] in ids])
     for jeu in JEUX_CORE22:
         jeux[jeu] = {}
+        par_jeu_mesures[jeu] = {}
         for bras in bras_run:
             s = [e for e in episodes if e["jeu"]==jeu and e["bras"]==bras and e.get("score_local") is not None]
             jeux[jeu][bras] = {"n":len(s),"bruts":[brut20(e) for e in s],"normalises":[normalise20(e) for e in s],
                               "dernier_t_s":[e["dernier_t_s"] for e in s],
                               "complets":[e["complet"] for e in s],
                               "lecteur_disponible":[(e["score_local"] or {}).get("raw") is not None for e in s]}
+            ids = {e["id"] for e in s}
+            par_jeu_mesures[jeu][bras] = metriques(s,[a for a in appels if a["episode"] in ids],
+                                                  [t for t in ticks if t["episode"] in ids])
+    for e in endurance:
+        e["mesures"] = metriques([e],[a for a in appels if a["episode"] == e["id"]],
+                                  [t for t in ticks if t["episode"] == e["id"]])
     return {"modèle":duel.get("model"),"fournisseur":duel.get("provider"),"banc":bilan22(complets,plan,bras_run),
+            "banc_hors_menus":bilan22(complets,hors_menus,bras_run) if hors_menus else None,
+            "comparaisons_secondaires": [comparer22(complets,ref,candidat,plan)
+                                          for i,ref in enumerate(bras_run[1:]) for candidat in bras_run[i+2:]],
+            "endurance":endurance,
             "traces_requetes_disponibles":bool(appels),
             "scores_observes":bilan22(scores_observes,plan,bras_run),
-            "par_jeu":jeux,"mesures":mesures,"causalite":"Symptômes observés. Déficits associés non attribuables.",
+            "par_jeu":jeux,"mesures":mesures,"mesures_par_jeu":par_jeu_mesures,
+            "causalite":"Symptômes observés. Déficits associés non attribuables.",
             "goulots":autopsie(episodes,appels,ticks,bras_run),
             "medianes_normalisees":{bras:median(v) if (v:=[normalise20(e) for e in scores_observes if e["bras"]==bras])
                                    else None for bras in bras_run},

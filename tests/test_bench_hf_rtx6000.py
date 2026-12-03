@@ -88,3 +88,23 @@ def test_analyser22_supports_three_arms_and_phase22_metrics(tmp_path):
     assert rapport["mesures"]["22-plus"]["died_rejetes22"] == 1
     assert rapport["mesures"]["22-plus"]["degel_boucle22"] == 2
     assert rapport["mesures"]["22-plus"]["prefix_cache"]["fraction"] == 0.5
+
+
+def test_analyse_phase23_separe_endurance_et_menus(tmp_path):
+    def episode(bras, jeu, graine, duree, valeur):
+        return {"id":f"{bras}/{jeu}/{graine}","bras":bras,"jeu":jeu,"graine":graine,
+                "budget_s":duree,"dernier_t_s":duree-.2,"endurance":duree==300,
+                "score_local":{"raw":valeur,"normalized":valeur,"raw_bounds":[valeur,valeur],
+                               "normalized_bounds":[valeur,valeur]}}
+
+    duel = {"arms":["21-base","23-final"],"plan":[["donjon20",40507,120],["menus20",40507,120]],"episodes":[
+        episode("21-base","donjon20",40507,120,.2),episode("23-final","donjon20",40507,120,.3),
+        episode("21-base","menus20",40507,120,.1),episode("23-final","menus20",40507,120,.7),
+        episode("23-final","donjon20",61073,300,.9),
+    ]}
+    (tmp_path/"duel.json").write_text(json.dumps(duel),encoding="utf-8")
+    rapport = analyser(tmp_path)
+    assert rapport["banc"]["agregats"]["23-final"]["M_core"] == .5
+    assert rapport["banc_hors_menus"]["agregats"]["23-final"]["M_core"] == .3
+    assert rapport["banc_hors_menus"]["apparie"]["23-final"]["paires"] == 1
+    assert rapport["endurance"][0]["score_local"]["raw"] == .9
