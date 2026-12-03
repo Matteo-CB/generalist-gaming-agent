@@ -4,6 +4,34 @@ import tarfile
 from evaluation.analyser22 import analyser
 from evaluation.banc_elargi22 import JEUX_CORE22
 from evaluation.bench_hf_rtx6000 import ARMS, pack
+from evaluation.hf_rtx6000_runtime import patch_drafter_config
+
+
+def test_patch_drafter_config_scopes_targets_and_ignores_non_routed(tmp_path):
+    model_dir = tmp_path / "model"
+    drafter = model_dir / "runtime" / "mtp-int4-g32"
+    drafter.mkdir(parents=True)
+    (model_dir / "chat_template.jinja").write_text("tpl", encoding="utf-8")
+    cfg = {
+        "quantization_config": {
+            "quant_method": "compressed-tensors",
+            "ignore": [],
+            "config_groups": {
+                "mtp_routed_experts": {
+                    "targets": ["RoutedExperts"],
+                    "weights": {"num_bits": 4, "group_size": 32, "symmetric": True},
+                }
+            },
+        }
+    }
+    (drafter / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+    patch_drafter_config(drafter, model_dir)
+    patched = json.loads((drafter / "config.json").read_text(encoding="utf-8"))
+    assert patched["quantization_config"]["config_groups"]["mtp_routed_experts"]["targets"] == [
+        r"re:^mtp\.layers\.0\.mlp\.experts\.[0-9]+\.(gate_proj|up_proj|down_proj)$"
+    ]
+    assert patched["quantization_config"]["ignore"] == [r"re:^(?!mtp\.layers\.0\.mlp\.experts(?:\.|$)).*"]
+    assert (drafter / "chat_template.jinja").exists()
 
 
 def test_pack_rtx6000_bundle_has_all_arms_games_and_unix_paths(tmp_path):

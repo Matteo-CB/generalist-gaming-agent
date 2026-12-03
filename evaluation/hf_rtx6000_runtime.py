@@ -81,6 +81,29 @@ def install_engine(manifest, env, log):
     return sglang.name
 
 
+def patch_drafter_config(drafter_dir: Path, model_dir: Path | None = None) -> None:
+    cfg_path = drafter_dir/"config.json"
+    data = json.loads(cfg_path.read_text(encoding="utf-8"))
+    conf = data.get("quantization_config") or {}
+    if conf.get("quant_method") != "compressed-tensors" or "mtp_routed_experts" not in conf.get("config_groups", {}):
+        raise ValueError("Unexpected MTP drafter quantization config")
+    groupe = conf["config_groups"]["mtp_routed_experts"]
+    poids = groupe["weights"]
+    if (poids.get("num_bits"), poids.get("group_size"), poids.get("symmetric")) != (4, 32, True):
+        raise ValueError("Expected INT4 symmetric group32 MTP drafter")
+    groupe["targets"] = [r"re:^mtp\.layers\.0\.mlp\.experts\.[0-9]+\.(gate_proj|up_proj|down_proj)$"]
+    conf["ignore"] = [r"re:^(?!mtp\.layers\.0\.mlp\.experts(?:\.|$)).*"]
+    cfg_path.write_text(json.dumps(data, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+    if model_dir is not None:
+        for nom in ("tokenizer.json", "tokenizer_config.json", "chat_template.jinja",
+                    "preprocessor_config.json", "generation_config.json"):
+            if (model_dir/nom).is_file() and not (drafter_dir/nom).exists():
+                try:
+                    (drafter_dir/nom).symlink_to(model_dir/nom)
+                except OSError:
+                    shutil.copy2(model_dir/nom, drafter_dir/nom)
+
+
 def prime_shards():
     index = json.loads((MODEL/"model.safetensors.index.json").read_bytes())
     shards = sorted({MODEL/n for n in index["weight_map"].values()}
@@ -178,6 +201,7 @@ def serve(manifest, out):
             raise ValueError("Unexpected A20 artifact: "+file.name)
     if not (WHEELS/"hot_tokens_64k.pt").is_file():
         raise ValueError("Missing A20 FR-Spec token map")
+    patch_drafter_config(MODEL/"runtime/mtp-int4-g32", MODEL)
     cuda_env(env)
     demarrage = time.monotonic()
     shards = prime_shards()
