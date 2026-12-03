@@ -10,9 +10,12 @@ from notebooks.generer_phase21 import preparer_qualification21
 from notebooks.generer_phase22 import MOTEUR_SUR22, budget_gpu22, code22
 
 
-def code23(micro=False):
+def code23(micro=False, *, final=False):
     code = code22() + aplatir15b(RACINE11/"agent/phase23.py", ("agent.",))
-    code += (f"\nclass Agent(AgentPhase23):\n    def __init__(self, client=None):\n"
+    classe = "AgentPhase23Final" if final else "AgentPhase23"
+    if final:
+        code += aplatir15b(RACINE11/"agent/final23.py", ("agent.",))
+    code += (f"\nclass Agent({classe}):\n    def __init__(self, client=None):\n"
              f"        super().__init__(client, micro={bool(micro)!r})\n")
     compile(code, "phase23-agent.py", "exec")
     return code
@@ -25,8 +28,8 @@ def preparer23(source, destination, revision, profils):
                              racine=RACINE11, slug=reference)
     notebooks = [reference]
     for profil in profils:
-        slug = f"gga-phase23-{profil}-qualif-{revision[:7]}"
-        preparer_qualification_agent20(source, destination/slug, revision, code23(profil=="micro"),
+        slug = f"gga-phase23-qualif-{revision[:7]}" if profil=="final" else f"gga-phase23-{profil}-qualif-{revision[:7]}"
+        preparer_qualification_agent20(source, destination/slug, revision, code23(profil=="micro",final=profil=="final"),
                                         racine=RACINE11, moteur=MOTEUR_SUR22, slug=slug, phase="23")
         notebooks.append(slug)
     bilan = {
@@ -43,6 +46,6 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("destination", type=Path)
     parser.add_argument("revision")
-    parser.add_argument("profils", choices=("direct", "micro"), nargs="+")
+    parser.add_argument("profils", choices=("direct", "micro", "final"), nargs="+")
     args = parser.parse_args()
     print(preparer23(args.source, args.destination, args.revision, args.profils))

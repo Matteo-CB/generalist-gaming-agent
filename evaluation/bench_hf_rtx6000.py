@@ -67,7 +67,7 @@ def pack(output, revision, *, campaign="22", micro=False):
         from notebooks.generer_phase23 import code23
 
         codes = ({"21-base": code21(), "23-direct": code23(), "23-micro": code23(True)}
-                 if campaign == "23-cycle1" else {"21-base": code21(), "23-final": code23(micro)})
+                 if campaign == "23-cycle1" else {"21-base": code21(), "23-final": code23(micro,final=True)})
     else:
         raise ValueError(f"Unknown campaign: {campaign}")
     fichiers = {}
