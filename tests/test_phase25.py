@@ -142,6 +142,8 @@ def test_route_declenchee_au_repos_et_pas_executer_si_reprise_mouvement():
     a.dernier_t=2.
     a.etat="playing"
     a.t_envoi=2.
+    a.t_mouvement_discret=1.8
+    a.dernier_ops=commandes25("tap ArrowLeft",False)
     a.perception.voir(sprite(600,400))
     for t in (2.4,2.6):
         assert a.step(observation(t),[]).tool=="skip"
@@ -218,3 +220,32 @@ def test_agent_embarque_sans_noms_de_jeux():
         assert all(jeu not in source for jeu in noms)
     assert "mode_reflechi25=False" in code25(mode_reflechi=False)
     assert "mode_reflechi25=True" in code25()
+
+
+def test_route_pas_declenchee_apres_camera_ou_maintien_continu():
+    def rester_brut(role_jour):
+        class Modele:
+            def demander(self,msg,role,t,**kwargs):
+                role_jour.append(role)
+                return "hold ArrowRight",False
+        return Modele()
+    roles=[]
+    a=AgentPhase25(rester_brut(roles))
+    a.dernier_t=2.
+    a.etat="playing"
+    a.t_envoi=2.
+    a.t_mouvement_discret=1.8
+    a.continu_jusque=14.
+    a.repos_n=2
+    a.perception.voir(sprite(600,400))
+    a.step(observation(2.6),[])
+    a.job25.fil.join(2.)
+    assert roles==["actor"]
+
+
+def test_reponse_coupee_garde_uniquement_operations_entieres():
+    ops=commandes25("hold ArrowRight 800; tap Spac",False,coupe=True)
+    assert len(ops)==1 and ops[0].ms==800
+    assert not commandes25("hold ArrowRight 8",False,coupe=True)
+    assert not commandes25("ROUTE: tap ArrowRight; tap ArrowLeft",False,coupe=True,route=True)
+    assert len(commandes25("ROUTE: ArrowRight; ArrowLeft",False,route=True))==2

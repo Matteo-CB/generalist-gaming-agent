@@ -36,7 +36,8 @@ SOURIS_VIF25 = (
 )
 ACTEUR25 = (
     "Play the browser game from the images, the controls and the objective. Read the actual screen. "
-    "Maximize progress through the mechanics that score. Output one short line of exact commands. "
+    "Maximize progress through the mechanics that score. Output one short line with at most three commands. "
+    "Do not repeat full commands or add waits between inputs. No prose or planning in this reply. "
     "For menus use the visible start/retry control or a named key. If TEST is timely and safe, try it once. "
     "Changes describe what was visible, not which sprite you necessarily moved."
 )
@@ -62,8 +63,16 @@ TOUCHE_BRIEF25 = re.compile(r"\b(?:Arrow(?:Up|Down|Left|Right)|WASD|arrows?|Spac
 TIR_IMMOBILE25 = re.compile(r"\bhold[ \t]+(?:mouse|lmb|rmb)\s+\d+\s+\d+(?:\s+(\d+))?", re.I)
 
 
-def commandes25(texte, souris, *, route=False):
-    for line in texte.splitlines():
+def commandes25(texte, souris, *, route=False, coupe=False):
+    if coupe:
+        if route:
+            return []
+        lignes=texte.splitlines()
+        if lignes and not texte.endswith("\n"):
+            lignes[-1]=lignes[-1].rpartition(";")[0]
+    else:
+        lignes=texte.splitlines()
+    for line in lignes:
         ligne = line.strip().strip(chr(96)).strip()
         match = re.match(r"^(?:(ACT|CMD|ROUTE):\s*)?(.+)$", ligne, re.I)
         if not match:
@@ -75,15 +84,16 @@ def commandes25(texte, souris, *, route=False):
             parties = chaine.split(";")
             if not 1 <= len(parties) <= 8:
                 continue
-            touches = [re.fullmatch(r"\s*tap\s+([\w]+)\s*", p, re.I) for p in parties]
+            touches = [re.fullmatch(r"\s*(?:tap\s+)?([\w]+)\s*", p, re.I) for p in parties]
             noms = [touche21(m[1]) if m else None for m in touches]
             if any(k is None for k in noms):
                 continue
             return lire21(";".join(f"tap {k}" for k in noms))
         if (nom or "").upper() == "ROUTE":
             continue
+        chaine = ";".join(chaine.split(";")[:3])
         parties = [p.split() for p in chaine.split(";")]
-        if not 1 <= len(parties) <= 6 or any(not p or p[0].lower() not in VERBES21 for p in parties):
+        if not parties or any(not p or p[0].lower() not in VERBES21 for p in parties):
             continue
         ops = lire21(chaine)
         if len(ops) == len(parties) and (souris or all(not (x.xy or x.boutons) for x in ops)):
@@ -192,6 +202,8 @@ class AgentPhase25:
         self.dernier_ops, self.derniere_entree, self.t_envoi = [], None, -10.
         self.repos_t, self.repos_n, self.autonome_jusque = None, 0, -1.
         self.camera_jusque, self.vertical_jusque, self.prochain_route = -1., -1., 0.
+        self.continu_jusque, self.depart_motion, self.evidence_continue = -1., None, 0
+        self.t_mouvement_discret = -1.
         self.position_recent, self.dernier_reseau = None, None
         self.menu_echecs = Counter()
         self.menu_correctifs = Counter()
@@ -260,6 +272,8 @@ class AgentPhase25:
         if self.etat != "playing" and self.menu_echecs:
             dyn.append("Repeated ineffective menu targets: "+", ".join(
                 f"{x},{y}" for (x,y), n in self.menu_echecs.items() if n >= 2))
+        if role == "actor" and self.etat=="playing" and t>max(self.autonome_jusque,self.camera_jusque,self.continu_jusque):
+            dyn.append("On a still scene, prefer one tap to test a grid step. Use a hold if there is continuous movement.")
         if role == "route":
             dyn.extend((self.grille.texte(self.directions), ROUTE25))
         elif role == "coach":
@@ -285,7 +299,8 @@ class AgentPhase25:
         cote = 768 if role == "actor" and self.etat == "playing" else 1024
         cible = self.cible if t-self.t_cible <= 3. else None
         images.append(jpeg25(image25(image,cote,souris=self.avec_souris,cible=cible)))
-        messages[-1]["content"].extend([texte25("\n".join(dyn)), *images])
+        messages[-1]["content"].extend([*images,texte25("\n".join(dyn) +
+            ("\nYour commands:" if role=="actor" else ""))])
         return messages, ancienne
 
     def _latence(self):
@@ -356,6 +371,20 @@ class AgentPhase25:
                 self.derniere_entree["scene"] = scene
         if scene.camera:
             self.camera_jusque=t+1.2
+            self.continu_jusque=t+12.
+        if self.etat=="playing" and t-self.t_envoi>=.18 and self.derniere_entree:
+            bouge=scene.connue and 1<=scene.playfield_cells<=200
+            if (bouge and not scene.camera and len(self.dernier_ops)==1 and self.dernier_ops[0].nom=="appui"
+                    and touche in CARDINALES25 and t-self.t_envoi<=.44):
+                self.t_mouvement_discret=t
+            if bouge and any(op.nom=="tenir" for op in self.dernier_ops) and (held.get("keys") or held.get("buttons")):
+                if self.depart_motion!=self.t_envoi:
+                    self.depart_motion,self.evidence_continue=self.t_envoi,0
+                self.evidence_continue+=1
+                if self.evidence_continue>=2:
+                    self.continu_jusque=t+12.
+                    if len(scene.mouvements)>1:
+                        self.autonome_jusque=t+1.2
         if repos and scene.connue:
             if scene.playfield_cells>=2:
                 self.autonome_jusque=t+1.0
@@ -495,13 +524,15 @@ class AgentPhase25:
         elif danger and not self.dernier_danger:
             self._invalider()
         self.dernier_danger=danger
-        if self._observer_route(t,danger,score_change):
+        if self._observer_route(t,danger or t<=max(self.autonome_jusque,self.camera_jusque,self.continu_jusque),
+                                score_change):
             return Action("skip",{},{"phase25":"observation_route"})
         if (danger or score_change or self.etat!="playing") and self.route.file:
             self.route.abandonner()
-        calme=(self.mode_reflechi25 and self.etat=="playing" and self.repos_n>=2
-               and t>max(self.autonome_jusque,self.camera_jusque,self.vertical_jusque)
-               and not danger)
+        candidat_route=(self.mode_reflechi25 and self.etat=="playing" and self.t_mouvement_discret>=0
+                        and t>max(self.autonome_jusque,self.camera_jusque,self.vertical_jusque,self.continu_jusque)
+                        and not danger)
+        calme=candidat_route and self.repos_n>=2 and reste<=.05 and t-self.t_envoi>=.38
         if not calme and self.route.file:
             self.route.abandonner()
         if calme and self.route.file:
@@ -522,7 +553,7 @@ class AgentPhase25:
             else:
                 texte,coupe=resultat
                 self._compter("reponse_vide",not texte)
-                ops=commandes25(texte,self.avec_souris,route=role=="route") if not coupe else []
+                ops=commandes25(texte,self.avec_souris,route=role=="route",coupe=coupe)
                 self._compter(role+"_valides",bool(ops))
                 if not ops:
                     self._compter(role+"_invalides")
@@ -545,7 +576,7 @@ class AgentPhase25:
                 (reste<=0 or self.pipeline_continu25 and reste<=max(.35,self._latence()+.12)
                  or danger or rupture)):
             # Allow quiet games to admit a second observation before starting the next fast call.
-            if not (self.mode_reflechi25 and self.repos_n==1 and not reste and self.etat=="playing"
+            if not (candidat_route and not calme and self.dernier_ops and self.dernier_ops[-1].nom=="appui"
                     and t>=self.prochain_route and t-self.t_envoi<.7):
                 if reste>0:
                     self._compter("pipelined")

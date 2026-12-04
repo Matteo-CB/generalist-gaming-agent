@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+from math import ceil
 import os
 from pathlib import Path
 import re
@@ -17,6 +18,20 @@ IMAGE = "mcr.microsoft.com/playwright/python:v1.52.0-noble"
 CAMPAGNES = {"23-cycle1":180, "23-cycle2":210, "24-smoke":25, "24-cycle1":210,
              "24-cycle2":270, "24-public":25,
              "25-smoke":25, "25-cycle1":210, "25-cycle2":240, "25-public":25}
+
+
+def reservation25(api, chemin, tarif):
+    recu=json.loads(chemin.read_bytes())
+    reserve=recu["reserve_usd"]
+    ident=re.search(r"\bid=([0-9a-f]{24})\b",recu.get("launch_output",""))
+    if ident:
+        job=api.inspect_job(job_id=ident[1])
+        if job.finished_at and job.started_at:
+            duree=max(0.,(job.finished_at-job.started_at).total_seconds())
+            # Settle a completed run conservatively to its next billing minute plus one.
+            taux=tarif+(.01/60 if recu.get("port_prive") else 0.)
+            return min(reserve,(ceil(duree/60)+1)*taux)
+    return reserve
 
 
 def main():
@@ -73,7 +88,7 @@ def main():
         reservees=sum(json.loads(p.read_bytes())["reserve_usd"] for p in work.glob("launch-24-*.json"))
     elif phase=="25":
         plafond=24.
-        reservees=sum(json.loads(p.read_bytes())["reserve_usd"] for p in work.glob("launch-25-*.json"))
+        reservees=sum(reservation25(api,p,tarif) for p in work.glob("launch-25-*.json"))
     else:
         plafond=25.
         if args.cout_deja_reserve is None:
