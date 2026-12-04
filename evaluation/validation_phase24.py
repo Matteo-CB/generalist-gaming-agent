@@ -127,10 +127,12 @@ def main():
     p.add_argument('dossier',type=Path)
     p.add_argument('--tokenizer',type=Path,required=True)
     p.add_argument('--mini-only',action='store_true')
+    p.add_argument('--final',action='store_true')
     args=p.parse_args()
     args.dossier.mkdir(exist_ok=True,parents=True)
-    for variante,multi in (('24-strat',False),('24-multi',True)):
-        source=code24(memoire_visuelle_blocs=multi)
+    variantes=(('24-final',False),) if args.final else (('24-strat',False),('24-multi',True))
+    for variante,multi in variantes:
+        source=code24(memoire_visuelle_blocs=multi,final=args.final)
         rapport={'sha256_agent':hashlib.sha256(source.encode()).hexdigest(),
                  'jetons':mesurer_jetons(source,args.tokenizer)}
         if not args.mini_only:

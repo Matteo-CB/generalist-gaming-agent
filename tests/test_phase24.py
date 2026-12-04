@@ -7,7 +7,9 @@ from types import SimpleNamespace
 
 from PIL import Image
 
+from agent.final24 import AgentPhase24Final, SuiviFinal24, grouper_pointeur24
 from agent.phase21 import ecrire21, lire21
+from agent.phase22 import Scene22
 from agent.phase24 import (AgentPhase24, Bloc24, Blocage24, Client24, Suivi24, Travail24,
                            champs24, final24, programme24, texte24)
 from evaluation.bench_hf_rtx6000 import plan
@@ -205,10 +207,11 @@ def test_campaign_exact_pairing_and_source_audit():
     assert len(cycle1)==len(set(cycle1))==81
     assert len(cycle2)==len(set(cycle2))==112 and len([e for e in cycle2 if e[-1]==120])==108
     assert MOTEUR_A24["remplacer"]["--context-length"]==["16384"]
-    source=Path(__file__).resolve().parents[1]/"agent/phase24.py"
-    texte=source.read_text(encoding="utf-8").casefold()
     exclus=(*jeux,"colonie20","asteroid_capitalist","blarglike","cavebots","off_line")
-    assert all(jeu not in texte for jeu in exclus)
+    for nom in ("phase24.py","final24.py"):
+        source=Path(__file__).resolve().parents[1]/"agent"/nom
+        texte=source.read_text(encoding="utf-8").casefold()
+        assert all(jeu not in texte for jeu in exclus)
     assert "memoire_visuelle_blocs=True" in code24(memoire_visuelle_blocs=True)
 
 
@@ -232,3 +235,61 @@ def test_diagnostic_requires_private_job_and_never_uses_an_untrusted_receipt_url
     envoyer("/health")
     assert demandes[0][0].full_url==f"https://{identifiant}--19011.hf.jobs/health"
     assert demandes[0][0].get_header("Authorization")=="Bearer test-credential"
+
+
+def test_final_requires_reciprocal_displacements_to_call_a_control_inverted():
+    suivi=SuiviFinal24()
+    suivi.avatar={"pas":{("ArrowRight",):[(-.04,0.)]*3,():[(0.,0.)]*3}}
+    assert not suivi.controles()
+    suivi.avatar["pas"][("ArrowLeft",)]=[(-.04,0.)]*3
+    suivi.sens_tour.clear()
+    assert not suivi.controles()
+    suivi.avatar["pas"][("ArrowLeft",)]=[(.04,0.)]*3
+    suivi.sens_tour.clear()
+    assert suivi.controles()=="ArrowRight->LEFT [INVERTED], ArrowLeft->RIGHT [INVERTED]"
+    a=AgentPhase24Final()
+    a._noter24("PLAN: Use remapped controls\nCONTROLS_NOTE: W is inverted",20.,19.,1,"stagnation")
+    assert not a.plan and not a.notes24 and a.p24["hypotheses_controles_ecartees"]==2
+
+
+def test_final_allows_one_stalled_reset_but_refuses_a_reset_loop():
+    a=AgentPhase24Final()
+    a.scene=Scene22(delta=0.)
+    a.jeu_t=0.
+    a.risques22={"r"}
+    reset=lire21("tap r; tap r; tap r")
+    assert not a._garder_reset24(reset,10.)
+    assert ecrire21(a._garder_reset24(reset,21.))=="tap r"
+    assert not a._garder_reset24(reset,22.)
+    a.memoire.lecture(142.,"10")
+    assert not a._garder_reset24(reset,145.)
+    a.en_game_over=True
+    assert a._garder_reset24(reset,146.)==reset
+
+
+def test_final_bypasses_a_local_block_without_blacklisting_the_direction():
+    a=AgentPhase24Final()
+    a.scene=Scene22(delta=0.)
+    a.directions=["ArrowLeft","ArrowUp","ArrowRight"]
+    a.blocage24.voir(1,None,0.,0.,[])
+    for t in (1.,2.):
+        a.journal.append({"t":t,"cmd":"tap ArrowLeft","cle":1,"change":0.,"prog":lire21("tap ArrowLeft")})
+    ops=lire21("tap ArrowLeft; tap ArrowLeft; tap ArrowLeft")
+    assert ecrire21(a._contourner24(ops,2.4,1))=="tap ArrowUp"
+    assert a._contourner24(ops,5.,2)==ops
+    assert a._contourner24(lire21("hold ArrowLeft+Space 250"),6.,1)==lire21("hold ArrowLeft+Space 250")
+
+
+def test_final_preserves_hybrid_holds_and_mouse_targets_for_non_firing_gameplay():
+    a=AgentPhase24Final()
+    a.directions=["d"]
+    a.avec_souris=True
+    a.controles_final24="Use d to walk and point the mouse to choose a slot."
+    assert not a._hybride24()
+    a.controles_final24="Use d to walk. The mouse fires at the crosshair."
+    assert a._hybride24()
+    ops=programme24("aim 280 450; hold d+Mouse 280 450 250",True,False)
+    assert ecrire21(grouper_pointeur24(ops))=="hold d+Mouse 280 450 250"
+    interaction=programme24("aim 280 450; tap 1",True,False)
+    assert grouper_pointeur24(interaction)==interaction
+    assert "class Agent(AgentPhase24Final)" in code24(final=True)

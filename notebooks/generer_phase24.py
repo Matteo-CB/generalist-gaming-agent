@@ -18,9 +18,12 @@ MOTEUR_A24 = {
 PROFILS24 = {"a20": MOTEUR_A20, "a24": MOTEUR_A24}
 
 
-def code24(*, memoire_visuelle_blocs=False):
+def code24(*, memoire_visuelle_blocs=False, final=False):
     code = code23(final=True) + aplatir15b(RACINE11/"agent/phase24.py", ("agent.",))
-    code += (f"\nclass Agent(AgentPhase24):\n    def __init__(self, client=None):\n"
+    if final:
+        code += aplatir15b(RACINE11/"agent/final24.py", ("agent.",))
+    base = "AgentPhase24Final" if final else "AgentPhase24"
+    code += (f"\nclass Agent({base}):\n    def __init__(self, client=None):\n"
              f"        super().__init__(client, memoire_visuelle_blocs={bool(memoire_visuelle_blocs)!r})\n")
     compile(code, "phase24-agent.py", "exec")
     return code
@@ -32,7 +35,7 @@ def preparer24(source, destination, revision, profil, *, memoire_visuelle_blocs=
     candidat = f"gga-phase24-qualif-{revision[:7]}"
     preparer_qualification21(source, destination/reference, "2cf5d7d", racine=RACINE11, slug=reference)
     preparer_qualification_agent20(
-        source, destination/candidat, revision, code24(memoire_visuelle_blocs=memoire_visuelle_blocs),
+        source, destination/candidat, revision, code24(memoire_visuelle_blocs=memoire_visuelle_blocs,final=True),
         racine=RACINE11, moteur=PROFILS24[profil], slug=candidat, phase="24",
     )
     plan = {

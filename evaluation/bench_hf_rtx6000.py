@@ -87,9 +87,9 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
         elif campaign == "24-cycle1":
             codes = {**reference, "24-strat": code24(), "24-multi": code24(memoire_visuelle_blocs=True)}
         elif campaign=="24-cycle2":
-            codes = {"21-base": code21(), **reference, "24-final": code24(memoire_visuelle_blocs=multi)}
+            codes = {"21-base": code21(), **reference, "24-final": code24(memoire_visuelle_blocs=multi,final=True)}
         else:
-            codes = {"24-final": code24(memoire_visuelle_blocs=multi)}
+            codes = {"24-final": code24(memoire_visuelle_blocs=multi,final=True)}
     else:
         raise ValueError(f"Unknown campaign: {campaign}")
     fichiers = {}

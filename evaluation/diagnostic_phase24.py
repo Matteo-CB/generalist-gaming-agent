@@ -40,7 +40,7 @@ def diagnostic(billet, sorties, *, graine=40510):
     # The browser subprocess never needs this credential.
     del os.environ["HF_TOKEN"]
     sorties.mkdir(parents=True,exist_ok=True)
-    source=code24(memoire_visuelle_blocs=info["memoire_visuelle_blocs"]).encode()
+    source=code24(memoire_visuelle_blocs=info["memoire_visuelle_blocs"],final=True).encode()
     empreinte=digest(source)
     if empreinte!=info["sources_sha256"]["24-final"]:
         raise ValueError("The diagnostic must use the exact bundled candidate")
