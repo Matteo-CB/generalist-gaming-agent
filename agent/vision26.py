@@ -691,8 +691,8 @@ class Suivi26:
             p.perdu += 1
             p.x, p.y = p.prevoir(dt)
             p.p[0] += 2*dt*p.p[1]+dt*dt*p.p[2]
-        # coasting is for identities: what was seen once and never again (a spark, a speck) is dropped at once
-        self.pistes = [p for p in pistes if p.perdu <= (PERDU26 if p.age >= AGE_STABLE26 else 1)]
+        # coasting is for what was seen twice (a player that blinks comes back): a speck seen once is dropped
+        self.pistes = [p for p in pistes if p.perdu <= (PERDU26 if p.age >= 2 else 0)]
         for j in sorted(libres_b):                          # pass 5
             b = blobs[j]
             self.pistes.append(Piste26(self._identite(), b.x, b.y, b.l, b.h, b.aire, b.rgb, b.plein, t,
@@ -799,7 +799,7 @@ class Gravite26:
         self.vy = vy
 
     def _clore(self):
-        if len(self.courante) >= 3:
+        if len(self.courante) >= 4:
             self.chutes = (self.chutes+[float(np.median(self.courante))])[-8:]
         self.courante = []
 
@@ -845,6 +845,7 @@ class Vision26:
         self.calme = 0                                        # frames in a row without playfield change
         self.change_t = 0.                                    # game time of the last playfield change
         self.touches_tenues = False                           # a direction key is held (set by the agent)
+        self._chute = None                                    # (track, measured y) of the player last frame
 
     # -- helpers
     @property
@@ -953,8 +954,12 @@ class Vision26:
         if n_jeu:
             self.change_t = t
         avatar = self.piste(self.avatar) if self.avatar is not None else None
-        if avatar is not None and avatar.perdu == 0:
-            self.gravite.voir(avatar.vy, dt, appuye_vertical=self.touches_tenues)
+        if avatar is not None and avatar.perdu == 0:        # measured centres: a filter invents accelerations
+            if self._chute is not None and self._chute[0] == avatar.id:
+                self.gravite.voir((avatar.my-self._chute[1])/dt, dt, appuye_vertical=self.touches_tenues)
+            self._chute = (avatar.id, avatar.my)
+        else:
+            self._chute = None
         self.gris, self.rgb, self.t = gris, rgb, t
         self.scene = Scene26(t, True, n_jeu, n_hud, camera, rupture, encre, len(blobs),
                              (perf_counter()-debut)*1000)

@@ -288,20 +288,27 @@ class Barres26:
     def mesurer(pistes, boite):
         """Area of the saturated shapes that have stood still in the top and bottom bands of the game area.
 
-        Only what has not moved for half a second counts: an object of the game crossing the band is not a
-        bar, and text is read elsewhere."""
+        Only what has not moved for half a second counts, and only a bar (a shape three times as long as
+        it is high) or a row of like icons (two or more of one kind side by side): an object of the game
+        that stands or crosses there is neither, and text is read elsewhere."""
         x0, y0, x1, y1 = boite
         bande = max(1., (y1-y0)*HUD26/ROWS26)
-        aires = {"top": 0., "bottom": 0.}
+        cotes = {"top": [], "bottom": []}
         for p in pistes:
             if p.texte or p.decor or p.immobile < 10 or p.perdu:
                 continue
             if max(p.rgb)-min(p.rgb) < 90 or max(p.rgb) < 110:
                 continue
             if p.y < y0+bande:
-                aires["top"] += p.aire
+                cotes["top"].append(p)
             elif p.y > y1-bande:
-                aires["bottom"] += p.aire
+                cotes["bottom"].append(p)
+        aires = {}
+        for nom, formes in cotes.items():
+            rangs = {}
+            for p in formes:
+                rangs.setdefault((p.espece, round(p.y/max(p.h, 1.))), []).append(p)
+            aires[nom] = sum(p.aire for p in formes if p.l >= 3*p.h or len(rangs[(p.espece, round(p.y/max(p.h, 1.)))]) >= 2)
         return aires
 
     def voir(self, pistes, boite):

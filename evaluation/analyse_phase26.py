@@ -53,6 +53,7 @@ def mesures26(appels, ticks, episodes):
         rs = [a for a in appels if a["episode"] in ids]
         acteurs = [a for a in rs if a.get("phase25_role", a["role"]) == "actor"]
         coach = [a for a in rs if a.get("phase25_role", a["role"]) == "coach"]
+        amorces = [a for a in rs if a.get("phase25_role") == "prime"]
         ok = [a for a in acteurs if a.get("http_status") == 200]
         stats = Counter()
         for e in es:
@@ -67,7 +68,9 @@ def mesures26(appels, ticks, episodes):
 
         retour = {
             "episodes": len(es),
-            "p50_p95_acteur": latence(acteurs), "p50_p95_coach": latence(coach),
+            "p50_p95_acteur": latence(acteurs), "p50_p95_coach": latence(coach), "p50_p95_amorce": latence(amorces),
+            "cache_acteur_p50": median([cache(a)/max(1, (a.get("usage") or {}).get("prompt_tokens") or 1)
+                                        for a in ok]) if ok else None,
             "acteur_p50_par_jeu": {jeu: latence([a for a in acteurs if f"/{jeu}/" in a["episode"]])["p50"]
                                    for jeu in sorted({e["jeu"] for e in es})},
             "cache_acteur": taux(sum(cache(a) for a in ok), sum((a.get("usage") or {}).get("prompt_tokens") or 0

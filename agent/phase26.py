@@ -96,7 +96,7 @@ def prefixe26(messages):
     """The bytes of a request that come before its turn-specific part: what a prefix cache can keep."""
     systeme = messages[0]["content"]
     corps = messages[1]["content"][0]["text"]
-    return (systeme+"\x00"+corps[:corps.index("MEASURED NOW")]).encode()
+    return (systeme+"\x00"+corps[:corps.index("MODE: ")]).encode()
 
 
 class Connexion26:
@@ -145,18 +145,25 @@ class Client26:
     def __init__(self, *, url=URL21, modele=MODELE21, ouvrir=None):
         self.url, self.modele, self.ouvrir = url, modele, ouvrir or Connexion26()
 
-    def demander(self, messages, role, t, *, jetons, reflexion=0):
-        """(final text, truncated?) of one request. No schema: the drafter runs at full speed."""
+    def demander(self, messages, role, t, *, jetons, reflexion=0, ligne=False):
+        """(final text, truncated?, (prompt tokens, cached tokens)) of one request. No schema: the drafter
+        runs at full speed. `ligne` stops the reply at its first line."""
         data = {"model": self.modele, "messages": messages, "max_tokens": int(jetons), "temperature": 0.0,
                 "top_p": 1.0, "top_k": 1, "skip_special_tokens": True,
                 "chat_template_kwargs": {"enable_thinking": bool(reflexion)}}
         if reflexion:
             data["custom_params"] = {"thinking_budget": int(reflexion)}
+        if ligne:
+            data["stop"] = ["\n"]
         entetes = {"Content-Type": "application/json", "X-GGA-Phase22-Role": role, "X-GGA-Observation-Time": str(t)}
         requete = Request(self.url, data=json.dumps(data).encode(), headers=entetes)
         with self.ouvrir(requete, timeout=16. if reflexion else 5.) as reponse:
-            choix = json.loads(reponse.read())["choices"][0]
-        return reponse_finale25(choix["message"]), choix.get("finish_reason") == "length"
+            corps = json.loads(reponse.read())
+        choix = corps["choices"][0]
+        usage = corps.get("usage") or {}
+        garde = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+        return (reponse_finale25(choix["message"]), choix.get("finish_reason") == "length",
+                (usage.get("prompt_tokens"), garde))
 
 
 class Requete26:
@@ -212,7 +219,7 @@ class AgentPhase26:
     def __init__(self, client=None, *, macros26=True):
         self.client = client or Client26()
         self.macros26 = bool(macros26)
-        self.job, self.coach = Requete26(), Requete26()
+        self.job, self.coach, self.amorce = Requete26(), Requete26(), Requete26()
         self.index_partie = 0
         self.episode_uid = 0
         self.statistiques = Counter()
@@ -278,6 +285,11 @@ class AgentPhase26:
         self.jeu_t = None
         self.lance_t = -10.
         self.repete = 0
+        self.amorce.oublier()
+        self.amorce_texte, self.amorce_tete, self.amorce_t = "\x00", "", -10.
+        self.amorce_variante, self.amorce_mesuree, self.cache_vu = 0, False, None
+        self.jetons_vus = [0, 0]
+        self.images_vues = 0
         self._configurer(info)
 
     def _configurer(self, info):
@@ -463,9 +475,39 @@ class AgentPhase26:
     def _entete(self, t):
         if self.playbook_attente is not None and t-self.playbook_t >= PLAYBOOK_S26:
             self.playbook, self.playbook_t, self.playbook_attente = self.playbook_attente, t, None
-        mode = "PLAY" if self.etat == "playing" else "MENU"
-        return (f"MODE: {mode}\nPLAYBOOK (the coach's guesses):\n{self.playbook}\nLOG (oldest first):\n"
-                + "".join(self.journal))
+        return f"PLAYBOOK (the coach's guesses):\n{self.playbook}\nLOG (oldest first):\n"+"".join(self.journal)
+
+    def _tete(self):
+        """First lines of the turn's own part: they open every request of this mode and state."""
+        return f"MODE: {'PLAY' if self.etat == 'playing' else 'MENU'}\nMEASURED NOW:\nSTATE: {self.etat}\n"
+
+    def _amorcer(self, t):
+        """Keep one resume point of the engine on the stable prefix.
+
+        The engine resumes a prompt only from a point it saved: the end of an earlier request. A request
+        made of the prefix alone, one token long, saves that point; the actor's requests then start from it.
+        It is sent again when the prefix changed (a new playbook, a drained log) or grew by a few lines."""
+        fini = self.amorce.prendre()
+        if fini is not None and fini[1] is None:
+            self._compter("amorces_erreurs")
+        if self.amorce.future is not None or self.coach.future is not None or t-self.amorce_t < 1.:
+            return
+        prefixe = self._entete(t)
+        mesure = self.cache_vu                               # (prompt, cached) tokens of the last actor reply
+        attendu = (len(self.fixe)+len(self.amorce_texte))/4.6
+        rate = (mesure is not None and mesure[1] is not None and mesure[1] < .7*attendu
+                and t-self.amorce_t >= 2. and self.amorce_mesuree)
+        if prefixe.startswith(self.amorce_texte) and len(prefixe)-len(self.amorce_texte) < 480 and not rate \
+                and self.amorce_tete == self._tete():
+            return
+        if rate:                                             # the point fell in the request's tail: move it
+            self.amorce_variante ^= 1
+            self._compter("amorces_decalees")
+        self.amorce_texte, self.amorce_tete, self.amorce_t, self.amorce_mesuree = prefixe, self._tete(), t, False
+        texte = prefixe+(self._tete() if self.amorce_variante == 0 else "")
+        messages = [{"role": "system", "content": self.fixe}, {"role": "user", "content": [texte26(texte)]}]
+        self._compter("amorces")
+        self.amorce.lancer((self.episode_uid, t), self.client.demander, messages, "prime", t, jetons=1)
 
     def _vue(self, jpeg, t, mode, cote):
         """The picture for the model, drawn on a copy of the raw frame."""
@@ -483,7 +525,7 @@ class AgentPhase26:
         mode, cote, fluide = self._mode_image(t)
         image, marques = self._vue(jpeg, t, mode, cote)
         faits = self._faits(t, marques)
-        corps = self._entete(t)+"MEASURED NOW:\n"+"\n".join(faits)+"\nYour commands:"
+        corps = self._entete(t)+self._tete()+"\n".join(faits[1:])+"\nYour commands:"
         return [{"role": "system", "content": self.fixe},
                 {"role": "user", "content": [texte26(corps), image26(image, fluide=fluide)]}], marques
 
@@ -507,8 +549,8 @@ class AgentPhase26:
         fini = self.coach.prendre()
         if fini is not None:
             contexte, resultat, _ = fini
-            if contexte[:2] == (self.episode_uid, self.epoque) and resultat:
-                sortie, coupe = resultat
+            if contexte[0] == self.episode_uid and resultat:
+                sortie, coupe = resultat[:2]
                 self._compter("stratege_coupes", int(coupe))
                 if coupe:
                     sortie = sortie.rpartition("\n")[0]
@@ -529,7 +571,7 @@ class AgentPhase26:
                         self._changer("playing", t)
             elif resultat is None:
                 self._compter("stratege_erreurs")
-        if self.coach.future is not None:
+        if self.coach.future is not None or self.amorce.future is not None:
             return
         raison = ""
         if self.autopsie:
@@ -568,6 +610,7 @@ class AgentPhase26:
             self.vision.touches_tenues = bool(self.chrono.etat(int(round(ft*fps))-1) & AXES26.keys())
             scene = self.vision.voir(jpg, ft)
             self.cpu_ms.append(scene.cpu_ms)
+            self.images_vues += 1
             f = int(round(ft*fps))
             if self.frame_vue is not None and scene.connue and f > self.frame_vue:
                 self.causal.observer(self.vision.suivi.pistes, self.frame_vue, f, scene.camera)
@@ -739,7 +782,11 @@ class AgentPhase26:
         if resultat is None:
             self._compter("inference_erreurs")
             return None
-        texte, coupe = resultat
+        texte, coupe = resultat[:2]
+        if len(resultat) > 2 and resultat[2][0]:
+            self.cache_vu, self.amorce_mesuree = resultat[2], True
+            self.jetons_vus[0] += resultat[2][0]
+            self.jetons_vus[1] += resultat[2][1] or 0
         if coupe and ";" in texte:
             texte = texte.rpartition(";")[0]
         ordre = lire26(texte, macros=self.macros26, souris=self.avec_souris)
@@ -797,15 +844,14 @@ class AgentPhase26:
                 self.continu_jusque = t+12.
         elif not tenu:
             self.tenue_mobile = 0
-        if rupture:                                          # a flash or a new screen: answers in flight are void
-            self.epoque += 1
-            self.reseau = None
+        if rupture:                                          # a flash, a scroll or a new screen
             self.mortes.clear()
             self._compter("ruptures")
 
         self._lire_hud(obs, t, jeu, hud, rupture, tenu)
         interruption = self._etat(t, jeu)
         self._stratege(obs.image, t)
+        self._amorcer(t)
         self.images.append((t, obs.image))
         if t-self.vue_coach_t >= 1.:
             self.vues_coach.append((t, obs.image))
@@ -897,8 +943,8 @@ class AgentPhase26:
                 pret = t-self.lance_t >= .19
             elif discret:
                 pret = calme or reste <= 0 and t-self.t_envoi >= .8
-            elif self.etat != "playing":
-                pret = reste <= 0 and t-self.t_envoi >= .4   # a menu: one input, then look at what it did
+            elif self.etat != "playing":                     # a menu: one input, then look at what it did;
+                pret = reste <= 0 and t-self.t_envoi >= .4 and self.images_vues >= 4   # marks need 3 frames
             else:
                 pret = reste <= 0 or reste-tick <= self.declenchement() or rupture
             if pret and (action is None or self.pilote.actif or not discret):
@@ -908,7 +954,7 @@ class AgentPhase26:
                 self._compter("pipelined", int(reste > 0))
                 self.lance_t = t
                 self.job.lancer((self.episode_uid, self.epoque, t, marques), self.client.demander, messages,
-                                "actor", t, jetons=JETONS_MACRO26 if self.macros26 else JETONS_BRUT26)
+                                "actor", t, jetons=JETONS_MACRO26 if self.macros26 else JETONS_BRUT26, ligne=True)
         if action is not None:
             return action
 
@@ -950,10 +996,12 @@ class AgentPhase26:
                              "anormales": self.causal.texte(), "retard_frames": round(self.causal.retard, 2),
                              "rotation": self.causal.rotation, "verbes": dict(self.pilote.compte),
                              "gravite": self.vision.gravite.g},
+                "cache": {"entree": self.jetons_vus[0], "garde": self.jetons_vus[1],
+                          "part": self.jetons_vus[1]/self.jetons_vus[0] if self.jetons_vus[0] else None},
                 "erreurs": list(self.erreurs)}
 
     def fermer(self, delai=17.):
         """Wait for the workers of this agent (end of an episode in a bench)."""
-        for fil in (self.job.fil, self.coach.fil, self.hud.fil if self.hud else None):
+        for fil in (self.job.fil, self.coach.fil, self.amorce.fil, self.hud.fil if self.hud else None):
             if fil is not None:
                 fil.join(delai)

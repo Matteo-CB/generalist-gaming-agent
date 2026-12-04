@@ -560,7 +560,8 @@ def test_proxy_barres_et_coeurs_baisse_de_20_pour_cent():
     boite = (0, 0, 400, 250)
 
     def coeurs(n, mobile=False):
-        pistes = [Piste26(i+1, 20.+14*i, 12., 10., 10., 80., (230., 40., 60.), .8, 0., immobile=30) for i in range(n)]
+        pistes = [Piste26(i+1, 20.+14*i, 12., 10., 10., 80., (230., 40., 60.), .8, 0., immobile=30, espece=1)
+                  for i in range(n)]
         if mobile:                                           # a red object of the game crossing the band
             pistes.append(Piste26(9, 200., 15., 30., 30., 700., (230., 40., 40.), .8, 0., immobile=0))
         return pistes
@@ -761,16 +762,28 @@ def test_verbe_annule_si_la_cible_disparait_plus_de_deux_images():
     assert pilote.piloter(1., FLECHES) is None and pilote.raison == "no such entity"
 
 
-def test_verbe_utilise_w_meme_inverse_et_un_a_priori_pour_les_touches_inconnues():
-    inverse = {"ArrowLeft": (3., 0.), "ArrowRight": (-3., 0.)}
-    pilote, vision, _ = _pilote(W=inverse, objets=[(220., 180., 0., 0., (40., 230., 90.))])
+def test_verbe_utilise_w_meme_inverse_et_mesure_les_touches_inconnues():
+    normal = {"ArrowLeft": (-3., 0.), "ArrowRight": (3., 0.)}
+    pilote, vision, _ = _pilote(W=normal, objets=[(220., 180., 0., 0., (40., 230., 90.))])
     pilote.prendre(lire26("TO E2"), 0.)
-    touches = set(pilote.piloter(0., FLECHES)[0]["keys"])
-    assert "ArrowLeft" in touches                             # the key that really goes right
-    assert "ArrowDown" in touches                             # never pressed yet: tried on its nominal direction
+    assert set(pilote.piloter(0., FLECHES)[0]["keys"]) == {"ArrowRight", "ArrowDown"}
     vecteurs = pilote._vecteurs(FLECHES+("a", "d", "w", "s"))
     assert set(vecteurs) == set(FLECHES)                      # one family of keys only
-    assert vecteurs["ArrowUp"] == (0., -3.) and vecteurs["ArrowDown"] == (0., 3.)
+    assert vecteurs["ArrowUp"] == (0., -3.) and vecteurs["ArrowDown"] == (0., 3.)    # nominal keys: a prior
+    inverse = {"ArrowLeft": (3., 0.), "ArrowRight": (-3., 0.)}
+    pilote, vision, causal = _pilote(W=inverse, objets=[(100., 200., 0., 0., (40., 230., 90.))])
+    assert set(pilote._vecteurs(FLECHES)) == {"ArrowLeft", "ArrowRight"}             # a key is odd: no prior
+    assert pilote.inconnues == ["ArrowUp", "ArrowDown"]
+    pilote.prendre(lire26("TO E2"), 0.)
+    essais = [tuple(pilote.piloter(.2*i, FLECHES)[0]["keys"]) for i in range(6)]     # the target is straight down
+    assert essais[0] in (("ArrowUp",), ("ArrowDown",)) and essais[1] == essais[0]    # one unmeasured key, 0.4 s
+    assert {e for e in essais} >= {("ArrowUp",), ("ArrowDown",)}                     # then the other one
+    causal.W["ArrowUp"] = (0., 3.)                                                   # measured: up goes down
+    vision.piste(1).y = 130.                                                         # and the walk progresses
+    assert set(pilote.piloter(2., FLECHES)[0]["keys"]) == {"ArrowUp"}
+    cote = _pilote(W=inverse, objets=[(220., 100., 0., 0., (40., 230., 90.))])[0]
+    cote.prendre(lire26("TO E2"), 0.)
+    assert set(cote.piloter(0., FLECHES)[0]["keys"]) == {"ArrowLeft"}                # the key that really goes right
 
 
 def test_verbe_attend_un_joueur_qui_clignote_puis_abandonne():
@@ -942,6 +955,39 @@ def test_prefixe_stable_a_l_octet_et_racine_commune_menu_play():
     assert not re.search(r"\d+\.\d+s|t=\d", m4[1]["content"][0]["text"].split("MEASURED NOW:")[0])   # no clock in the prefix
 
 
+def test_amorce_du_prefixe_stable_pour_le_point_de_reprise_du_moteur():
+    agent, client = _agent()
+    _attendre(agent, "amorce")
+    amorces = [a for a in client.appels if a[0] == "prime"]
+    assert len(amorces) == 1 and amorces[0][3] == 1           # one token: only the resume point is wanted
+    messages = amorces[0][2]
+    image = jpeg(_menu4())
+    acteur, _ = agent._messages(image, .2)
+    texte = messages[1]["content"][0]["text"]
+    assert messages[0]["content"] == acteur[0]["content"]     # the same system text and brief
+    assert len(messages[1]["content"]) == 1 and acteur[1]["content"][0]["text"].startswith(texte)   # a prefix, no picture
+    agent.amorce.prendre()
+    agent.step(_obs(1.2), [])
+    agent.step(_obs(1.4), [])
+    assert len([a for a in client.appels if a[0] == "prime"]) == 1                   # nothing changed: not sent again
+    agent.playbook = "PLAN: a new plan from the coach."
+    agent._amorcer(3.)
+    _attendre(agent, "amorce")
+    assert len([a for a in client.appels if a[0] == "prime"]) == 2                   # a new playbook: a new point
+    agent.amorce.prendre()
+    agent.journal.extend(f"hold ArrowRight {i} -> YOU moved +{i},+0\n" for i in range(300, 330))
+    agent._amorcer(6.)
+    _attendre(agent, "amorce")
+    assert len([a for a in client.appels if a[0] == "prime"]) == 3                   # the log grew by many lines
+    agent.amorce.prendre()
+    agent.cache_vu, agent.amorce_mesuree = (1000, 64), True                          # the engine kept almost nothing
+    agent._amorcer(9.)
+    _attendre(agent, "amorce")
+    assert agent.causes_episode["amorces_decalees"] == 1 and agent.amorce_variante == 1
+    dernier = [a for a in client.appels if a[0] == "prime"][-1][2][1]["content"][0]["text"]
+    assert dernier == agent._entete(9.)                       # the point is moved by leaving the turn's first lines out
+
+
 def test_journal_draine_par_blocs_et_lignes_bornees():
     agent, _ = _agent()
     for i in range(40):
@@ -1013,15 +1059,16 @@ def test_requete_acteur_sans_schema_et_jetons_bornes():
     client = Client26(ouvrir=lambda r, timeout: (envois.append((json.loads(r.data), dict(r.header_items()), timeout)),
                                                  Contexte(json.dumps({"choices": [{"message": {"content": "TO E3"},
                                                                                    "finish_reason": "stop"}]}).encode()))[1])
-    assert client.demander([{"role": "user", "content": "x"}], "actor", 1.2, jetons=JETONS_MACRO26) == ("TO E3", False)
+    assert client.demander([{"role": "user", "content": "x"}], "actor", 1.2, jetons=JETONS_MACRO26,
+                           ligne=True) == ("TO E3", False, (None, None))
     data, entetes, _ = envois[0]
-    assert data["max_tokens"] == 24 and JETONS_BRUT26 == 48
+    assert data["max_tokens"] == 24 and JETONS_BRUT26 == 48 and data["stop"] == ["\n"]   # one line, no more
     assert "response_format" not in data and "json_schema" not in json.dumps(data) and "tools" not in data
     assert data["chat_template_kwargs"] == {"enable_thinking": False} and "custom_params" not in data
     assert entetes["X-gga-phase22-role"] == "actor" and float(entetes["X-gga-observation-time"]) == 1.2
     client.demander([{"role": "user", "content": "x"}], "coach", 3., jetons=420, reflexion=200)
     assert envois[1][0]["chat_template_kwargs"] == {"enable_thinking": True}
-    assert envois[1][0]["custom_params"] == {"thinking_budget": 200}
+    assert envois[1][0]["custom_params"] == {"thinking_budget": 200} and "stop" not in envois[1][0]
     assert isinstance(Client26().ouvrir, Connexion26)         # keep-alive by default
 
 
@@ -1156,7 +1203,7 @@ def test_step_ne_leve_jamais_et_compte_ses_erreurs():
     assert action.tool == "skip" and action.meta == {"phase26": "erreur"}
     assert agent.statistiques["exceptions"] == 1 and agent.erreurs
     bilan = agent.bilan26()
-    assert set(bilan) == {"statistiques", "cpu_ms", "ocr", "controle", "erreurs"}
+    assert set(bilan) == {"statistiques", "cpu_ms", "ocr", "controle", "cache", "erreurs"}
     json.dumps(bilan)
 
 

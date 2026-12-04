@@ -279,12 +279,18 @@ class Causal26:
                 proches = sum(math.hypot(v[0]-mx, v[1]-my) <= .5*norme+.3 for v in vus)
                 if norme >= CONTRASTE26 and proches >= .75*len(vus):
                     directs[k] = (mx, my)
-        # two keys that move the track the same way are no keys at all: the track drifts by itself
+        # two keys that move the track the same way are no keys at all: the track drifts by itself. And a
+        # track that three keys or more move along one single line is being led, not driven: something that
+        # chases the player turns as the player turns, and four keys drive a player over a plane
         mesures = [w for w in {**W, **directs}.values() if math.hypot(*w) >= CONTRASTE26]
         for i, a in enumerate(mesures):
             for b in mesures[i+1:]:
                 if math.hypot(a[0]-b[0], a[1]-b[1]) < .35*max(math.hypot(*a), math.hypot(*b)):
                     return None
+        if len(mesures) >= 3:
+            valeurs = np.linalg.svd(np.array(mesures), compute_uv=False)
+            if valeurs[1] < .35*valeurs[0]:                 # every key along one line
+                return None
         # a robust fit forgives the samples a wrong motor delay misplaces: count them, they tell the delay
         prevu = X @ np.array([colonnes[0], colonnes[1]]).T
         erreur = np.hypot(*(Y-prevu).T)
@@ -695,10 +701,13 @@ class Pilote26:
         self.compte = {}
         self.clique = None
         self.sans_avatar = None
+        self.inconnues, self.repere = [], None
+        self.essai, self.essai_fin, self.essai_n = None, -1., 0
 
     # -- life cycle
     def prendre(self, ordre, t):
         self.ordre, self.depuis, self.raison, self.clique, self.sans_avatar = ordre, t, "", None, None
+        self.repere = None
         self.compte[ordre.mouvement[0] if ordre.mouvement else ordre.pointeur[0]] = self.compte.get(
             ordre.mouvement[0] if ordre.mouvement else ordre.pointeur[0], 0)+1
 
@@ -717,9 +726,10 @@ class Pilote26:
     def _vecteurs(self, touches):
         """Displacement per frame of each direction key, analysis pixels.
 
-        A measured key is used as measured. A key not measured yet is given a prior: the opposite of its
-        measured opposite, else its nominal direction at the speed of the measured keys. Pressing it measures
-        it, and the measure replaces the prior within a few frames."""
+        A measured key is used as measured. While every measured key goes the way its name says, a key not
+        measured yet is given a prior: the opposite of its measured opposite, else its nominal direction at
+        the speed of the measured keys. As soon as one key is seen to go another way, nothing is assumed of
+        the others: they are pressed to be measured (see _explorer)."""
         W = self.causal.W
         fleches = [k for k in touches if k.startswith("Arrow")]
         lettres = [k for k in touches if not k.startswith("Arrow")]
@@ -731,6 +741,9 @@ class Pilote26:
         allure = float(np.median([math.hypot(*w) for w in connus.values()]))
         pris = {sens26(w) for w in connus.values()}
         vecteurs = dict(connus)
+        self.inconnues = [k for k in touches if k in AXES26 and k not in connus]
+        if any(sens26(w) != AXES26[k] for k, w in connus.items()):
+            return vecteurs                                  # a mapping that is not nominal: assume nothing
         for k in touches:
             if k in vecteurs or k not in AXES26:
                 continue
@@ -740,6 +753,26 @@ class Pilote26:
             elif AXES26[k] not in pris:
                 vecteurs[k] = (AXES26[k][0]*allure, AXES26[k][1]*allure)
         return vecteurs
+
+    def _explorer(self, plan, avatar, but, t):
+        """A walk that cannot close on its target with the keys known presses one never measured.
+
+        It is held for 0.4 s, the time to measure it; the next one is tried if the walk is still stuck."""
+        if not self.inconnues:
+            return plan
+        distance = math.hypot(but[0]-avatar.x, but[1]-avatar.y)
+        if self.repere is None or t-self.repere[0] > 1.2:
+            bloque = self.repere is not None and distance > self.repere[1]-2.     # no progress in 1.2 s
+            self.repere = (t, distance)
+            if bloque and t >= self.essai_fin:
+                self.essai, self.essai_fin = self.inconnues[self.essai_n % len(self.inconnues)], t+.4
+                self.essai_n += 1
+        if not plan[0] and t >= self.essai_fin:                # the known keys offer nothing at all
+            self.essai, self.essai_fin = self.inconnues[self.essai_n % len(self.inconnues)], t+.4
+            self.essai_n += 1
+        if t < self.essai_fin and self.essai in self.inconnues:
+            return [(self.essai,)]*PAS26
+        return plan
 
     def _combinaisons(self, vecteurs):
         """Key sets worth trying: nothing, each key, each pair of keys that are not opposed."""
@@ -865,6 +898,7 @@ class Pilote26:
                     plan = self._rallier(avatar, but, vitesse, rayon, vecteurs, sauf)
                     if plan is None:
                         return self._arret("reached")
+                    plan = self._explorer(plan, avatar, but, t)
         etapes = []
         for k in range(PAS26):
             cles = self.cles.poser(plan[k])
