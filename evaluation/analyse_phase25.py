@@ -15,7 +15,7 @@ TEMPS_REEL = ("plateforme22", "esquive20", "tir20", "menus20")
 
 
 def mesures(appels, ticks, episodes):
-    roles = {a for a in {e["bras"] for e in episodes}}
+    roles = {e["bras"] for e in episodes}
     rapport = {}
     for bras in sorted(roles):
         es = [e for e in episodes if e["bras"]==bras]
@@ -42,12 +42,21 @@ def mesures(appels, ticks, episodes):
 
         def cache(row):
             usage=row.get("usage") or {}
-            return (usage.get("prompt_tokens_details") or {}).get("cached_tokens",0) or 0
+            return ((usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+                    or usage.get("cached_tokens") or 0)
 
         a_succes=[a for a in acteurs if a.get("http_status")==200]
+        temps_reel=[a for a in a_succes if a["episode"].split("/")[1] in TEMPS_REEL]
+        durees=[e["inputs_idle_s"] for e in es if e["jeu"] in TEMPS_REEL and e.get("inputs_idle_s") is not None]
+        routes_par_jeu={g:sum(e.get("stats",{}).get("statistiques",{}).get("routes_chargees",0)
+                             for e in es if e["jeu"]==g) for g in sorted({e["jeu"] for e in es})}
         retour={"idle_s_par_jeu":{
                     g: median(ds) for g in (*TEMPS_REEL,"atelier22")
                     if (ds:=[e["inputs_idle_s"] for e in es if e["jeu"]==g and e.get("inputs_idle_s") is not None])},
+                "idle_s_temps_reel_mediane":median(durees) if durees else None,
+                "routes_chargees_par_jeu":routes_par_jeu,
+                "deux_vues_sur_jeux_temps_reel":taux(sum(a.get("view_dt_s") is not None for a in temps_reel),len(temps_reel)),
+                "commandes_acteur_valides":taux(stats["actor_valides"],stats["actor_valides"]+stats["actor_invalides"]),
                 "p50_p95_acteur":latence(acteurs),"p50_p95_coach":latence(coach),"p50_p95_route":latence(routes),
                 "deux_vues":taux(sum(a.get("view_dt_s") is not None for a in a_succes),len(a_succes)),
                 "cache_acteur":taux(sum(cache(a) for a in a_succes),
@@ -103,6 +112,10 @@ def analyser25(dossier, antecedent23=None):
         par_ref["23-final"]=eps+[e for e in historique["episodes"] if not e.get("endurance") and e["bras"]=="23-final"]
     apparies={r:comparer22(d,r,"25-final",plan) for r,d in par_ref.items()}
     apparies_hors={r:comparer22(d,r,"25-final",plan_hors) for r,d in par_ref.items()}
+    endurance=[e for e in duel["episodes"] if e.get("endurance") and e["bras"]=="25-final"]
+    seuils_jeu={"plateforme22":.09,"donjon20":.10,"caisses20":.11,"menus20":.18,
+                "tir20":.15,"esquive20":.10,"atelier22":.03,"salles22":.04,"inverse20":.04}
+    par_jeu=score["par_jeu"]
     conditions={"plan_complet":len(eps)==72 and len(plan)==36 and score["complet"] and hors["complet"],
                 "score_global":(score["M_core"] or 0)>=.10,"score_hors_menus":(hors["M_core"] or 0)>=.09,
                 "significatif":len(par_ref)==2 and all(r["ic95"] and r["ic95"][0]>0
@@ -110,7 +123,21 @@ def analyser25(dossier, antecedent23=None):
                 "majorite_globale":apparies["21-base"]["gagnees"]>18,
                 "majorite_hors_menus":apparies_hors["21-base"]["gagnees"]>16,
                 "refus_exceptions":not (m["refus"] or m["exceptions"] or m["substitutions_wait_150"]),
-                "latence":(m["p50_p95_acteur"]["p50"] or float("inf"))<=285}
+                "latence":(m["p50_p95_acteur"]["p50"] or float("inf"))<=285,
+                "cache":(m["cache_acteur"] or 0)>=.35,
+                "vues":(m["deux_vues_sur_jeux_temps_reel"] or 0)>.30,
+                "idle":m["idle_s_temps_reel_mediane"] is not None and m["idle_s_temps_reel_mediane"]<=18.,
+                "axes":not any(n for g,n in m["assertions_axes_par_jeu"].items() if g!="inverse20"),
+                "fuites_think":m["fuites_think"]==0,
+                "routes":(m["routes_longueur_moyenne"] or 0)>=3 and
+                         all(m["routes_chargees_par_jeu"].get(g,0)>0 for g in ("donjon20","caisses20")),
+                "genres":all(g in par_jeu and par_jeu[g]["moyenne"] is not None and
+                         (par_jeu[g]["moyenne"]>v if g in {"atelier22","salles22","inverse20"} else par_jeu[g]["moyenne"]>=v)
+                         for g,v in seuils_jeu.items()),
+                "endurance":len(endurance)==4 and all(e["decisions"]>0 and not e["refus_sdk"] and not e["exceptions"]
+                             and e["score_progress_30s"].get("4") is not None
+                             and e["score_local"]["raw"] is not None
+                             and e["score_local"]["raw"]>e["score_progress_30s"]["4"] for e in endurance)}
     resultat["promotion"]={"ok":all(conditions.values()),"conditions":conditions,
                            "apparie":apparies,"apparie_hors_menus":apparies_hors,
                            "reference23": "independent A20 campaign, paired by game and seed" if antecedent23 else None}
