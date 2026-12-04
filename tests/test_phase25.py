@@ -11,7 +11,7 @@ import pytest
 
 from agent.memoire25 import CarteSalles25, Memoire25, champs25, reponse_finale25
 from agent.perception25 import ControleurAxes25, Mouvement25, Perception25, Scene25, image25
-from agent.phase25 import AgentPhase25, Client25, commandes25
+from agent.phase25 import AgentPhase25, Client25, commandes25, suite_taps25
 from notebooks.generer_phase25 import code25
 
 
@@ -106,7 +106,7 @@ def test_hold_naturel_et_pre_lancement_avant_fin():
     ops=commandes25("hold ArrowRight+Space 800",False)
     action=a._envoyer(ops,observation(.2),sprite(600,400),.2,"actor")
     assert action.params["steps"][0]["duration_frames"]==16
-    action=a.step(observation(.6,left=.4,keys=("ArrowRight","Space")),[])
+    action=a.step(observation(.6,left=.56,keys=("ArrowRight","Space")),[])
     assert action.tool=="skip" and modele.debute.wait(2.)
     assert a.causes_episode["pipelined"]==1
     modele.finir.set()
@@ -249,3 +249,16 @@ def test_reponse_coupee_garde_uniquement_operations_entieres():
     assert not commandes25("hold ArrowRight 8",False,coupe=True)
     assert not commandes25("ROUTE: tap ArrowRight; tap ArrowLeft",False,coupe=True,route=True)
     assert len(commandes25("ROUTE: ArrowRight; ArrowLeft",False,route=True))==2
+
+def test_suite_de_taps_classable_sans_etiqueter_maintien_mixte():
+    assert suite_taps25(commandes25("tap ArrowDown; tap ArrowDown; tap ArrowRight",False))
+    assert not suite_taps25(commandes25("hold ArrowRight 400; tap ArrowUp",False))
+    assert not suite_taps25(commandes25("tap Space",False))
+    a=AgentPhase25()
+    a.dernier_t=2.
+    a.etat="playing"
+    a._envoyer(commandes25("tap ArrowRight; tap ArrowRight; tap ArrowUp",False),
+               observation(2.),sprite(610,400),2.,"actor")
+    a.perception.voir(sprite(610,400))
+    a._percevoir(observation(2.4,sprite(635,400)),sprite(635,400),2.4)
+    assert a.t_mouvement_discret==2.4

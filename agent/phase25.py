@@ -169,6 +169,10 @@ def jpeg25(image):
             b64encode(fichier.getvalue()).decode("ascii")}}
 
 
+def suite_taps25(ops):
+    return bool(ops) and all(op.nom=="appui" and op.touches[0] in CARDINALES25 for op in ops)
+
+
 def touche_simple25(ops):
     if len(ops) == 1 and len(ops[0].touches) == 1 and not ops[0].boutons and ops[0].n == 1:
         return ops[0].touches[0]
@@ -374,8 +378,8 @@ class AgentPhase25:
             self.continu_jusque=t+12.
         if self.etat=="playing" and t-self.t_envoi>=.18 and self.derniere_entree:
             bouge=scene.connue and 1<=scene.playfield_cells<=200
-            if (bouge and not scene.camera and len(self.dernier_ops)==1 and self.dernier_ops[0].nom=="appui"
-                    and touche in CARDINALES25 and t-self.t_envoi<=.44):
+            if (bouge and not scene.camera and suite_taps25(self.dernier_ops)
+                    and t-self.t_envoi<=.4+duree25(self.dernier_ops)/1000.):
                 self.t_mouvement_discret=t
             if bouge and any(op.nom=="tenir" for op in self.dernier_ops) and (held.get("keys") or held.get("buttons")):
                 if self.depart_motion!=self.t_envoi:
@@ -554,6 +558,11 @@ class AgentPhase25:
                 texte,coupe=resultat
                 self._compter("reponse_vide",not texte)
                 ops=commandes25(texte,self.avec_souris,route=role=="route",coupe=coupe)
+                if role=="route":
+                    ib=next((i for i,op in enumerate(ops) if (self.grille.pos,op.touches[0])
+                             not in self.grille.murs),len(ops))
+                    self._compter("routes_pas_deja_bloques",ib)
+                    ops=ops[ib:]
                 self._compter(role+"_valides",bool(ops))
                 if not ops:
                     self._compter(role+"_invalides")
@@ -572,12 +581,15 @@ class AgentPhase25:
             ops,self.dernier_reseau=self.dernier_reseau,None
             return self._envoyer(ops,obs,image,t,"actor")
 
-        if (not self.dernier_reseau and self.job25.future is None and
-                (reste<=0 or self.pipeline_continu25 and reste<=max(.35,self._latence()+.12)
-                 or danger or rupture)):
+        info=getattr(obs,"info",None) or {}
+        tick=(info.get("grid_frames") or 4)/(info.get("fps") or 20)
+        # Compare the time remaining at the next SDK decision with the prefetch horizon.
+        avant_fin=reste<=0 or self.pipeline_continu25 and reste-tick<=max(.35,self._latence()+.12)
+        if not self.dernier_reseau and self.job25.future is None and (avant_fin or danger or rupture):
             # Allow quiet games to admit a second observation before starting the next fast call.
-            if not (candidat_route and not calme and self.dernier_ops and self.dernier_ops[-1].nom=="appui"
-                    and t>=self.prochain_route and t-self.t_envoi<.7):
+            attendre_repos=(candidat_route and not calme and suite_taps25(self.dernier_ops)
+                            and t>=self.prochain_route and t-self.t_envoi<.65+duree25(self.dernier_ops)/1000.)
+            if not attendre_repos:
                 if reste>0:
                     self._compter("pipelined")
                 self._lancer(self.job25,image,t,"route" if calme and t>=self.prochain_route else "actor",danger=danger)
