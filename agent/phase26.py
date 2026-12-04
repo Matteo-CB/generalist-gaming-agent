@@ -205,6 +205,37 @@ def duree26(ops):
                150 if op.nom == "clic" else 800 for op in ops)
 
 
+def continuites26(ops):
+    """A program whose direction is not dropped by a tap: run and jump, strafe and dash.
+
+    "hold Right; tap Space; hold Right" keeps Right down while Space is pressed; a program that ends with a
+    tap after an open directional hold, or with a short timed hold of a direction held before, goes on
+    holding that direction until the next reply. Returns (program, taps bridged)."""
+    def directions(op):
+        return set(op.touches) & AXES26.keys() if op.nom == "tenir" else set()
+
+    programme, ponts = list(ops), 0
+    for i in range(1, len(ops)-1):
+        avant, tap, apres = ops[i-1:i+2]
+        if (directions(avant) and avant.touches == apres.touches and apres.nom == "tenir"
+                and avant.boutons == apres.boutons and tap.nom == "appui" and tap.n == 1
+                and not set(tap.touches) & set(avant.touches)):
+            programme[i] = replace(avant, touches=tuple(dict.fromkeys((*avant.touches, *tap.touches))), xy=None, ms=100)
+            ponts += 1
+    if len(ops) >= 2:
+        maintien, fin = ops[-2], ops[-1]
+        if (maintien.nom == "tenir" and maintien.ms is None and directions(maintien) and fin.nom == "appui"
+                and fin.n == 1 and not set(fin.touches) & set(maintien.touches)):
+            programme = [*programme[:-1], replace(maintien, touches=tuple(dict.fromkeys(
+                (*maintien.touches, *fin.touches))), xy=None, ms=100), replace(maintien, xy=None)]
+            ponts += 1
+        elif (directions(fin) and len(directions(fin)) == len(fin.touches) and fin.ms is not None
+              and 50 <= fin.ms <= 400 and any(directions(o) == directions(fin) and o.boutons == fin.boutons
+                                              for o in ops[:-1])):
+            programme.append(replace(fin, ms=None, xy=None))
+    return programme, ponts
+
+
 def taps26(ops):
     """The direction keys of a reply made only of taps, one entry per press; None otherwise."""
     touches = []
@@ -490,14 +521,14 @@ class AgentPhase26:
         fini = self.amorce.prendre()
         if fini is not None and fini[1] is None:
             self._compter("amorces_erreurs")
-        if self.amorce.future is not None or self.coach.future is not None or t-self.amorce_t < 1.:
+        if self.amorce.future is not None or self.coach.future is not None or t-self.amorce_t < 3.:
             return
         prefixe = self._entete(t)
         mesure = self.cache_vu                               # (prompt, cached) tokens of the last actor reply
         attendu = (len(self.fixe)+len(self.amorce_texte))/4.6
         rate = (mesure is not None and mesure[1] is not None and mesure[1] < .7*attendu
-                and t-self.amorce_t >= 2. and self.amorce_mesuree)
-        if prefixe.startswith(self.amorce_texte) and len(prefixe)-len(self.amorce_texte) < 480 and not rate \
+                and t-self.amorce_t >= 6. and self.amorce_mesuree)
+        if prefixe.startswith(self.amorce_texte) and len(prefixe)-len(self.amorce_texte) < 960 and not rate \
                 and self.amorce_tete == self._tete():
             return
         if rate:                                             # the point fell in the request's tail: move it
@@ -699,6 +730,9 @@ class AgentPhase26:
                     op = replace(op, touches=physiques)
             traduits.append(op)
         programme = traduits
+        if self._temps_reel(t) and len(programme) >= 2:
+            programme, ponts = continuites26(programme)
+            self._compter("taps_sur_maintien", ponts)
         if programme[-1].nom == "tenir" and programme[-1].ms is None:
             self.maintien = programme[-1]
             queue = max(650, round((self.declenchement()+.25)*1000), round((self.latence()+.50)*1000))

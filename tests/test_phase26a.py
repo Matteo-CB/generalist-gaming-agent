@@ -971,21 +971,38 @@ def test_amorce_du_prefixe_stable_pour_le_point_de_reprise_du_moteur():
     agent.step(_obs(1.4), [])
     assert len([a for a in client.appels if a[0] == "prime"]) == 1                   # nothing changed: not sent again
     agent.playbook = "PLAN: a new plan from the coach."
-    agent._amorcer(3.)
+    agent._amorcer(4.)
     _attendre(agent, "amorce")
     assert len([a for a in client.appels if a[0] == "prime"]) == 2                   # a new playbook: a new point
     agent.amorce.prendre()
     agent.journal.extend(f"hold ArrowRight {i} -> YOU moved +{i},+0\n" for i in range(300, 330))
-    agent._amorcer(6.)
+    agent._amorcer(8.)
     _attendre(agent, "amorce")
     assert len([a for a in client.appels if a[0] == "prime"]) == 3                   # the log grew by many lines
     agent.amorce.prendre()
     agent.cache_vu, agent.amorce_mesuree = (1000, 64), True                          # the engine kept almost nothing
-    agent._amorcer(9.)
+    agent._amorcer(15.)
     _attendre(agent, "amorce")
     assert agent.causes_episode["amorces_decalees"] == 1 and agent.amorce_variante == 1
     dernier = [a for a in client.appels if a[0] == "prime"][-1][2][1]["content"][0]["text"]
-    assert dernier == agent._entete(9.)                       # the point is moved by leaving the turn's first lines out
+    assert dernier == agent._entete(15.)                      # the point is moved by leaving the turn's first lines out
+
+
+def test_direction_conservee_pendant_un_tap_et_apres_lui():
+    from agent.phase26 import continuites26
+    programme, ponts = continuites26(lire26("hold ArrowRight; tap Space").brut)
+    assert ponts == 1 and [(o.nom, o.touches, o.ms) for o in programme] == [
+        ("tenir", ("ArrowRight",), None), ("tenir", ("ArrowRight", "Space"), 100), ("tenir", ("ArrowRight",), None)]
+    programme, ponts = continuites26(lire26("hold ArrowRight 300; tap Space; hold ArrowRight 300").brut)
+    assert ponts == 1 and programme[1].touches == ("ArrowRight", "Space") and programme[-1].ms is None
+    assert continuites26(lire26("tap Space; tap Enter").brut) == (list(lire26("tap Space; tap Enter").brut), 0)
+    agent, _ = _agent()
+    agent.etat, agent.autonome_jusque = "playing", 99.
+    action = agent._envoyer_brut(list(lire26("hold ArrowRight; tap Space").brut), None, 1., "actor")
+    pas = action.params["steps"]
+    assert all("ArrowRight" in s["keys"] for s in pas[:-1]) and any("Space" in s["keys"] for s in pas)
+    assert pas[-2]["keys"] == ["ArrowRight"] and pas[-2]["duration_frames"] >= 13      # it runs on after the jump
+    assert action.meta["commande26"] == "hold ArrowRight; tap Space" and agent.maintien is not None
 
 
 def test_journal_draine_par_blocs_et_lignes_bornees():

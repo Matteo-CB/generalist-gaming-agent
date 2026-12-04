@@ -18,7 +18,7 @@ IMAGE = "mcr.microsoft.com/playwright/python:v1.52.0-noble"
 CAMPAGNES = {"23-cycle1":180, "23-cycle2":210, "24-smoke":25, "24-cycle1":210,
              "24-cycle2":270, "24-public":25,
              "25-smoke":25, "25-cycle1":210, "25-cycle2":240, "25-public":25,
-             "26-smoke":25, "26-cycle1":210, "26-cycle2":240, "26-public":25}
+             "26-smoke":25, "26-cycle1":210, "26-cycle2":215, "26-public":25}
 
 
 def reservation25(api, chemin, tarif):
