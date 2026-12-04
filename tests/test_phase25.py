@@ -307,3 +307,62 @@ def test_continuite_du_tap_entre_maintien_identique_sans_reduire_les_durees():
     action=a._envoyer(autre,observation(.4),sprite(610,400),.4,"actor")
     assert ["ArrowRight","Space"] not in [s["keys"] for s in action.params["steps"]]
     assert a.maintien_actif is None
+
+
+def test_boucle_stable_avertit_sans_inventer_effet_ni_modifier_action():
+    a=AgentPhase25()
+    a.etat="playing"
+    a.epoque=9
+    for _ in range(5):
+        a.journal.append({"epoque":9,"cmd":"tap ArrowRight","scene":Scene25(connue=True)})
+    assert "did not change" in a._boucle25(9.)
+    ops=commandes25("tap ArrowLeft",False)
+    recu=a._envoyer(ops,observation(9.),sprite(610,400),9.,"actor")
+    assert recu.tool=="press_key" and recu.params["key"]=="ArrowLeft"
+    a.epoque+=1
+    assert a._boucle25(10.)==""
+    for _ in range(5):
+        a.journal.append({"epoque":10,"cmd":"hold w 200; hold a 200","scene":Scene25(100,connue=True)})
+    assert a._boucle25(30.)==""
+    a.memoire.score=0.
+    assert "has not advanced" in a._boucle25(30.)
+    a.memoire.gain_t=29.
+    assert not a._boucle25(30.)
+
+
+def test_coach_priorise_preuve_et_test_joue_une_fois():
+    from agent.phase25 import STRATEGE25, signature_essai25
+
+    a=AgentPhase25()
+    a.etat="playing"
+    vue=sprite(610,400)
+    essai="tap ArrowRight => see whether player moves"
+    texte="STATE: playing\nHUD: score=0\nPHASE: Reach open space.\nPLAN: Inspect the next tile.\nTEST: "+essai
+    assert "STATE, HUD, PHASE, PLAN" in STRATEGE25
+    def reponse():
+        a.coach.lancer((a.index_partie,a.epoque,1.,"coach"),lambda: (texte,False))
+        a.coach.fil.join(1.)
+        a._traiter_coach(vue,2.)
+    reponse()
+    assert a.memoire.champs["TEST"]==essai
+    ops=commandes25("tap ArrowRight",False)
+    a._envoyer(ops,observation(2.),vue,2.,"actor")
+    assert a.tests_tentes[-1]==signature_essai25(ops)
+    assert a.causes_episode["tests_joues"]==1 and "TEST" not in a.memoire.champs
+    reponse()
+    assert "TEST" not in a.memoire.champs
+
+
+def test_observation_hud_affine_no_effect_sans_inventer_un_deplacement():
+    a=AgentPhase25()
+    a.etat="playing"
+    a.t_envoi=1.
+    a.derniere_entree={"scene":Scene25(connue=True)}
+    class ObservationFixe:
+        def voir(self,image,repos):
+            return Scene25(0,2,connue=True)
+    a.perception=ObservationFixe()
+    vue=sprite(610,400)
+    a._percevoir(observation(1.4),vue,1.4)
+    assert a.derniere_entree["scene"].hud_cells==2
+    assert a.derniere_entree["scene"].playfield_cells==0

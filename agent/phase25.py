@@ -43,12 +43,15 @@ ACTEUR25 = (
 )
 STRATEGE25 = (
     "Read the visible scene and identify the earliest prerequisite that actually prevents progress. "
-    "Compare THEN and NOW if provided. Use the brief for controls; do not infer an inverted axis from "
-    "camera panning, gravity or autonomous objects. Do not prescribe long stationary fire when movement is available. "
-    "Write one key-value per line using only STATE, HUD, SCORING, PHASE, NEVER_DO, PLAN, TEST. "
-    "STATE is menu, playing or over. HUD quotes only readable values; write score=N only if visible. "
+    "Compare THEN and NOW if provided. If stuck, identify a different immediate action and outcome to verify. "
+    "When controls are unclear, propose one short isolated legal input, then inspect the player. Never infer "
+    "an axis from camera motion, gravity or autonomous objects. Avoid long stationary fire when moving is possible. "
+    "After thinking, begin immediately with one line per field in this order: STATE, HUD, PHASE, PLAN, "
+    "then optional TEST, SCORING, NEVER_DO. STATE is menu, playing or over. "
+    "HUD quotes only readable values; write score=N only if visible. "
     "SCORING explains the observed scoring mechanic. PHASE gives one immediate verifiable prerequisite and goal. "
-    "NEVER_DO is a confirmed harmful action. PLAN is complete, at most 260 characters, omit if unverified. "
+    "NEVER_DO is a confirmed harmful action. PLAN states the next executable step and how to verify it. "
+    "Keep PLAN within 260 characters and omit it when unverified. "
     "TEST is a short DSL action at most 800 ms followed by => and the expected result, or none. "
     "Write concise finished sentences and omit uncertain fields. Pointer verb is aim X Y, which only moves the cursor."
 )
@@ -169,6 +172,10 @@ def jpeg25(image):
             b64encode(fichier.getvalue()).decode("ascii")}}
 
 
+def signature_essai25(ops):
+    return tuple((o.nom,o.touches,o.xy,o.xy2,o.boutons,o.n,o.texte) for o in ops)
+
+
 def portes_direction25(op):
     return set(op.touches).intersection(CARDINALES25) if op.nom=="tenir" else set()
 
@@ -238,6 +245,8 @@ class AgentPhase25:
         self.menu_correctifs = Counter()
         self.causes_episode = Counter()
         self.dernier_score = None
+        self.signature_test = ()
+        self.tests_tentes = deque(maxlen=16)
 
     def _compter(self, champ, n=1):
         self.causes_episode[champ] += n
@@ -285,6 +294,22 @@ class AgentPhase25:
         self.menu_correctifs.clear()
         self._invalider(nouvel_espace=True)
 
+    def _boucle25(self,t):
+        if self.etat!="playing":
+            return ""
+        observes=[e for e in list(self.journal)[-8:] if e["scene"] is not None and e["epoque"]==self.epoque]
+        if len(observes)<4:
+            return ""
+        mini=observes[-4:]
+        commandes=Counter(e["cmd"] for e in observes)
+        if all(e["scene"].playfield_cells==0 for e in mini) and len({e["cmd"] for e in mini})<=2:
+            return "Recent repeated inputs did not change the playfield. Try a different legal action."
+        cmd,n=commandes.most_common(1)[0]
+        if (n>=5 and ";" in cmd and self.memoire.score is not None
+                and t-max(self.memoire.gain_t,self.carte.nouveau_t)>=22.):
+            return "The same sequence has not advanced score or room. Change its first action and check the next frame."
+        return ""
+
     def _messages(self, image, t, role, *, raison="", danger=False):
         texte = self.fixe if role != "coach" else "\n".join(filter(None, (STRATEGE25, CLAVIER_VIF25,
             SOURIS_VIF25 if self.avec_souris else "", "GOAL: "+self.fixe.split("\nGOAL: ",1)[-1])))
@@ -303,8 +328,15 @@ class AgentPhase25:
                 f"{x},{y}" for (x,y), n in self.menu_echecs.items() if n >= 2))
         if role == "actor" and self.etat=="playing" and t>max(self.autonome_jusque,self.camera_jusque,self.continu_jusque):
             dyn.append("On a still scene, prefer one tap to test a grid step. Use a hold if there is continuous movement.")
+        if not danger:
+            rappel=self._boucle25(t)
+            if rappel:
+                dyn.append("STALL: "+rappel)
+                self._compter("alertes_repetition")
         if role == "route":
             dyn.extend((self.grille.texte(self.directions), ROUTE25))
+        elif role == "actor" and self.repos_n>=2 and not self._temps_reel(t) and self.grille.murs and not danger:
+            dyn.append(self.grille.texte(self.directions))
         elif role == "coach":
             dyn.append("Strategic review: "+raison)
         elif danger:
@@ -355,8 +387,16 @@ class AgentPhase25:
                     champs = {k:v for k,v in champs.items() if not any(
                         not m[1] or int(m[1]) >= 400 for m in TIR_IMMOBILE25.finditer(v))}
                 essai = champs.get("TEST","").split("=>")
-                if len(essai) != 2 or not (ops := commandes25(essai[0].strip(),self.avec_souris)) or duree25(ops)>800:
+                signature=()
+                if len(essai)==2 and (ops:=commandes25(essai[0].strip(),self.avec_souris)) and duree25(ops)<=800:
+                    signature=signature_essai25(ops)
+                if signature and signature not in self.tests_tentes:
+                    self.signature_test=signature
+                else:
                     champs.pop("TEST",None)
+                    if "TEST" in sortie:
+                        self.memoire.champs.pop("TEST",None)
+                        self.signature_test=()
                 self.memoire.integrer(champs,t)
                 self._compter("stratege_utiles",bool(champs))
                 self._compter("plans_stratege", "PLAN" in champs)
@@ -396,7 +436,8 @@ class AgentPhase25:
             if not retour.get("ok",True):
                 self.derniere_entree = None
             elif (scene.connue and self.derniere_entree["scene"] is None
-                  or self.derniere_entree["scene"] and scene.playfield_cells>self.derniere_entree["scene"].playfield_cells):
+                  or self.derniere_entree["scene"] and (scene.playfield_cells,scene.hud_cells)>
+                     (self.derniere_entree["scene"].playfield_cells,self.derniere_entree["scene"].hud_cells)):
                 self.derniere_entree["scene"] = scene
         if scene.camera:
             self.camera_jusque=t+1.2
@@ -518,12 +559,18 @@ class AgentPhase25:
                 "no_effect" if not scene.playfield_cells else "local_move" if scene.playfield_cells<=16 else "motion")
             self._compter("effet_"+effet)
         self.dernier_ops,self.t_envoi=ops,t
-        e={"cmd":ecrire21(ops),"scene":None,"clic":ops[0].xy if len(ops)==1 and ops[0].nom=="clic" else None,
+        e={"cmd":ecrire21(ops),"scene":None,"epoque":self.epoque,
+           "clic":ops[0].xy if len(ops)==1 and ops[0].nom=="clic" else None,
            "menu":self.etat!="playing","retour_menu":False}
         self.derniere_entree=e
         self.journal.append(e)
         if (xy:=next((x.xy2 or x.xy for x in reversed(ops) if x.xy),None)) is not None:
             self.cible,self.t_cible=xy,t
+        if self.signature_test and self.signature_test==signature_essai25(ops) and action.tool!="skip":
+            self.tests_tentes.append(self.signature_test)
+            self.signature_test=()
+            self.memoire.champs.pop("TEST",None)
+            self._compter("tests_joues")
         action.meta.update(phase25=role,commande25=e["cmd"])
         return action
 
