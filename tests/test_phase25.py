@@ -262,3 +262,32 @@ def test_suite_de_taps_classable_sans_etiqueter_maintien_mixte():
     a.perception.voir(sprite(610,400))
     a._percevoir(observation(2.4,sprite(635,400)),sprite(635,400),2.4)
     assert a.t_mouvement_discret==2.4
+
+def test_attente_finale_predite_sans_couper_le_dernier_maintien():
+    a=AgentPhase25()
+    a.etat="playing"
+    a.camera_jusque=10.
+    a.dernier_ops=commandes25("hold ArrowRight 800; wait 1000",False)
+    obs=observation(.2)
+    obs.frame=4
+    obs.program=[{"keys":["ArrowRight"],"end_frame":16},{"keys":[],"end_frame":36}]
+    assert a._reste_utile(obs,1.6,.2)==pytest.approx(.6)
+    obs.frame=16
+    assert a._reste_utile(obs,1.,.8)==0
+    a.dernier_ops=commandes25("wait 1000",False)
+    assert a._reste_utile(obs,1.,.8)==1.
+
+
+def test_tap_terminal_conserve_le_maintien_ouvert():
+    a=AgentPhase25()
+    a.etat="playing"
+    a.camera_jusque=10.
+    ops=commandes25("hold ArrowRight; tap Space",False)
+    action=a._envoyer(ops,observation(.2),sprite(610,400),.2,"actor")
+    etapes=action.params["steps"]
+    assert ["ArrowRight","Space"] in [e["keys"] for e in etapes]
+    assert etapes[-2]["keys"]==["ArrowRight"] and etapes[-2]["duration_frames"]>=13
+    recu=a._envoyer(commandes25("hold ArrowRight 800; tap Space",False),
+                   observation(.4),sprite(610,400),.4,"actor")
+    assert recu.params["steps"][0]["duration_frames"]==16
+    assert a.maintien_actif is None

@@ -204,6 +204,7 @@ class AgentPhase25:
         self.reserve, self.point, self.cible, self.t_cible = [], None, None, -10.
         self.dernier_danger = False
         self.dernier_ops, self.derniere_entree, self.t_envoi = [], None, -10.
+        self.maintien_actif = None
         self.repos_t, self.repos_n, self.autonome_jusque = None, 0, -1.
         self.camera_jusque, self.vertical_jusque, self.prochain_route = -1., -1., 0.
         self.continu_jusque, self.depart_motion, self.evidence_continue = -1., None, 0
@@ -449,16 +450,40 @@ class AgentPhase25:
                 return [alternative]
         return ops
 
+    def _temps_reel(self,t):
+        return self.etat=="playing" and t<=max(self.autonome_jusque,self.camera_jusque,self.continu_jusque)
+
+    def _reste_utile(self,obs,reste,t):
+        if (not self._temps_reel(t) or len(self.dernier_ops)<2 or self.dernier_ops[-1].nom!="attendre"
+                or not any(o.nom=="tenir" for o in self.dernier_ops)):
+            return reste
+        programme=getattr(obs,"program",None)
+        frame=getattr(obs,"frame",None)
+        if not programme or frame is None:
+            return reste
+        fins=[s["end_frame"] for s in programme if (s.get("keys") or s.get("buttons")) and "end_frame" in s]
+        fps=(getattr(obs,"info",None) or {}).get("fps") or 20
+        return min(reste,max(0.,(max(fins,default=frame)-frame)/fps))
+
     def _envoyer(self, ops, obs, image, t, role):
         if role!="route":
             ops=self._clic_menu(ops)
         info = getattr(obs,"info",None) or {}
         w,h = info.get("width") or image.width, info.get("height") or image.height
-        programme = ops
-        if ops[-1].nom=="tenir" and ops[-1].ms is None:
+        programme=ops
+        self.maintien_actif=None
+        if self._temps_reel(t) and len(ops)>=2:
+            maintien,tap=ops[-2:]
+            if (maintien.nom=="tenir" and maintien.ms is None and tap.nom=="appui" and tap.n==1
+                    and set(maintien.touches).intersection(CARDINALES25) and not set(tap.touches).intersection(maintien.touches)):
+                touche=tuple(dict.fromkeys((*maintien.touches,*tap.touches)))
+                programme=[*ops[:-1],replace(maintien,touches=touche,ms=100),maintien]
+                self._compter("taps_sur_maintien")
+        if programme[-1].nom=="tenir" and programme[-1].ms is None:
+            self.maintien_actif=programme[-1]
             # One additional SDK tick can pass before a freshly returned action applies.
             duree=max(650,round((self._latence()+.50)*1000))
-            programme=[*ops[:-1],replace(ops[-1],ms=duree)]
+            programme=[*programme[:-1],replace(programme[-1],ms=duree)]
             self._compter("holds_ouverts")
         action,_,self.point=compiler21(programme,w,h,self.point)
         if self.derniere_entree is not None and (scene:=self.derniere_entree["scene"]) is not None:
@@ -576,15 +601,18 @@ class AgentPhase25:
                     return self._envoyer([self.route.prochain(t)],obs,image,t,"route")
                 else:
                     self.dernier_reseau=ops
-        ouvert=bool(self.dernier_ops and self.dernier_ops[-1].nom=="tenir" and self.dernier_ops[-1].ms is None)
-        if self.dernier_reseau and (reste<=.22 or ouvert or rupture or danger):
+        ouvert=self.maintien_actif is not None
+        reste_utile=self._reste_utile(obs,reste,t)
+        if self.dernier_reseau and (reste_utile<=.22 or ouvert or rupture or danger):
+            if reste-reste_utile>.2:
+                self._compter("attentes_finales_replanifiees")
             ops,self.dernier_reseau=self.dernier_reseau,None
             return self._envoyer(ops,obs,image,t,"actor")
 
         info=getattr(obs,"info",None) or {}
         tick=(info.get("grid_frames") or 4)/(info.get("fps") or 20)
         # Compare the time remaining at the next SDK decision with the prefetch horizon.
-        avant_fin=reste<=0 or self.pipeline_continu25 and reste-tick<=max(.35,self._latence()+.12)
+        avant_fin=reste_utile<=0 or self.pipeline_continu25 and reste_utile-tick<=max(.35,self._latence()+.12)
         if not self.dernier_reseau and self.job25.future is None and (avant_fin or danger or rupture):
             # Allow quiet games to admit a second observation before starting the next fast call.
             attendre_repos=(candidat_route and not calme and suite_taps25(self.dernier_ops)
@@ -595,7 +623,7 @@ class AgentPhase25:
                 self._lancer(self.job25,image,t,"route" if calme and t>=self.prochain_route else "actor",danger=danger)
         if (ouvert and 0 < reste <= .21 and self.job25.future is not None
                 and self.etat=="playing" and not danger and not rupture):
-            op=self.dernier_ops[-1]
+            op=self.maintien_actif
             if set(op.touches)==set(held.get("keys") or ()) and set(op.boutons)==set(held.get("buttons") or ()):
                 info=getattr(obs,"info",None) or {}
                 w,h=info.get("width") or image.width,info.get("height") or image.height
