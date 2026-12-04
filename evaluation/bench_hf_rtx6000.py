@@ -42,6 +42,8 @@ LICENSED_MODEL_DIR = Path("/work/a20/model")
 PORT = 19010
 CAMPAIGNS24 = ("24-smoke", "24-cycle1", "24-cycle2", "24-public")
 CAMPAIGNS25 = ("25-smoke", "25-cycle1", "25-cycle2", "25-public")
+CAMPAIGNS26 = ("26-smoke", "26-cycle1", "26-cycle2", "26-public")
+SMOKE26 = ("plateforme22", "atelier22", "inverse20", "tir20")
 PORT_DIAGNOSTIC24 = 19011
 
 
@@ -102,6 +104,13 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
             codes = {"21-base": code21(), "25-final": code25(mode_reflechi=not micro)}
         else:
             codes = {"25-final": code25(mode_reflechi=not micro)}
+    elif campaign in CAMPAIGNS26:
+        from notebooks.generer_phase26 import code_bras26
+
+        bras = {"26-smoke": ("26a-macro",), "26-cycle1": ("26a-core", "26a-macro"),
+                "26-cycle2": ("26a-final",), "26-public": ("26a-final",)}[campaign]
+        codes = {**({"21-base": code21()} if campaign in ("26-cycle1", "26-cycle2") else {}),
+                 **{nom: code_bras26(nom) for nom in bras}}
     else:
         raise ValueError(f"Unknown campaign: {campaign}")
     fichiers = {}
@@ -169,7 +178,9 @@ def load_agent(root, arm, expected, observation_client):
     module = ModuleType("hf_rtx_"+arm.replace("-", "_"))
     sys.modules[module.__name__] = module
     exec(compile(source, str(path), "exec"), module.__dict__)
-    if arm.startswith("25-"):
+    if arm.startswith("26"):
+        client_type = module.Client26
+    elif arm.startswith("25-"):
         client_type = module.Client25
     elif arm.startswith("24-"):
         client_type = module.Client24
@@ -226,7 +237,7 @@ class LocalInference:
                "messages":messages,"calm":calm,"max_tokens":data["max_tokens"],
                "thinking":data.get("chat_template_kwargs",{}).get("enable_thinking",False),
                "view_dt_s":self.view_dt_s if role=="actor" else None}
-        if self.episode.startswith("25-"):
+        if self.episode.startswith(("25-", "26")):
             row["t"] = float(req.get_header("X-gga-observation-time") or self.t)
             dt = req.get_header("X-gga-view-delta")
             row["view_dt_s"] = float(dt) if dt else None
@@ -241,7 +252,7 @@ class LocalInference:
             choice = obj["choices"][0]
             message = choice["message"]
             reply = message.get("content") or message.get("reasoning_content") or ""
-            if self.episode.startswith(("24-", "25-")):
+            if self.episode.startswith(("24-", "25-", "26")):
                 content = message.get("content") or ""
                 marker = content.lower().rfind("</think>")
                 if marker >= 0:
@@ -428,8 +439,25 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
     await page.wait_for_function("typeof globalThis.__ggaGroundTruthRead === 'function'")
     await page.evaluate("globalThis.ggaBenchStart = performance.now()")
     clock = time.monotonic()
-    inputs = InputProgram(page,clock,check,strict_grid=manifest.get("campaign") in (*CAMPAIGNS24, *CAMPAIGNS25))
+    inputs = InputProgram(page,clock,check,strict_grid=manifest.get("campaign") in (
+        *CAMPAIGNS24, *CAMPAIGNS25, *CAMPAIGNS26))
     retour, frames = {}, []
+    # The official harness hands out every frame since the previous grid point (20 per second). Arms that read
+    # them get them here from the browser's own frame stream; the others keep the single grid screenshot.
+    flux, session = [], None
+    if arm.startswith("26"):
+        session = await context.new_cdp_session(page)
+
+        async def recu(evenement):
+            flux.append((time.monotonic()-clock, base64.b64decode(evenement["data"])))
+            del flux[:-16]
+            try:
+                await session.send("Page.screencastFrameAck", {"sessionId": evenement["sessionId"]})
+            except Exception:
+                pass
+
+        session.on("Page.screencastFrame", lambda evenement: asyncio.ensure_future(recu(evenement)))
+        await session.send("Page.startScreencast", {"format": "jpeg", "quality": 80, "everyNthFrame": 1})
 
     def decision(obs):
         debut_cpu = time.thread_time()
@@ -442,6 +470,13 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
             t = frame/FPS
             take = time.monotonic()
             jpg = await page.screenshot(type="jpeg",quality=80, timeout=5000)
+            if session is not None:
+                frames = []
+                for k in range(GRID-1, 0, -1):
+                    cible = t-k/FPS
+                    proche = min(flux, key=lambda x: abs(x[0]-cible), default=None)
+                    if proche is not None and abs(proche[0]-cible) <= .5/FPS:
+                        frames.append((round(cible, 4), proche[1]))
             frames.append((t,jpg))
             program = [x for x in inputs.program if x["end_frame"]>frame]
             left = max((x["end_frame"] for x in program), default=frame)-frame
@@ -452,7 +487,7 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
                            program=program,last_action=retour,frame=frame)
             frames = frames[-4:]
             transport.t = t
-            if not arm.startswith("25-") and arm!="21-base":
+            if not arm.startswith(("25-", "26")) and arm!="21-base":
                 bas,haut = (.30,1.35) if agent.fenetre_vues_large else (.45,.75)
                 ages = [t-quand for quand,_ in reversed(agent.images)
                         if bas <= t-quand <= haut and quand>=max(agent.rupture_t,agent.mort_t)]
@@ -462,7 +497,7 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
                 action, cpu_ms = await asyncio.to_thread(decision, obs)
                 ms = (time.monotonic()-take)*1000
                 retour = await inputs.envoyer(action,frame,ms/1000)
-                exceptions += action.meta.get("phase22")=="erreur"
+                exceptions += action.meta.get("phase22")=="erreur" or action.meta.get("phase26")=="erreur"
                 ticks.add({"episode":ident,"t":t,"tool":action.tool,"params":action.params,"meta":action.meta,
                            "step_ms":ms,"cpu_ms":cpu_ms,"refused":False,"program_left_s":left/FPS,
                            "application_frame":retour.get("frame")})
@@ -481,7 +516,9 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
             inputs.active_time+=max(0.,min(time.monotonic(),clock+duration)-inputs.active_since)
         await inputs.fermer()
         await context.close()
-        if agent.coach.fil is not None:
+        if arm.startswith("26"):
+            await asyncio.to_thread(agent.fermer)
+        elif agent.coach.fil is not None:
             await asyncio.to_thread(agent.coach.fil.join, 46)
         if arm.startswith("24-") and agent.job24.fil is not None:
             await asyncio.to_thread(agent.job24.fil.join, 9)
@@ -489,7 +526,8 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
             await asyncio.to_thread(agent.job25.fil.join, 17)
     raw = lecteur["raw"]
     score = None if raw is None else min(1.,max(0.,raw/spec["scoring"]["reference"]))
-    stats = agent.bilan25() if arm.startswith("25-") else agent.bilan21() if arm=="21-base" else agent.bilan22()
+    stats = (agent.bilan26() if arm.startswith("26") else agent.bilan25() if arm.startswith("25-")
+             else agent.bilan21() if arm=="21-base" else agent.bilan22())
     return {"id":ident,"bras":arm,"jeu":game,"graine":seed,"budget_s":duration,"dernier_t_s":transport.t,
             "endurance":duration>SECONDS, "score_progress_30s":lecteur["progress"],
             "rendu":{"game_s":duration},"refus_sdk":refus,"decisions":decisions,"exceptions":exceptions,
@@ -503,15 +541,17 @@ def plan(manifest, smoke):
     if smoke:
         return [("22-plus",SMOKE_GAME,SEEDS[0],SECONDS)]
     campaign = manifest.get("campaign")
-    if campaign in ("24-public", "25-public"):
+    if campaign in ("24-public", "25-public", "26-public"):
         raise ValueError("Public games use the official SDK on the authenticated client's computer")
     if campaign == "24-smoke":
         return [(bras, jeu, SEEDS[0], SECONDS) for jeu in ("donjon20", "atelier22")
                 for bras in manifest["arms"]]
     if campaign == "25-smoke":
         return [("25-full",jeu,SEEDS[0],SECONDS) for jeu in ("donjon20","atelier22","plateforme22")]
+    if campaign == "26-smoke":
+        return [("26a-macro",jeu,SEEDS[0],SECONDS) for jeu in SMOKE26]
     seeds = SEEDS
-    if campaign in ("24-cycle1", "24-cycle2", "25-cycle1", "25-cycle2"):
+    if campaign in ("24-cycle1", "24-cycle2", "25-cycle1", "25-cycle2", "26-cycle1", "26-cycle2"):
         seeds = (*SEEDS,40509) if campaign.endswith("cycle1") else (*SEEDS,40509,40510)
     jobs = []
     arms = tuple(manifest.get("arms", ARMS))
@@ -526,6 +566,8 @@ def plan(manifest, smoke):
         jobs.extend(("24-final", jeu, 61073, 300) for jeu in ("esquive20", "tir20", "donjon20", "atelier22"))
     if campaign == "25-cycle2":
         jobs.extend(("25-final", jeu, 61073, 300) for jeu in ("esquive20", "tir20", "donjon20", "atelier22"))
+    if campaign == "26-cycle2":
+        jobs.extend(("26a-final", jeu, 61073, 300) for jeu in ("esquive20", "tir20", "donjon20", "atelier22"))
     return jobs
 
 
@@ -603,7 +645,7 @@ async def run(root, out, manifest, smoke, publish):
             d["episodes"].append(e)
             write_json(out/"duel.json",d)
             print(json.dumps({k:v for k,v in e.items() if k not in ("stats",)},ensure_ascii=False),flush=True)
-            if smoke or manifest["campaign"] in {"24-smoke","25-smoke"} or len(d["episodes"])%3==0:
+            if smoke or manifest["campaign"] in {"24-smoke","25-smoke","26-smoke"} or len(d["episodes"])%3==0:
                 await asyncio.to_thread(publish)
         await browser.close()
     if smoke:
@@ -632,7 +674,8 @@ def main():
     parser.add_argument("--private-repo")
     parser.add_argument("--run-id")
     parser.add_argument("--smoke",action="store_true")
-    parser.add_argument("--campaign", choices=("22", "23-cycle1", "23-cycle2", *CAMPAIGNS24, *CAMPAIGNS25), default="22")
+    parser.add_argument("--campaign", choices=("22", "23-cycle1", "23-cycle2", *CAMPAIGNS24, *CAMPAIGNS25,
+                                               *CAMPAIGNS26), default="22")
     parser.add_argument("--micro", action="store_true")
     parser.add_argument("--multi", action="store_true")
     parser.add_argument("--engine-profile", choices=("a20","a24"), default="a20")
@@ -656,7 +699,7 @@ def main():
     try:
         proc = serve(manifest,out)
         publish()
-        if manifest["campaign"] in {"24-public", "25-public"}:
+        if manifest["campaign"] in {"24-public", "25-public", "26-public"}:
             proxy_diagnostic24()
         else:
             asyncio.run(run(root,out,manifest,args.smoke,publish))

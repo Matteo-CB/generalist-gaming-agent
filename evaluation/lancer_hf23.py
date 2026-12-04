@@ -17,7 +17,8 @@ from evaluation.bench_hf_rtx6000 import PORT_DIAGNOSTIC24, pack
 IMAGE = "mcr.microsoft.com/playwright/python:v1.52.0-noble"
 CAMPAGNES = {"23-cycle1":180, "23-cycle2":210, "24-smoke":25, "24-cycle1":210,
              "24-cycle2":270, "24-public":25,
-             "25-smoke":25, "25-cycle1":210, "25-cycle2":240, "25-public":25}
+             "25-smoke":25, "25-cycle1":210, "25-cycle2":240, "25-public":25,
+             "26-smoke":25, "26-cycle1":210, "26-cycle2":240, "26-public":25}
 
 
 def reservation25(api, chemin, tarif):
@@ -59,7 +60,7 @@ def main():
         raise ValueError("Commit or move local changes before packaging")
     revision = lire_git("rev-parse","HEAD")
     phase = args.campagne.split("-",1)[0]
-    profil = f"-{args.engine_profile}" if phase in {"24","25"} else ""
+    profil = f"-{args.engine_profile}" if phase in {"24","25","26"} else ""
     run = f"{args.campagne}{profil}-{revision[:7]}"
     work = args.dossier.resolve()
     if work.is_relative_to(root):
@@ -81,7 +82,7 @@ def main():
     tarif = materiel.unit_cost_usd
     minutes = CAMPAGNES[args.campagne]
     timeout = f"{minutes}m"
-    exposition = args.campagne in {"24-public","25-public"}
+    exposition = args.campagne in {"24-public","25-public","26-public"}
     reserve = (tarif + (.01/60 if exposition else 0.)) * minutes
     if phase=="24":
         plafond=28.
@@ -89,6 +90,9 @@ def main():
     elif phase=="25":
         plafond=24.
         reservees=sum(reservation25(api,p,tarif) for p in work.glob("launch-25-*.json"))
+    elif phase=="26":
+        plafond=20.
+        reservees=sum(reservation25(api,p,tarif) for p in work.glob("launch-26-*.json"))
     else:
         plafond=25.
         if args.cout_deja_reserve is None:
