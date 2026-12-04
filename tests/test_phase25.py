@@ -291,3 +291,19 @@ def test_tap_terminal_conserve_le_maintien_ouvert():
                    observation(.4),sprite(610,400),.4,"actor")
     assert recu.params["steps"][0]["duration_frames"]==16
     assert a.maintien_actif is None
+
+def test_continuite_du_tap_entre_maintien_identique_sans_reduire_les_durees():
+    a=AgentPhase25()
+    a.etat="playing"
+    a.camera_jusque=10.
+    ops=commandes25("hold ArrowRight 150; tap Space; hold ArrowRight 200",False)
+    action=a._envoyer(ops,observation(.2),sprite(610,400),.2,"actor")
+    etapes=action.params["steps"]
+    assert [s["duration_frames"] for s in etapes[:3]]==[3,2,4]
+    assert [s["keys"] for s in etapes[:3]]==[["ArrowRight"],["ArrowRight","Space"],["ArrowRight"]]
+    assert etapes[-2]["keys"]==["ArrowRight"] and etapes[-2]["duration_frames"]>=13
+    assert a.maintien_actif.touches==("ArrowRight",)
+    autre=commandes25("hold ArrowLeft 150; tap Space; hold ArrowRight 200",False)
+    action=a._envoyer(autre,observation(.4),sprite(610,400),.4,"actor")
+    assert ["ArrowRight","Space"] not in [s["keys"] for s in action.params["steps"]]
+    assert a.maintien_actif is None

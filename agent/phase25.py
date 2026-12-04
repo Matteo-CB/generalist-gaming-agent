@@ -169,6 +169,30 @@ def jpeg25(image):
             b64encode(fichier.getvalue()).decode("ascii")}}
 
 
+def portes_direction25(op):
+    return set(op.touches).intersection(CARDINALES25) if op.nom=="tenir" else set()
+
+
+def continuites25(ops):
+    programme=list(ops)
+    taps=0
+    for i in range(1,len(ops)-1):
+        avant,tap,apres=ops[i-1:i+2]
+        if (portes_direction25(avant) and avant.touches==apres.touches and apres.nom=="tenir"
+                and avant.boutons==apres.boutons and tap.nom=="appui" and tap.n==1
+                and not set(tap.touches).intersection(avant.touches)):
+            programme[i]=replace(avant,touches=tuple(dict.fromkeys((*avant.touches,*tap.touches))),xy=None,ms=100)
+            taps+=1
+    fin=ops[-1]
+    direction=portes_direction25(fin)
+    if (len(ops)>1 and direction and len(direction)==len(fin.touches) and fin.ms is not None
+            and 50<=fin.ms<=400 and any(portes_direction25(o)==direction and o.boutons==fin.boutons
+                                        for o in ops[:-1])):
+        # Keep the explicit step exactly as given. Bridge the next inference with its same directional state.
+        programme.append(replace(fin,ms=None,xy=None))
+    return programme,taps
+
+
 def suite_taps25(ops):
     return bool(ops) and all(op.nom=="appui" and op.touches[0] in CARDINALES25 for op in ops)
 
@@ -473,6 +497,9 @@ class AgentPhase25:
         programme=ops
         self.maintien_actif=None
         if self._temps_reel(t) and len(ops)>=2:
+            programme,taps=continuites25(ops)
+            self._compter("taps_encadres_en_continu",taps)
+            self._compter("relais_direction_compose",len(programme)>len(ops))
             maintien,tap=ops[-2:]
             if (maintien.nom=="tenir" and maintien.ms is None and tap.nom=="appui" and tap.n==1
                     and set(maintien.touches).intersection(CARDINALES25) and not set(tap.touches).intersection(maintien.touches)):
