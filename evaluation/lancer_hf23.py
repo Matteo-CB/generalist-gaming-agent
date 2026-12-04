@@ -15,7 +15,8 @@ from evaluation.bench_hf_rtx6000 import PORT_DIAGNOSTIC24, pack
 
 IMAGE = "mcr.microsoft.com/playwright/python:v1.52.0-noble"
 CAMPAGNES = {"23-cycle1":180, "23-cycle2":210, "24-smoke":25, "24-cycle1":210,
-             "24-cycle2":270, "24-public":25}
+             "24-cycle2":270, "24-public":25,
+             "25-smoke":25, "25-cycle1":210, "25-cycle2":240, "25-public":25}
 
 
 def main():
@@ -43,7 +44,7 @@ def main():
         raise ValueError("Commit or move local changes before packaging")
     revision = lire_git("rev-parse","HEAD")
     phase = args.campagne.split("-",1)[0]
-    profil = f"-{args.engine_profile}" if phase=="24" else ""
+    profil = f"-{args.engine_profile}" if phase in {"24","25"} else ""
     run = f"{args.campagne}{profil}-{revision[:7]}"
     work = args.dossier.resolve()
     if work.is_relative_to(root):
@@ -65,11 +66,14 @@ def main():
     tarif = materiel.unit_cost_usd
     minutes = CAMPAGNES[args.campagne]
     timeout = f"{minutes}m"
-    exposition = args.campagne=="24-public"
+    exposition = args.campagne in {"24-public","25-public"}
     reserve = (tarif + (.01/60 if exposition else 0.)) * minutes
     if phase=="24":
         plafond=28.
         reservees=sum(json.loads(p.read_bytes())["reserve_usd"] for p in work.glob("launch-24-*.json"))
+    elif phase=="25":
+        plafond=24.
+        reservees=sum(json.loads(p.read_bytes())["reserve_usd"] for p in work.glob("launch-25-*.json"))
     else:
         plafond=25.
         if args.cout_deja_reserve is None:
@@ -109,7 +113,7 @@ def main():
     cmd += ["--", IMAGE, "bash", "-lc", bash]
     recu = {"run_id":run, "revision":revision, "timeout":timeout, "reserve_usd":reserve,
             "bundle_sha256":sha, "etat":"envoi_en_cours","port_prive":exposition,
-            "memoire_visuelle_blocs":args.multi,"sources_sha256":manifeste["arms"]}
+            "memoire_visuelle_blocs":args.multi,"mode_reflechi25":not args.micro,"sources_sha256":manifeste["arms"]}
     with billet.open("x", encoding="utf-8") as file:
         file.write(json.dumps(recu, indent=2)+"\n")
     resultat = subprocess.run(cmd, text=True, capture_output=True)

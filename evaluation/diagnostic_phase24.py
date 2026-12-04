@@ -16,8 +16,8 @@ from harnais_local.chargeur import resoudre_donnees
 def connexion(billet):
     info=json.loads(billet.read_bytes())
     ident=re.search(r"\bid=([0-9a-f]{24})\b", info["launch_output"])
-    if not ident or not info.get("port_prive") or not info["run_id"].startswith("24-public-"):
-        raise ValueError("An authenticated Phase 24 diagnostic job is required")
+    if not ident or not info.get("port_prive") or not info["run_id"].startswith(("24-public-", "25-public-")):
+        raise ValueError("An authenticated diagnostic job is required")
     racine=f"https://{ident[1]}--{PORT_DIAGNOSTIC24}.hf.jobs"
     token=os.environ["HF_TOKEN"]
     opener=build_opener(ProxyHandler({}))
@@ -40,11 +40,18 @@ def diagnostic(billet, sorties, *, graine=40510):
     # The browser subprocess never needs this credential.
     del os.environ["HF_TOKEN"]
     sorties.mkdir(parents=True,exist_ok=True)
-    source=code24(memoire_visuelle_blocs=info["memoire_visuelle_blocs"],final=True).encode()
+    phase25=info["run_id"].startswith("25-public-")
+    arm="25-final" if phase25 else "24-final"
+    if phase25:
+        from notebooks.generer_phase25 import code25
+
+        source=code25(mode_reflechi=info["mode_reflechi25"]).encode()
+    else:
+        source=code24(memoire_visuelle_blocs=info["memoire_visuelle_blocs"],final=True).encode()
     empreinte=digest(source)
-    if empreinte!=info["sources_sha256"]["24-final"]:
+    if empreinte!=info["sources_sha256"][arm]:
         raise ValueError("The diagnostic must use the exact bundled candidate")
-    (sorties/"24-final.py").write_bytes(source)
+    (sorties/f"{arm}.py").write_bytes(source)
     fin=time.monotonic()+660.
     while True:
         try:
@@ -64,10 +71,10 @@ def diagnostic(billet, sorties, *, graine=40510):
     actions=Log(sorties/"ticks.jsonl")
     try:
         for jeu in sorted(JEUX_SCORE13):
-            ident=f"24-final/{jeu}/{graine}"
+            ident=f"{arm}/{jeu}/{graine}"
             transport=LocalInference(ident,Log(sorties/"calls.jsonl"))
             transport.open=lambda req,timeout: envoyer("/v1/chat/completions",req.data,timeout)
-            agent=load_agent(sorties,"24-final",empreinte,transport)
+            agent=load_agent(sorties,arm,empreinte,transport)
             instance=Game(jeu)
             cave=ScoreCave13() if jeu=="cavebots" else None
             episode={"jeu":jeu,"id":ident,"decisions":0,"refus_sdk":0,"exceptions":0}
@@ -92,10 +99,10 @@ def diagnostic(billet, sorties, *, graine=40510):
                     actions.add({"episode":ident,"t":transport.t,"tool":action.tool,
                                                    "params":action.params,"meta":action.meta,"refused":refuse,
                                                    "step_ms":duree})
-                episode.update(score=score_jeu13(instance,cave,120),t_s=transport.t,stats=agent.bilan22())
+                episode.update(score=score_jeu13(instance,cave,120),t_s=transport.t,stats=agent.bilan25() if phase25 else agent.bilan22())
             finally:
                 instance.stop()
-                for travail in (agent.stratege24,agent.job24):
+                for travail in ((agent.coach,agent.job25) if phase25 else (agent.stratege24,agent.job24)):
                     if travail.fil is not None:
                         travail.fil.join(25)
             rapport["episodes"].append(episode)

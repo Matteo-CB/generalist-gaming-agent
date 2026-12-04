@@ -83,7 +83,7 @@ def messages_budget(source):
         yield raison,profond,budget,a._coacher_messages24(info,temps,raison)
 
 
-def mesurer_jetons(source,modele):
+def mesurer_jetons(source,modele,*,requetes=messages_budget):
     from jinja2.sandbox import ImmutableSandboxedEnvironment
     from tokenizers import Tokenizer
 
@@ -108,7 +108,7 @@ def mesurer_jetons(source,modele):
         return (ww//facteur)*(hh//facteur)
 
     stats=[]
-    for role,thinking,budget,msgs in messages_budget(source):
+    for role,thinking,budget,msgs in requetes(source):
         messages=read_prompts(msgs)
         images=[image_tokens(*p['size']) for msg in messages for p in msg['content'] if p['type']=='image']
         texte=template.render(messages=messages,add_generation_prompt=True,enable_thinking=thinking,add_vision_id=False)
@@ -119,7 +119,7 @@ def mesurer_jetons(source,modele):
                       'marge_a20':8192-total,'marge_a24':16384-total})
     return {'appels':stats,'marge_a20_min':min(x['marge_a20'] for x in stats),
             'marge_a24_min':min(x['marge_a24'] for x in stats),
-            'acteur_median':median(x['total'] for x in stats if x['role']=='acteur')}
+            'acteur_median':median(x['total'] for x in stats if x['role'].strip() in {'actor','acteur'})}
 
 
 def main():
