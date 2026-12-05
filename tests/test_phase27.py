@@ -15,7 +15,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from agent.codepolicy27 import (APPEL_MAX_S27, CIBLE_MS27, LENT_MS27, OMBRE_S27, Bac27, Pilotage27, Suivi27, choses27,
+from agent.codepolicy27 import (APPEL_MAX_S27, CIBLE_MS27, LENT_MS27, OMBRE_S27, OMBRE_VIF_S27, Bac27, Pilotage27,
+                                Suivi27, choses27,
                                 direction27, source27, valider27, vue27)
 from agent.phase21 import COACH_ECART21, Op21, ecrire21, lire21, reduit21
 from agent.phase27 import (ACTEUR_JETONS27, COACH27, COACH_PERIME27, CONVO_COUPE27, CONVO_GARDE27, GRILLE_ESSAI_S27,
@@ -660,11 +661,11 @@ def test_bac27_execute_a_part_compte_les_lignes_et_tue_ce_qui_traine():
         bac.fermer()
 
 
-def _pilotage_arene(source=CONTROLE_FUITE, rouges=((150, 0), (60, -80)), t_final=None):
+def _pilotage_arene(rouges=((150, 0), (60, -80))):
     env = Arene27(rouges=rouges, chute=4.)
     pilotage = Pilotage27()
-    t, commandes = 0., []
-    for k in range(30):                                      # five seconds seen before the coach's code arrives
+    t = 0.
+    for k in range(30):                                      # six seconds seen before the coach's code arrives
         t = round(.2*k, 2)
         pilotage.voir(Image.fromarray(env.image()), None, t, "hold ArrowRight 200" if k % 8 < 4 else "hold ArrowLeft 200")
         env.programme = [(("ArrowRight",) if k % 8 < 4 else ("ArrowLeft",), 4)]
@@ -672,24 +673,31 @@ def _pilotage_arene(source=CONTROLE_FUITE, rouges=((150, 0), (60, -80)), t_final
     return env, pilotage, t
 
 
-def test_controleur_rejoue_puis_en_ombre_dix_secondes_puis_joue():
+def _avancer(env, pilotage, t, n, **garde):
+    """n decisions: the frame is seen, the controllers are called, what the live one says is played."""
+    sorties = []
+    for k in range(1, n+1):
+        t2 = round(t+.2*k, 2)
+        pilotage.voir(Image.fromarray(env.image()), None, t2, None)
+        commande, evenement = pilotage.pas(t2, garde.get("rupture", False), garde.get("refus", False), garde.get("menu", False))
+        sorties.append((round(t2-t, 2), pilotage.etat_pilote, commande, evenement))
+        if commande:
+            env.programme = [(tuple(lire21(commande)[0].touches), 4)]
+        env.appliquer(SimpleNamespace(tool="skip", params={}))
+    return sorties, round(t+.2*n, 2)
+
+
+def test_controleur_rejoue_sur_cinq_secondes_puis_en_ombre_cinq_secondes_puis_joue():
     env, pilotage, t = _pilotage_arene()
     try:
-        assert pilotage.recevoir(CONTROLE_FUITE, t) and pilotage.etat_pilote == "ombre"
-        assert "replayed on 25 states" in pilotage.dernier_evenement()
-        vus = []
-        for k in range(1, 70):
-            t2 = round(t+.2*k, 2)
-            pilotage.voir(Image.fromarray(env.image()), None, t2, None)
-            commande, evenement = pilotage.pas(t2, False, False, False)
-            vus.append((t2-t, pilotage.etat_pilote, commande))
-            if commande:
-                env.programme = [(tuple(lire21(commande)[0].touches), 4)]
-            env.appliquer(SimpleNamespace(tool="skip", params={}))
-        ombre = [v for v in vus if v[0] < OMBRE_S27-.01]
-        assert all(v[2] is None for v in ombre) and all(v[1] == "ombre" for v in ombre[:-1])    # it watches, it does not act
-        assert pilotage.etat_pilote == "joue" and pilotage.compte["lances"] == 1, pilotage.evenements
-        assert pilotage.compte["appels_ombre"] >= 49 and any(v[2] for v in vus if v[0] > OMBRE_S27)
+        assert pilotage.recevoir(CONTROLE_FUITE, t) and pilotage.etat_pilote == "ombre" and not pilotage.joue
+        assert "replayed on 25 states" in pilotage.dernier_evenement() and OMBRE_S27 == 10. and OMBRE_VIF_S27 == 5.
+        vus, t2 = _avancer(env, pilotage, t, 40)
+        ombre = [v for v in vus if v[0] < OMBRE_VIF_S27-.01]
+        assert all(v[2] is None for v in ombre) and all(v[1] == "ombre" for v in ombre)    # it watches, it does not act
+        assert pilotage.joue and pilotage.compte["lances"] == 1 and pilotage.essai is None, pilotage.evenements
+        assert 24 <= pilotage.compte["appels_ombre"] <= 26 and any(v[2] for v in vus if v[0] > OMBRE_VIF_S27)
+        assert "goes live after 25 replayed states and 25 shadow calls" in " ".join(pilotage.evenements)
         bilan = pilotage.bilan()
         assert bilan["appel_ms"]["p90"] <= LENT_MS27 and bilan["compte"]["pas"] >= 1
         assert 0. <= bilan["appel_ms"]["part_sous_cible"] <= 1. and CIBLE_MS27 == 5. and LENT_MS27 == 25.
@@ -698,48 +706,78 @@ def test_controleur_rejoue_puis_en_ombre_dix_secondes_puis_joue():
         pilotage.fermer()
 
 
-def test_garde_rend_la_main_dans_la_meme_decision_sur_rupture_refus_ou_menu():
-    for raison, arguments in (("scene break", (True, False, False)), ("refused input", (False, True, False)),
-                              ("menu", (False, False, True))):
+def test_nouvelle_version_testee_a_cote_de_celle_qui_joue_sans_l_interrompre():
+    env, pilotage, t = _pilotage_arene(rouges=((20, 0), (290, -80)))
+    try:
+        assert pilotage.recevoir(CONTROLE_FUITE, t)
+        _, t = _avancer(env, pilotage, t, 30)
+        assert pilotage.joue and pilotage.source == valider27(CONTROLE_FUITE)
+        neuf = CONTROLE_FUITE.replace("'hold ArrowLeft 200' if r.x > p.x else 'hold ArrowRight 200'",
+                                      "'hold ArrowLeft 300' if r.x > p.x else 'hold ArrowRight 300'")
+        appels = pilotage.appels
+        assert pilotage.recevoir(neuf, t) and pilotage.joue and pilotage.essai is not None      # both are alive
+        assert "A newer version is under test" in pilotage.brief(t) and "yours has played" in pilotage.brief(t)
+        vus, t = _avancer(env, pilotage, t, 12)
+        assert pilotage.appels >= appels+10 and any(v[2] for v in vus)       # the old one played all along
+        assert all("300" not in (v[2] or "") for v in vus) and pilotage.essai is not None
+        assert not pilotage.recevoir(neuf, t) and pilotage.essai["appels"] == 12   # the same version again: no restart
+        vus, t = _avancer(env, pilotage, t, 20)
+        assert pilotage.source == valider27(neuf) and pilotage.compte["lances"] == 2 and pilotage.joue
+        assert any("300" in (v[2] or "") for v in vus)                        # the new one plays now
+        # a version the checker refuses changes nothing, and the coach is told why even while one plays
+        assert not pilotage.recevoir("def control(s):\n    p = type('P', (), {'x': 1})()\n    return ''", t)
+        assert pilotage.joue and pilotage.source == valider27(neuf)
+        assert "Your last CODE did not make it: refused before running: unknown name: type" in pilotage.brief(t)
+        # a version that fails its replay or its shadow is dropped alone
+        assert not pilotage.recevoir("def control(s):\n    return s.me.x", t) and pilotage.joue
+        assert "failed its replay" in pilotage.note
+    finally:
+        pilotage.fermer()
+
+
+def test_garde_rend_la_main_dans_la_meme_decision_puis_keep_reprend():
+    for raison, garde in (("scene break", {"rupture": True}), ("refused input", {"refus": True}), ("menu", {"menu": True})):
         env, pilotage, t = _pilotage_arene()
         try:
             assert pilotage.recevoir(CONTROLE_FUITE, t)
-            pilotage.etat_pilote, pilotage.depuis, pilotage.renouvele_t = "joue", t, t      # past its shadow
+            _, t = _avancer(env, pilotage, t, 30)
+            assert pilotage.joue
             appels = pilotage.bac.compte["appels"]
-            pilotage.voir(Image.fromarray(env.image()), None, t+.2, None)
-            commande, evenement = pilotage.pas(t+.2, *arguments)
-            assert commande is None and evenement == f"handed back: {raison}" and not pilotage.actif()
+            vus, t = _avancer(env, pilotage, t, 1, **garde)
+            assert vus[0][2] is None and vus[0][3] == f"handed back: {raison}" and not pilotage.actif()
             assert pilotage.bac.compte["appels"] == appels   # the guard runs before any call: it costs nothing
-            assert pilotage.source is not None               # the function is kept: the coach may resume it
+            assert pilotage.source is not None and f"paused (handed back: {raison})" in pilotage.brief(t)
+            assert pilotage.recevoir("keep", t) is False and pilotage.joue and pilotage.compte["reprises"] == 1
+            vus, t = _avancer(env, pilotage, t, 3)
+            assert pilotage.joue and pilotage.appels >= 3    # resumed without a new test
         finally:
             pilotage.fermer()
 
 
-def test_controleur_refuse_au_rejeu_ecarte_apres_erreurs_et_ecran_fige():
+def test_controleur_ecarte_au_rejeu_a_l_essai_et_quand_l_ecran_se_fige():
     env, pilotage, t = _pilotage_arene()
     try:
         assert not pilotage.recevoir("def control(s):\n    return s.me.x", t)            # s.me is None: it fails its replay
         assert "failed its replay" in pilotage.note and not pilotage.actif() and pilotage.veut_code()
         assert not pilotage.recevoir("def control(s):\n    return 'fly up'", t) and "returned no command" in pilotage.note
-        assert not pilotage.recevoir("import os", t) and pilotage.note.startswith("refused:")
+        assert not pilotage.recevoir("import os", t) and pilotage.note.startswith("refused before running:")
         assert not pilotage.recevoir("def control(s):\n    return 'click nan 300'", t) and "non-finite" in pilotage.note
-        muet = "def control(s):\n    return ''"
-        assert pilotage.recevoir(muet, t)                    # it parses and answers: it gets its shadow
-        for k in range(1, 60):
-            pilotage.voir(Image.fromarray(env.image()), None, round(t+.2*k, 2), None)
-            pilotage.pas(round(t+.2*k, 2), False, False, False)
-            env.appliquer(SimpleNamespace(tool="skip", params={}))
-        assert not pilotage.actif() and "never returned a command" in pilotage.note     # dropped after its shadow
-        assert pilotage.recevoir(CONTROLE_FUITE, t+12.)
-        pilotage.etat_pilote, pilotage.renouvele_t = "joue", t+12.
+        assert pilotage.recevoir("def control(s):\n    return ''", t)                     # it answers: it gets its test
+        _, t = _avancer(env, pilotage, t, 30)
+        assert not pilotage.actif() and "never returned a command" in pilotage.note      # dropped after its test
+        fragile = "def control(s):\n    s.mem['n'] = s.mem.get('n', 0)+1\n    return 'tap Space' if s.mem['n'] < 8 else s.nope"
+        assert not pilotage.recevoir(fragile, t) and "unknown attribute" in pilotage.note
+        assert pilotage.recevoir(CONTROLE_FUITE, t)
+        _, t = _avancer(env, pilotage, t, 30)
+        assert pilotage.joue
         fige = Image.fromarray(env.image())
         sorties = []
         for k in range(1, 12):                               # the same frame again and again: the game stopped
-            pilotage.voir(fige, None, round(t+12.+.2*k, 2), None)
-            sorties.append(pilotage.pas(round(t+12.+.2*k, 2), False, False, False))
-        assert not pilotage.actif() and sorties[-1][0] is None
+            pilotage.voir(fige, None, round(t+.2*k, 2), None)
+            sorties.append(pilotage.pas(round(t+.2*k, 2), False, False, False))
+        assert not pilotage.joue and sorties[-1][0] is None
         assert any(e == "handed back: the screen stopped moving" for _, e in sorties)
-        assert pilotage.recevoir("keep", t+20.) is False and pilotage.recevoir("none", t+20.) is False
+        assert pilotage.recevoir("none", t+20.) is False and pilotage.source is None and not pilotage.actif()
     finally:
         pilotage.fermer()
 

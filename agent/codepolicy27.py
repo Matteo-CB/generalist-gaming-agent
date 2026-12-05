@@ -8,10 +8,11 @@ What the code is given is computed here, by trusted code: the coloured things of
 size, colour, speed, whether they ever moved), and the player once its motion has been seen to follow the
 movement keys. The code itself never runs in the agent's process: it goes to a separate interpreter with a
 memory limit, is checked node by node before it leaves, counts its own lines, and is killed with its
-interpreter when it overstays. Before it may act it is replayed on the last states seen and then shadows the
-player for ten seconds: it must answer every call, fast, with commands that parse. While it plays, a guard
-hands the game back to the model at once on a scene break, a refused input, a menu, a frozen screen or an
-error. Nothing here knows a game.
+interpreter when it overstays. Before it may act it is tested on ten seconds of states: the last five seconds
+seen, replayed, then five seconds of play it shadows without acting. It must answer every call, fast, with
+commands that parse. A new version never interrupts the one that plays: it is tested beside it. While a
+controller plays, a guard hands the game back to the model at once on a scene break, a refused input, a menu,
+a frozen screen or an error. Nothing here knows a game.
 """
 from __future__ import annotations
 
@@ -51,8 +52,11 @@ CIBLE_MS27 = 5.                  # what a call should take; reported, with the s
 LENT_MS27 = 25.                  # nine calls in ten of a controller under test answer within this (an eighth of
                                  # the time between two decisions). Measured on a loaded machine, the round trip
                                  # to the interpreter alone took 8 ms nine times in ten: 5 ms would drop good code
-OMBRE_S27 = 10.                  # seconds a controller shadows the player before it may act
-REJEU27 = 25                     # states kept for the replay of a new controller (five seconds)
+REJEU27 = 25                     # states kept for the replay of a new controller (five seconds of play)
+OMBRE_VIF_S27 = 5.               # seconds a new controller then shadows play before it may act
+OMBRE_S27 = REJEU27*.2+OMBRE_VIF_S27     # ten seconds of states in all. The coach revises its code every six
+                                 # or seven seconds: a test longer than that never ends (measured: with ten
+                                 # seconds of live shadow, four versions in a row never played)
 ERREURS_MAX27 = 3                # failing calls in a row before the controller is dropped
 VIE_S27 = 75.                    # a controller plays this long at most without the coach renewing it
 IMMOBILE27 = 8                   # calls without a changed pixel before the game is handed back
@@ -76,7 +80,7 @@ def control(s):
     f = s.nearest(foes, p.x, p.y)
     away = 'a' if f.x > p.x else 'd'
     return f'hold {away}+Mouse {f.x} {f.y}'
-A new controller first shadows the player for ten seconds without acting; it plays only if every call answered fast with commands that parse. CODE: keep keeps the running controller, CODE: none stops it. Menus, puzzles that need thought, idle / clicker and management games: CODE: none.
+Plain Python only: no imports, no while, no lambda, no classes, no type(), no try; a version that uses them is refused and CONTROLLER tells you why. A new version is tested before it acts (replayed on the last five seconds, then five seconds beside the play) while the one already running keeps playing; every new version starts that test again, so say CODE: keep unless the code must change (keep also resumes a controller paused by a menu or a new screen). CODE: none stops it. Menus, puzzles that need thought, idle / clicker and management games: CODE: none.
 """
 CHAMP_CODE27 = "\nCODE: none, keep, or a controller in a ```python block (fast real-time games only)"
 _BLOC27 = re.compile(r"```(?:python|py)?\s*\n(.*?)```", re.S)
@@ -198,18 +202,25 @@ class Budget(Exception):
 SURS = {k: __builtins__.__dict__[k] if hasattr(__builtins__, "__dict__") else __builtins__[k] for k in (
     "abs", "all", "any", "bool", "dict", "enumerate", "float", "int", "len", "list", "max", "min", "range",
     "reversed", "round", "set", "sorted", "sum", "tuple", "zip", "str")}
-controle, memoire = None, {}
+controles, memoires = {"joue": None, "essai": None}, {"joue": {}, "essai": {}}
 for ligne in sys.stdin:
     try:
         demande = json.loads(ligne)
+        place = "essai" if demande.get("place") == "essai" else "joue"
         if "code" in demande:
             espace = {"__builtins__": SURS, "math": math}
             exec(compile(demande["code"], "<controller>", "exec"), espace)
-            controle, memoire = espace["control"], {}
+            controles[place], memoires[place] = espace["control"], {}
             print(json.dumps({"ok": True}), flush=True)
             continue
-        if demande.get("oublier"):
-            memoire = {}
+        if demande.get("promouvoir"):
+            if controles["essai"] is None:
+                raise RuntimeError("no controller under test")
+            controles["joue"], memoires["joue"] = controles["essai"], {}
+            controles["essai"], memoires["essai"] = None, {}
+            print(json.dumps({"ok": True}), flush=True)
+            continue
+        controle, memoire = controles[place], memoires[place]
         if controle is None:
             raise RuntimeError("no controller loaded")
         trace, compte = [], [0]
@@ -476,16 +487,22 @@ class Suivi27:
 # ---- the controller's life: replay, shadow, play, hand back ----
 
 class Pilotage27:
+    """The life of the coach's controllers. One plays; a newer one may be under test beside it. A new version
+    never interrupts the one that plays: it is replayed on the last states seen, then shadows play for a few
+    seconds, and only then takes its place."""
+
     def __init__(self, bac=None):
         self.bac = bac or Bac27()
         self.suivi = Suivi27()
-        self.source, self.etat_pilote, self.depuis = None, "", 0.     # "", "ombre" or "joue"
-        self.recu_t = self.renouvele_t = 0.
+        self.source, self.joue, self.depuis = None, False, 0.         # the controller that plays, or is paused
+        self.renouvele_t, self.pause = 0., ""
+        self.essai = None                                    # the version under test: source, start, calls
         self.erreurs, self.immobile, self.appels = 0, 0, 0
         self.derniere, self.derniere_t = None, -1e9
         self.durees_ms, self.trace = [], deque(maxlen=TRACE27)
         self.note, self.evenements = "", []
         self.vue, self.vue_avant = None, None
+        self.etat_vu = {"choses": [], "moi": None, "t": 0.}
         self.compte = Counter()
 
     # -- what the agent tells it
@@ -498,11 +515,16 @@ class Pilotage27:
             self.etat_vu = {"choses": [], "moi": None, "t": 0.}
             self.compte["erreurs_suivi"] += 1
             self.note = f"tracker error: {type(erreur).__name__}"
-        if rupture and self.etat_pilote:
+        if rupture:
             self.immobile = 0
 
+    @property
+    def etat_pilote(self):
+        return "joue" if self.joue else "ombre" if self.essai is not None else ""
+
     def actif(self):
-        return self.etat_pilote in ("ombre", "joue")
+        """A controller plays or is under test: it is to be called at this decision."""
+        return self.joue or self.essai is not None
 
     def veut_code(self):
         """The coach is asked to think harder when its last controller was refused or dropped."""
@@ -520,12 +542,19 @@ class Pilotage27:
 
     def brief(self, t):
         lignes = [self.suivi.decrire(t)]
-        if self.etat_pilote == "joue":
+        if self.joue:
             lignes.append(f"CONTROLLER: yours has played for {t-self.depuis:.0f} s ({self.appels} calls).")
-        elif self.etat_pilote == "ombre":
-            lignes.append(f"CONTROLLER: yours is shadowing the player ({self.appels} calls so far), it does not act yet.")
+        elif self.source is not None:
+            lignes.append(f"CONTROLLER: yours is paused ({self.pause}); CODE: keep resumes it.")
         else:
-            lignes.append("CONTROLLER: none is running."+(f" Last one: {self.note}" if self.note else ""))
+            lignes.append("CONTROLLER: none is running.")
+        if self.essai is not None:
+            reste = max(0., OMBRE_VIF_S27-(t-self.essai["t"]))
+            lignes.append(f"  A newer version is under test ({self.essai['appels']} shadow calls): it takes over in "
+                          f"{reste:.0f} s if every call answers. Sending another version restarts that test: say "
+                          "CODE: keep unless the code must change.")
+        if self.note:
+            lignes.append(f"  Your last CODE did not make it: {self.note}")
         if self.trace:
             derniers = list(self.trace)[-6:]
             lignes.append("  recent calls (what it looked for -> how many found; command sent): "
@@ -533,60 +562,62 @@ class Pilotage27:
                                        f" => {cmd[:40] or 'keep'}" for quetes, cmd in derniers))
         return "\n".join(lignes)
 
+    def _refuser(self, t, note, compteur):
+        self.note = note
+        self.compte[compteur] += 1
+        self._evenement(t, note)
+        return False
+
     def recevoir(self, code, t):
-        """A CODE field of the coach. True when a new controller starts its test."""
+        """A CODE field of the coach. True when a new version starts its test."""
         if code == "keep":
-            if self.actif():
+            if self.source is not None:
                 self.renouvele_t = t
+                if not self.joue and self.essai is None:     # paused by the guard: it plays again
+                    self.joue, self.immobile, self.erreurs = True, 0, 0
+                    self.compte["reprises"] += 1
+                    self._evenement(t, "controller resumed by the coach")
             return False
         if code == "none":
-            if self.actif():
+            if self.actif() or self.source is not None:
                 self._arreter(t, "stopped by the coach", oublier=True)
+                self.essai = None
             return False
         try:
             source = valider27(code)
         except ValueError as erreur:
-            self.note = f"refused: {erreur}"
-            self._evenement(t, self.note)
-            self.compte["refuses"] += 1
-            return False
-        if source == self.source and self.actif():
+            return self._refuser(t, f"refused before running: {erreur}", "refuses")
+        if source == self.source:
             self.renouvele_t = t
+            if not self.joue and self.essai is None:
+                self.joue, self.immobile, self.erreurs = True, 0, 0
             return False
-        ok, reponse = self.bac.echanger({"code": source}, delai=1.)
+        if self.essai is not None and source == self.essai["source"]:
+            return False
+        ok, reponse = self.bac.echanger({"code": source, "place": "essai"}, delai=1.)
         if not ok:
-            self.note = f"did not load: {reponse}"
-            self._evenement(t, self.note)
-            self.compte["refuses"] += 1
-            return False
-        # the golden replay: the new function on the last states seen, with a memory it does not keep
-        echecs, durees, vides = None, [], 0
+            self.essai = None
+            return self._refuser(t, f"did not load: {reponse}", "refuses")
+        # the replay: the new function on the last states seen (five seconds of real frames), with a memory
+        # it does not keep
+        echec, durees = None, []
         for _, etat in list(self.suivi.historique):
             debut = perf_counter()
-            ok, reponse = self.bac.echanger({"etat": etat, "lignes": LIGNES_MAX27, "essai": True})
+            ok, reponse = self.bac.echanger({"etat": etat, "lignes": LIGNES_MAX27, "essai": True, "place": "essai"})
             durees.append((perf_counter()-debut)*1000)
             if not ok:
-                echecs = reponse
+                echec = reponse
                 break
-            probleme = self._commande_fausse(reponse.get("cmd", ""))
-            if probleme:
-                echecs = probleme
+            echec = self._commande_fausse(reponse.get("cmd", ""))
+            if echec:
                 break
-            vides += int(not reponse.get("cmd"))
-        if echecs is None and durees and sorted(durees)[int(.9*(len(durees)-1))] > LENT_MS27:
-            echecs = f"too slow on replay ({sorted(durees)[int(.9*(len(durees)-1))]:.1f} ms nine times in ten)"
-        if echecs is not None:
-            self.note = f"failed its replay on recent frames: {echecs}"
-            self._evenement(t, self.note)
-            self.compte["rejeux_echoues"] += 1
-            if self.source is not None and self.actif():     # the one that was running keeps running
-                self.bac.echanger({"code": self.source}, delai=1.)
-            return False
-        self.source, self.etat_pilote, self.depuis = source, "ombre", t
-        self.recu_t = self.renouvele_t = t
-        self.erreurs = self.immobile = self.appels = 0
-        self.derniere, self.durees_ms, self.note = None, [], ""
-        self.trace.clear()
+        if not echec and durees and sorted(durees)[int(.9*(len(durees)-1))] > LENT_MS27:
+            echec = f"too slow on replay ({sorted(durees)[int(.9*(len(durees)-1))]:.1f} ms nine times in ten)"
+        if echec:
+            self.essai = None
+            return self._refuser(t, f"failed its replay on recent frames: {echec}", "rejeux_echoues")
+        self.essai = {"source": source, "t": t, "appels": 0, "durees": [], "commandes": 0, "rejoues": len(durees)}
+        self.note = ""
         self.compte["recus"] += 1
         self._evenement(t, f"new controller under test ({len(source)} characters, replayed on {len(durees)} states)")
         return True
@@ -604,13 +635,57 @@ class Pilotage27:
         return ""
 
     # -- one decision
+    def _essayer(self, t, etat):
+        """The version under test answers this decision's state, and does not act. An event when it ends."""
+        essai = self.essai
+        debut = perf_counter()
+        ok, reponse = self.bac.echanger({"etat": etat, "lignes": LIGNES_MAX27, "place": "essai"})
+        essai["durees"].append((perf_counter()-debut)*1000)
+        essai["appels"] += 1
+        self.compte["appels_ombre"] += 1
+        probleme = reponse if not ok else self._commande_fausse(reponse.get("cmd", ""))
+        if probleme:
+            self.essai = None
+            self.note = f"dropped during its test: {probleme}"
+            self.compte["essais_echoues"] += 1
+            return self._evenement(t, self.note)
+        essai["commandes"] += int(bool(reponse.get("cmd")))
+        if not self.joue:                                    # nothing plays: the coach sees what the test finds
+            self.trace.append((reponse.get("trace") or [], reponse.get("cmd", "")))
+        if t-essai["t"] < OMBRE_VIF_S27:
+            return ""
+        durees = sorted(essai["durees"])
+        p90 = durees[int(.9*(len(durees)-1))]
+        self.essai = None
+        if p90 > LENT_MS27:
+            self.note = f"dropped after its test: too slow ({p90:.1f} ms nine times in ten)"
+            self.compte["essais_echoues"] += 1
+            return self._evenement(t, self.note)
+        if not essai["commandes"]:
+            self.note = "dropped after its test: it never returned a command (wrong colours?)"
+            self.compte["essais_echoues"] += 1
+            return self._evenement(t, self.note)
+        ok, _ = self.bac.echanger({"promouvoir": True}, delai=1.)
+        if not ok:
+            self.note = "dropped: the sandbox did not take it"
+            return self._evenement(t, self.note)
+        self.source, self.joue, self.depuis, self.renouvele_t = essai["source"], True, t, t
+        self.erreurs = self.immobile = self.appels = 0
+        self.derniere, self.durees_ms, self.pause = None, [], ""
+        self.trace.clear()
+        self.compte["lances"] += 1
+        return self._evenement(t, f"controller goes live after {essai['rejoues']} replayed states and "
+                                  f"{essai['appels']} shadow calls ({p90:.1f} ms nine times in ten, "
+                                  f"{durees[-1]:.1f} ms at most)")
+
     def pas(self, t, rupture, refus, menu, journal=None):
         """(command, event): the line to play ('' keeps the current input), or None when the model plays this
         decision. The guard comes first and costs nothing: on a scene break, a refused input, a menu, a
         frozen screen, the model has the hand at once."""
         if not self.actif():
             return None, ""
-        if self.etat_pilote == "joue":
+        evenement = ""
+        if self.joue:
             if rupture or refus or menu:
                 raison = "scene break" if rupture else "refused input" if refus else "menu"
                 return None, self._arreter(t, f"handed back: {raison}")
@@ -622,10 +697,15 @@ class Pilotage27:
                 if self.immobile >= IMMOBILE27:
                     return None, self._arreter(t, "handed back: the screen stopped moving")
         etat = dict(self.etat_vu, t=round(t-self.depuis, 2), journal=journal or [])
+        if self.essai is not None and not (rupture or menu):
+            evenement = self._essayer(t, etat)
+            if self.joue and self.depuis == t:               # it has just taken over: it plays from the next call
+                return None, evenement
+        if not self.joue:
+            return None, evenement
         debut = perf_counter()
-        ok, reponse = self.bac.echanger({"etat": etat, "lignes": LIGNES_MAX27})
-        duree = (perf_counter()-debut)*1000
-        self.durees_ms.append(duree)
+        ok, reponse = self.bac.echanger({"etat": etat, "lignes": LIGNES_MAX27, "place": "joue"})
+        self.durees_ms.append((perf_counter()-debut)*1000)
         self.appels += 1
         self.compte["appels"] += 1
         probleme = reponse if not ok else self._commande_fausse(reponse.get("cmd", ""))
@@ -635,37 +715,21 @@ class Pilotage27:
             if self.erreurs >= ERREURS_MAX27 or not ok and probleme in ("timeout", "sandbox died"):
                 self.note = f"dropped: {probleme}"
                 return None, self._arreter(t, self.note, oublier=True)
-            return None, ""
+            return None, evenement
         self.erreurs = 0
         commande = reponse.get("cmd", "")
         self.trace.append((reponse.get("trace") or [], commande))
-        if self.etat_pilote == "ombre":                      # it watches; the player plays
-            self.compte["appels_ombre"] += 1
-            if t-self.recu_t >= OMBRE_S27:
-                durees = sorted(self.durees_ms)
-                p90 = durees[int(.9*(len(durees)-1))]
-                if p90 > LENT_MS27:
-                    self.note = f"dropped after its shadow: too slow ({p90:.1f} ms nine times in ten)"
-                    return None, self._arreter(t, self.note, oublier=True)
-                if not any(cmd for _, cmd in self.trace):
-                    self.note = "dropped after its shadow: it never returned a command (wrong colours?)"
-                    return None, self._arreter(t, self.note, oublier=True)
-                self.etat_pilote, self.depuis, self.renouvele_t = "joue", t, t
-                self.compte["lances"] += 1
-                return None, self._evenement(t, f"controller goes live after {self.appels} shadow calls "
-                                                f"({p90:.1f} ms nine times in ten, {durees[-1]:.1f} ms at most)")
-            return None, ""
         if commande == "DONE":
             return None, self._arreter(t, "handed back by the controller")
         if commande and commande == self.derniere and t-self.derniere_t < RENVOI_S27:
-            return "", ""
+            return "", evenement
         if commande:
             self.derniere, self.derniere_t = commande, t
         self.compte["pas"] += 1
-        return commande, ""
+        return commande, evenement
 
     def _arreter(self, t, raison, oublier=False):
-        self.etat_pilote = ""
+        self.joue, self.pause = False, raison
         if oublier:
             self.source = None
         self.compte["arrets"] += 1
@@ -673,7 +737,7 @@ class Pilotage27:
 
     def bilan(self):
         durees = sorted(self.durees_ms)
-        return {"compte": dict(self.compte), "etat": self.etat_pilote, "evenements": self.evenements[-6:],
+        return {"compte": dict(self.compte), "etat": self.etat_pilote, "evenements": self.evenements[-8:],
                 "appel_ms": {"n": len(durees), "p50": durees[len(durees)//2] if durees else None,
                              "p90": durees[int(.9*(len(durees)-1))] if durees else None,
                              "p99": durees[min(len(durees)-1, int(.99*len(durees)))] if durees else None,
