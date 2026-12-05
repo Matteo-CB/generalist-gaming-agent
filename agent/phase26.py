@@ -71,6 +71,8 @@ FIN26 = (frozenset({"game", "over"}), frozenset({"retry"}), frozenset({"restart"
          frozenset({"play", "again"}), frozenset({"press", "start"}), frozenset({"click", "start"}))
 BLOC_VIF26, BLOC_CALME26 = 6, 12     # turns of the log drained at once in real time / in a calm game
 PLAYBOOK_S26 = 15.                   # seconds between two versions of the playbook shown to the actor
+REPOS26 = .8                         # seconds after an input before what still moves is moving by itself
+SUITE26 = 8                          # decisions of unbroken motion no step's animation lasts (1.6 s)
 PERIME_TTC26, PERIME_S26 = .8, .65   # a reply older than 0.65 s is dropped when a contact is under 0.8 s away
 JETONS_MACRO26, JETONS_BRUT26 = 24, 48
 
@@ -300,7 +302,10 @@ class AgentPhase26:
         self.p75 = .28
         self.frame_vue = None
         self.autonome_jusque = self.continu_jusque = -1.
-        self.tenue_mobile = 0
+        self.tenue_mobile = self.repos_mobile = self.suite_mobile = 0
+        self.fin_absents = Counter()             # words of an end -> reads made in play that did not show them
+        self.fin_ignores = set()                 # words of an end under which play went on: a help line
+        self.fin_cause, self.fin_lecture_t, self.retour_t = None, -10., 0.
         self.gain_t = self.vie_t = self.nouveau_t = 0.
         self.nouveaute_t = -10.
         self.coach_t, self.prochain_blocage = -50., 22.
@@ -321,6 +326,7 @@ class AgentPhase26:
         self.amorce_variante, self.amorce_mesuree, self.cache_vu = 0, False, None
         self.jetons_vus = [0, 0]
         self.images_vues = 0
+        self.hud_lu = False
         self._configurer(info)
 
     def _configurer(self, info):
@@ -360,6 +366,7 @@ class AgentPhase26:
             self._compter("morts")
         elif etat == "playing":
             self.fin_vie = False
+            self.retour_t = t
             if self.jeu_t is None:
                 self.jeu_t = t
         self.etat = etat
@@ -506,7 +513,10 @@ class AgentPhase26:
     def _entete(self, t):
         if self.playbook_attente is not None and t-self.playbook_t >= PLAYBOOK_S26:
             self.playbook, self.playbook_t, self.playbook_attente = self.playbook_attente, t, None
-        return f"PLAYBOOK (the coach's guesses):\n{self.playbook}\nLOG (oldest first):\n"+"".join(self.journal)
+        playbook = self.playbook
+        if self.hud_lu:                                      # the HUD is measured: the coach's old reading goes
+            playbook = "\n".join(l for l in playbook.splitlines() if not l.startswith("HUD:")) or playbook
+        return f"PLAYBOOK (the coach's guesses):\n{playbook}\nLOG (oldest first):\n"+"".join(self.journal)
 
     def _tete(self):
         """First lines of the turn's own part: they open every request of this mode and state."""
@@ -690,6 +700,7 @@ class AgentPhase26:
             if self.hud.nouveaute.voir(self.vision.gris, boite):
                 self.nouveau_t = t
                 self._compter("ecrans_nouveaux")
+        self.hud_lu = self.hud_lu or bool(self.hud.compteurs)
         inventaire = self.hud.inventaire()
         if inventaire != self.inventaire:                    # what did nothing before may work now
             self.inventaire = inventaire
@@ -706,11 +717,25 @@ class AgentPhase26:
             self.ecran_menu = Ecran21(Image.fromarray(self.vision.rgb))
         if self.etat != "playing":
             ecran = Ecran21(Image.fromarray(self.vision.rgb))
-            if (jeu >= 2 and ecran.montre(self.ecran_menu) < .72) or (t >= 2. and self.causal.avatar is not None):
+            # the player found again by its look alone proves nothing: its keys must move it again
+            if (jeu >= 2 and ecran.montre(self.ecran_menu) < .72) or (
+                    t >= 2. and self.causal.avatar is not None and self.causal.jugement is not None):
                 return self._changer("playing", t)
             return False
         mots = self.hud.mots
-        if self.vision.calme_s >= .6 and any(m <= mots for m in FIN26) and t-self.hud.t_lecture <= 1.5:
+        if self.hud.t_lecture != self.fin_lecture_t and self.hud.t_lecture >= self.retour_t:
+            self.fin_lecture_t = self.hud.t_lecture           # a new read, made in play
+            for m in FIN26:
+                if not m <= mots:
+                    self.fin_absents[m] += 1
+            if self.fin_cause is not None and self.hud.t_lecture >= self.retour_t+.4:
+                if self.fin_cause <= mots:                   # play went on under the words that ended it
+                    self.fin_ignores.add(self.fin_cause)
+                self.fin_cause = None
+        # the words of an end count when they appear: a help line shown since the first frame ends nothing
+        fin = next((m for m in FIN26 if m <= mots and m not in self.fin_ignores and self.fin_absents[m] >= 2), None)
+        if fin is not None and self.vision.calme_s >= .6 and t-self.hud.t_lecture <= 1.5:
+            self.fin_cause = fin
             return self._changer("over", t)
         return False
 
@@ -870,11 +895,21 @@ class AgentPhase26:
         repos = not tenu and not reste and t-self.t_envoi >= .38
         mobiles = any(p.vitesse >= 8. and p.age >= AGE_STABLE26 and p.id != self.causal.avatar and not p.texte
                       for p in self.vision.suivi.pistes)
-        if self.etat == "playing" and ((repos and jeu >= 2) or mobiles or camera):
-            self.autonome_jusque = t+12.
+        if self.etat != "playing":
+            self.repos_mobile = self.suite_mobile = 0
+        elif self._temps_reel(t):                            # already real time: any motion keeps it so
+            if (repos and jeu >= 2) or mobiles or camera:
+                self.autonome_jusque = t+12.
+        else:                                                # the animation of a step is not a game that runs by
+            libre = not tenu and not reste and t-self.t_envoi >= REPOS26     # itself: motion must go on, twice,
+            bouge = jeu >= 2 or mobiles or camera            # well after the last input was sent; or never
+            self.repos_mobile = self.repos_mobile+1 if libre and bouge else 0    # pause, whatever is pressed
+            self.suite_mobile = self.suite_mobile+1 if bouge else 0
+            if self.repos_mobile >= 2 or self.suite_mobile >= SUITE26:
+                self.autonome_jusque = t+12.
         if self.etat == "playing" and tenu and 1 <= jeu <= 250 and any(o.nom == "tenir" for o in self.dernier_ops):
             self.tenue_mobile += 1
-            if self.tenue_mobile >= 3:
+            if self.tenue_mobile >= 4:                       # longer than a probe's hold and one step's slide
                 self.continu_jusque = t+12.
         elif not tenu:
             self.tenue_mobile = 0
@@ -907,6 +942,10 @@ class AgentPhase26:
 
         discret = self.etat == "playing" and not self._temps_reel(t)
         self.pilote.discret = discret
+        if not discret and (self.file or self.attente_pas is not None):
+            self.file.clear()                                # the game runs by itself after all: a route of
+            self.attente_pas = None                          # verified steps would wait for a still screen
+            self._compter("routes_abandonnees")
         ttc = self.pilote.ttc()
         calme = discret and reste <= .05 and t-self.t_envoi >= .38 and self.vision.calme_s >= .15
 
@@ -1005,7 +1044,8 @@ class AgentPhase26:
                 return relais
 
         # probes: passive first, scripted only on proof that nothing answers
-        if self.etat == "playing" and self.job.future is None and not reste and not tenu:
+        if (self.etat == "playing" and self.job.future is None and not reste and not tenu and not self.file
+                and self.attente_pas is None):
             stagnation = t-max(self.gain_t, self.nouveau_t, self.jeu_t or t)
             sonde = self.sondes.proposer(t, jeu_s=t-(self.jeu_t or t), stagnation_s=stagnation, ttc=ttc)
             if sonde:

@@ -846,6 +846,8 @@ class Vision26:
         self.change_t = 0.                                    # game time of the last playfield change
         self.touches_tenues = False                           # a direction key is held (set by the agent)
         self._chute = None                                    # (track, measured y) of the player last frame
+        self.contacts = deque(maxlen=160)                     # (time, track, species, edge contact while closing)
+        self.fins = {}                                        # track -> time it was last seen
 
     # -- helpers
     @property
@@ -931,8 +933,11 @@ class Vision26:
             blobs = mobiles26(_ouvrir26(mouvement), rgb, boite, self.mapper.reduction)
         if rupture:                                         # a flash or a new screen: tracks that are gone will
             self.hud[:] = 0                                 # coast out by themselves, the others keep their names
+        avant = {p.id for p in self.suivi.pistes}
         self.suivi.suivre(blobs, t, dt, camera or (0., 0.))
         self._classer(boite)
+        self.t = t
+        self._noter_contacts(t, avant)
         # a cell that changed with no moving track on it is a counter, a bar, a text: the HUD
         occupe = np.zeros((ROWS26, COLS26), bool)
         for p in self.suivi.pistes:
@@ -1005,19 +1010,50 @@ class Vision26:
                 proches.append((p, d, approche))
         return proches
 
-    def signaler_mort(self):
-        """A life was lost now: charge the species touching or closing on the player."""
-        vus = set()
-        for p, d, approche in self.voisins(4*CONTACT26):
-            if p.espece in vus:
+    def _noter_contacts(self, t, avant):
+        """Remember what the player touches, and when each track was last seen.
+
+        A counter read off the HUD changes a second or two after the contact that caused it: by then the
+        player may have respawned and the thing may be gone. What is touched and then vanishes was picked
+        up; what is touched and goes on its way is an obstacle."""
+        vivants = {p.id for p in self.suivi.pistes}
+        for ident in avant-vivants:
+            self.fins[ident] = t
+        if len(self.fins) > 256:
+            for ident in sorted(self.fins, key=self.fins.get)[:128]:
+                del self.fins[ident]
+        for p, d, approche in self.voisins(2*CONTACT26):
+            self.contacts.append((t, p.id, p.espece, d < CONTACT26 and approche > 0))
+
+    def _touches(self, depuis):
+        """{species: (touched edge to edge while closing, the thing outlived the contact)} since `depuis`."""
+        bilan = {}
+        for t, ident, espece, contact in self.contacts:
+            if t < depuis:
                 continue
-            vus.add(p.espece)
-            self.especes.mort(p.espece, contact=d < CONTACT26 and approche > 0)
+            survit = self.piste(ident) is not None or self.fins.get(ident, t)-t >= .3
+            ancien = bilan.get(espece, (False, False))
+            bilan[espece] = (ancien[0] or contact, ancien[1] or survit)
+        return bilan
+
+    def signaler_mort(self):
+        """A life was lost: charge the species that touched or closed on the player in the last 3 s and went
+        on their way. What vanished on contact was picked up: it is not a cause of death."""
+        t = self.t or 0.
+        vus = {}
+        for espece, (contact, survit) in self._touches(t-3.).items():
+            if survit:
+                vus[espece] = contact
+        for p, d, approche in self.voisins(4*CONTACT26):
+            vus[p.espece] = vus.get(p.espece, False) or (d < CONTACT26 and approche > 0)
+        for espece, contact in vus.items():
+            self.especes.mort(espece, contact=contact)
         return len(vus)
 
     def signaler_gain(self):
-        """The score rose now: the species being touched pay, they are not dangers."""
-        vus = {p.espece for p, _, _ in self.voisins(2*CONTACT26)}
+        """The score rose: the species touched in the last 1.5 s pay, they are not dangers."""
+        t = self.t or 0.
+        vus = set(self._touches(t-1.5)) | {p.espece for p, _, _ in self.voisins(2*CONTACT26)}
         for espece in vus:
             self.especes.gain(espece)
         return len(vus)

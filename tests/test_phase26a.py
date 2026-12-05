@@ -308,6 +308,35 @@ def test_contact_bord_a_bord_et_attribution():
     assert not vision.especes.danger(lointain.espece)
 
 
+def test_mort_attribuee_a_ce_qui_a_touche_et_poursuivi_sa_route_pas_a_ce_qui_a_ete_ramasse():
+    vision = Vision26(1600, 1000)
+    for i in range(30):
+        image = carre(cadre(), 100, 100, 10, (90, 200, 250))            # the player stands still
+        if i < 14:
+            carre(image, 150-4*i, 100, 10, (230, 40, 40))               # a red thing crosses it and goes on
+        else:
+            carre(image, 150-4*i, 100, 10, (230, 40, 40))
+        if i < 10:
+            carre(image, 100, 113, 8, (40, 230, 90))                    # a green thing right under it, then gone
+        vision.voir(image, i*SIM_DT26)
+        if i == 3:
+            vision.avatar = min(vision.suivi.pistes, key=lambda p: abs(p.x-105)+abs(p.y-105)).id
+    especes = {vision26.nom_couleur26(p.rgb): p.espece for p in vision.suivi.pistes}
+    rouge = especes["red"]
+    vert = next(e for _, _, e, _ in vision.contacts if e != rouge)
+    assert vision.signaler_mort() >= 1                                  # the counter drops a second later
+    assert vision.especes.danger(rouge) and not vision.especes.danger(vert)
+
+
+def test_playbook_sans_la_lecture_perimee_du_hud_des_qu_il_est_mesure():
+    agent, _ = _agent()
+    agent.playbook = "PLAN: collect two pickups.\nHUD: score=0 lives=3\nSCORING: pickups pay."
+    assert "HUD: score=0" in agent._entete(1.)
+    agent.hud_lu = True
+    entete = agent._entete(1.)
+    assert "HUD: score=0" not in entete and "PLAN: collect two pickups." in entete and "SCORING" in entete
+
+
 def test_gravite_seulement_sur_trois_chutes_stables():
     gravite = Gravite26()
     for chute in range(3):
@@ -378,6 +407,40 @@ def _monde(mapping, *, frames=120, vitesse=3., gravite=0., camera=False, objets=
                 o[3] = -o[3]
         x, y = min(390., max(10., x)), min(240., max(10., y))
     return causal, suivi
+
+
+def _sosie(causal, suivi, vitesse):
+    """The player's track ends; a track that looks like it stands near, moving `vitesse` per frame while
+    ArrowRight is held for two seconds."""
+    vrai = next(p for p in suivi.pistes if p.id == causal.avatar)
+    sosie = SimpleNamespace(id=900, perdu=False, texte=False, decor=False, mx=vrai.x+12., my=vrai.y, x=vrai.x+12.,
+                            y=vrai.y, rgb=vrai.rgb, aire=vrai.aire, age=99, course=0., l=10., h=10.)
+    for k in range(41):
+        causal.chrono.etats[120+k] = frozenset({"ArrowRight"})
+    for k in range(1, 41):
+        sosie.mx = sosie.x = sosie.x+vitesse
+        causal.observer([sosie], 119+k, 120+k, None)
+        causal.juger([sosie], (120+k)*SIM_DT26)
+        if k == 3:
+            assert causal.avatar == 900                      # named by its look, near where the player was
+    return causal
+
+
+def test_sosie_que_les_touches_ne_bougent_pas_est_refuse():
+    causal, suivi = _monde(AXES26, objets=1)
+    assert causal.avatar is not None and math.hypot(*causal.W["ArrowRight"]) >= 2.
+    causal = _sosie(causal, suivi, 0.)                       # ArrowRight moves the player; this one stays put
+    assert causal.avatar is None and 900 in causal.refuses
+    sosie = SimpleNamespace(id=900, perdu=False, texte=False, decor=False, mx=0., my=0., x=0., y=0.,
+                            rgb=causal.apparence[0], aire=causal.apparence[1], age=99, course=0., l=10., h=10.)
+    assert causal.juger([sosie], 161*SIM_DT26+4.) is None    # set aside for five seconds, not for ever:
+    assert causal.juger([sosie], 161*SIM_DT26+6.) == 900     # a player a wall held is found again
+
+
+def test_joueur_retrouve_par_son_allure_est_confirme_par_ses_touches():
+    causal, suivi = _monde(AXES26, objets=1)
+    causal = _sosie(causal, suivi, 3.)                       # it goes right as ArrowRight says: the player
+    assert causal.avatar == 900 and not causal.douteux and not causal.refuses
 
 
 def test_w_nomme_le_joueur_et_pas_un_objet_qui_derive():
@@ -1118,6 +1181,7 @@ def test_interruption_relache_tout_dans_la_boucle():
     agent.jeu_t = 0.
     agent.hud.mots = frozenset({"game", "over", "press"})
     agent.hud.t_lecture = 3.
+    agent.fin_absents[frozenset({"game", "over"})] = 2        # two reads made in play did not show these words
     agent.vision.change_t = 0.
     for i in range(4):
         action = agent.step(_obs(3.+.2*i, keys=("ArrowRight",), left=.4), [])
@@ -1125,6 +1189,115 @@ def test_interruption_relache_tout_dans_la_boucle():
             break
     assert action.meta["phase26"] == "release_all" and action.params["steps"][0]["keys"] == []
     assert agent.etat == "over" and agent.causes_episode["release_all"] == 1
+
+
+def _en_jeu(agent, client, t=4.):
+    """An agent in play whose model, HUD reads and probes are silent: the loop alone is under test."""
+    _attendre(agent)
+    agent.job.prendre()
+    client.retard = __import__("threading").Event()
+    agent.hud.fermer()
+    agent.hud.recevoir()
+    agent.hud.du = lambda *a, **k: False
+    agent.sondes.proposer = lambda *a, **k: None
+    agent.etat, agent.jeu_t, agent.retour_t = "playing", t, t
+    return agent
+
+
+def _pas(agent, t, scene):
+    """One grid step fed with its four frames, as the SDK gives them."""
+    frames = [(round(t-.05*k, 2), jpeg(np.repeat(np.repeat(scene(t-.05*k), 4, axis=0), 4, axis=1))) for k in (3, 2, 1, 0)]
+    obs = _obs(t, np.repeat(np.repeat(scene(t), 4, axis=0), 4, axis=1), frames=frames)
+    return agent.step(obs, [])
+
+
+def test_animation_d_un_pas_n_est_pas_un_jeu_temps_reel():
+    agent, client = _agent()
+    _en_jeu(agent, client)
+    glisse = lambda t: 100+60*min(max(t-5.2, 0.), .4)         # the piece slides for 0.4 s after the step, then rests
+    seul = lambda t: 60+40*max(t-7., 0.)                      # from 7 s on, another thing moves by itself
+    scene = lambda t: carre(carre(cadre(), seul(t), 60, 12, (230, 40, 40)), glisse(t), 150, 12, (90, 200, 250))
+    for i in range(4):
+        _pas(agent, 4.4+.2*i, scene)                          # a still board
+    agent.t_envoi = 5.                                        # a step is sent at 5.0 s
+    for i in range(9):
+        _pas(agent, 5.2+.2*i, scene)
+    assert not agent._temps_reel(6.8) and agent.autonome_jusque < 0      # its own animation: still turn by turn
+    for i in range(5):
+        _pas(agent, 7.+.2*i, scene)
+    assert agent._temps_reel(7.8)                             # motion with no input for 0.8 s: the game runs
+
+
+def test_mouvement_ininterrompu_sous_les_touches_est_un_jeu_temps_reel():
+    agent, client = _agent()
+    _en_jeu(agent, client)
+    scene = lambda t: carre(cadre(), 60+40*(t-4.), 60, 12, (230, 40, 40))     # something never stops moving
+    for i in range(12):
+        agent.t_envoi = 4.4+.2*i                              # an input at every decision: never at rest
+        _pas(agent, 4.4+.2*i, scene)
+        if i == 4:
+            assert not agent._temps_reel(4.4+.2*i)            # one second of motion: still a step's animation
+    assert agent._temps_reel(6.6)                             # unbroken for more than 1.6 s: the game runs
+
+
+def test_route_abandonnee_quand_le_jeu_se_revele_temps_reel():
+    agent, client = _agent()
+    _en_jeu(agent, client)
+    agent.file.extend(["ArrowRight", "ArrowRight"])
+    agent.attente_pas = ("ArrowRight", None, None, 4.)
+    agent.autonome_jusque = 99.                               # things move by themselves after all
+    agent.step(_obs(4.4), [])
+    assert not agent.file and agent.attente_pas is None and agent.causes_episode["routes_abandonnees"] == 1
+    assert agent.job.future is not None                       # the model is asked again at once
+
+
+def test_pas_de_sonde_tant_qu_un_pas_de_route_attend_sa_verification():
+    agent, client = _agent()
+    _en_jeu(agent, client)
+    agent.sondes.proposer = lambda *a, **k: [Op21("tenir", touches=("ArrowLeft",), ms=500)]
+    agent.file.append("ArrowRight")
+    agent.attente_pas = ("ArrowRight", None, None, 4.4)       # sent 0.2 s ago: too early to judge
+    action = agent.step(_obs(4.6), [])
+    assert action.meta["phase26"] == "attente" and agent.attente_pas is not None
+
+
+def _lire(agent, t, *mots):
+    agent.hud.mots, agent.hud.t_lecture = frozenset(mots), t
+
+
+def test_fin_de_partie_seulement_quand_ses_mots_apparaissent():
+    agent, client = _agent()
+    _en_jeu(agent, client, 3.)
+    agent.vision.change_t = 0.
+    for i in range(16):                                       # a help line "(R: restart)" read every second
+        if i % 5 == 0:
+            _lire(agent, 3.6+.2*i, "score", "garden", "r", "restart")
+        agent.step(_obs(3.6+.2*i), [])
+    assert agent.etat == "playing" and not agent.causes_episode["morts"]
+    _lire(agent, 7., "score", "garden", "r", "restart", "game", "over")
+    for i in range(3):
+        agent.step(_obs(7.+.2*i), [])
+    assert agent.etat == "over" and agent.fin_cause == frozenset({"game", "over"})
+
+
+def test_mots_de_fin_sous_lesquels_la_partie_continue_sont_une_aide():
+    agent, client = _agent()
+    _en_jeu(agent, client, 3.)
+    agent.vision.change_t = 0.
+    agent.fin_absents[frozenset({"restart"})] = 2             # a read or two missed the help line
+    _lire(agent, 3.4, "restart")
+    for i in range(3):
+        agent.step(_obs(3.6+.2*i), [])
+    assert agent.etat == "over"
+    agent.causal.avatar = 7                                   # found again by its look alone: not a proof of play
+    assert agent._etat(4.2, 0) is False and agent.etat == "over"
+    agent.causal.jugement = SimpleNamespace(r2=.9)            # its keys move it again: the game runs
+    assert agent._etat(4.4, 0) and agent.etat == "playing"
+    agent.causal.avatar = agent.causal.jugement = None
+    _lire(agent, 5., "restart")                               # the same words, read 0.6 s into the new play
+    for i in range(3):
+        agent.step(_obs(5.+.2*i), [])
+    assert agent.etat == "playing" and frozenset({"restart"}) in agent.fin_ignores
 
 
 def test_reponse_perimee_rejetee_quand_un_contact_approche():

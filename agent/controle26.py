@@ -36,6 +36,8 @@ INFORMATIFS26 = 8                # pushed samples needed before a track is judge
 TRANSITIONS26 = 2                # changes of the held keys the samples must span: a start and a stop
 CONTRASTE26 = .6                 # analysis pixels per frame two key states must differ by
 NET26 = .7                       # share of a track's samples the keys must predict for it to be the player
+DOUTE26 = 30                     # samples a track named by its look alone may stay deaf to the player's keys
+REFUS_S26 = 5.                   # seconds such a track is then set aside: a player held by a wall comes back
 AVANCE_MAX26 = .65               # seconds of lead an aimed shot may take
 PERDU_VERBE26 = 2                # frames a target may be lost before its verb is cancelled
 PAUSE_AVOID26 = .15              # seconds an escape direction is kept before it may change
@@ -168,6 +170,8 @@ class Causal26:
         self.preuves = {}                    # key -> measured direction, proven without camera
         self._candidats = {}                 # key -> (direction read, judgments in a row)
         self.bloque = 0                      # pushed samples in a row without a move
+        self.douteux, self.sourd = False, 0  # named by its look alone; samples its keys did not move it
+        self.refuses = {}                    # look-alike the keys did not move -> time it may be tried again
         self.retard, self.retard_p, self.retard_n = 1., 4., 0     # motor delay (frames), its variance
         self.rotation = False
         self.apparence = None                # (rgb, area, place) of the player, to find it again
@@ -177,6 +181,7 @@ class Causal26:
         """A reload, a new screen: positions are void, what was learned about the keys stays."""
         self.echantillons, self.avant = {}, {}
         self.avatar, self.jugement, self.bloque = None, None, 0
+        self.douteux, self.sourd, self.refuses = False, 0, {}
         if self.apparence is not None:
             self.apparence = (*self.apparence[:2], None)
 
@@ -205,8 +210,17 @@ class Causal26:
         derniers = self.echantillons.get(self.avatar) if self.avatar is not None else None
         if derniers and derniers[-1][1] == f1:
             _, _, dx, dy, _ = derniers[-1]
-            if self.chrono.usage(f0, f1, self.delai):
+            usage = self.chrono.usage(f0, f1, self.delai)
+            if usage:
                 self.bloque = self.bloque+1 if math.hypot(dx, dy) < self.seuil else 0
+            if self.douteux:                                # known by its look alone: do the keys move it?
+                ax = sum(self.W[k][0]*n for k, n in usage.items() if k in self.W)
+                ay = sum(self.W[k][1]*n for k, n in usage.items() if k in self.W)
+                if math.hypot(ax, ay) >= self.seuil:        # keys known to move the player are held
+                    if math.hypot(dx, dy) < self.seuil:
+                        self.sourd += 1
+                    elif dx*ax+dy*ay > 0:
+                        self.douteux, self.sourd = False, 0
 
     def _juger(self, ident, retard):
         lignes = self.echantillons.get(ident, ())
@@ -308,7 +322,7 @@ class Causal26:
         """Name the player among the tracks; returns its identity or None."""
         vivants = {p.id: p for p in pistes if not p.perdu and not p.texte and not p.decor and p.age >= AGE_STABLE26}
         if self.avatar is not None and self.avatar not in vivants:
-            self.avatar = None
+            self.avatar, self.douteux, self.sourd = None, False, 0
         if self.avatar is not None:
             self.vu_t = t
         # once the player is known by sight, another-looking track may take its place only after 3 s without it
@@ -347,6 +361,8 @@ class Causal26:
                 if autre or self.avatar is None and not self._ressemble(vivants[j.piste]):
                     self.apparence = None                    # a new look: the old one no longer gates
                 self.avatar, self.jugement = j.piste, j
+                self.douteux, self.sourd = False, 0
+                self.refuses.pop(j.piste, None)
                 plus_vif = max((math.hypot(*w) for w in j.W.values()), default=0.)
                 for k, w in j.W.items():                    # the fit gives a first idea of a key, nothing more
                     if (k not in j.directs and k not in self.W and j.n.get(k, 0) >= 3
@@ -355,12 +371,16 @@ class Causal26:
                 for k, w in j.directs.items():              # measured alone: the evidence that settles it
                     self._retenir(k, w)
                 self._prouver(j)
+        if self.avatar is not None and self.douteux and self.sourd >= DOUTE26:
+            self.refuses[self.avatar] = t+REFUS_S26          # deaf to the keys that move the player: a look-alike
+            self.avatar, self.douteux, self.sourd = None, False, 0
         if self.avatar is None and self.apparence is not None and self.W:
             rgb, aire, xy = self.apparence
             semblables = [p for p in vivants.values() if max(abs(a-b) for a, b in zip(p.rgb, rgb)) <= 40
-                          and .5 <= p.aire/max(aire, 1.) <= 2.]
+                          and .5 <= p.aire/max(aire, 1.) <= 2. and self.refuses.get(p.id, -1.) <= t]
             if len(semblables) == 1 or (semblables and xy is not None):
                 self.avatar = min(semblables, key=lambda p: math.hypot(p.x-xy[0], p.y-xy[1]) if xy else 0).id
+                self.douteux, self.sourd = True, 0
         if self.avatar is not None:
             p = vivants[self.avatar]
             self.apparence = (p.rgb, p.aire, (p.x, p.y))
