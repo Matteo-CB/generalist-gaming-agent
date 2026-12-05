@@ -415,6 +415,7 @@ class Recette26b:
     taux_apres: float | None = None
     t: float = 0.
     lieu: tuple | None = None                                # where the player stood when it worked
+    echecs: int = 0                                          # times in a row it was made again and gave nothing
 
 
 class Economie26b:
@@ -457,10 +458,14 @@ class Economie26b:
         """A click changed counters: learn the recipe. `avant` and `apres` map counters to values."""
         cout = {k: avant[k]-apres[k] for k in avant if k in apres and apres[k] < avant[k]}
         gain = {k: apres[k]-avant[k] for k in apres if k in avant and apres[k] > avant[k]}
-        if not cout and not gain:
+        connue = self.recettes.get(signature)
+        achat = bool(cout) and self.revenu in cout           # paid with the score itself: its gain is an income
+        if not gain and not achat:                           # a click that gives nothing is not a recipe; one
+            if connue is not None:                           # that gave once and gives no more is doubted
+                connue.echecs += 1
             return None
         r = self.recettes.setdefault(signature, Recette26b())
-        r.cout, r.gain, r.n, r.t, r.lieu = cout or r.cout, gain or r.gain, r.n+1, t, lieu or r.lieu
+        r.cout, r.gain, r.n, r.t, r.lieu, r.echecs = cout or r.cout, gain, r.n+1, t, lieu or r.lieu, 0
         if self.revenu is not None:
             r.taux_avant = self.taux(self.revenu, t)
             r.taux_apres = None
@@ -491,9 +496,11 @@ class Economie26b:
         return retour <= RETOUR26B*reste_s
 
     def pret(self, signature):
-        """Every ingredient of the recipe is there, read twice."""
+        """The recipe gave something, did not fail twice in a row since, and every ingredient is read twice."""
         r = self.recettes.get(signature)
-        return r is not None and bool(r.cout) and all(self.confirme(k, v) for k, v in r.cout.items())
+        if r is None or r.echecs >= 2 or not all(self.confirme(k, v) for k, v in r.cout.items()):
+            return False
+        return bool(r.gain) or (r.taux_apres is not None and r.taux_apres > r.taux_avant)
 
     def chainage(self, but, profondeur=4):
         """Backward chaining: the recipes to perform, in order, to obtain the counter `but`."""

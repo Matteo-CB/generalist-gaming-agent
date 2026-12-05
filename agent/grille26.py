@@ -1122,8 +1122,8 @@ class Monde26b:
                          if self.trame.dedans(joueur[0]+dr, joueur[1]+dc)
                          and (joueur[0]+dr, joueur[1]+dc) not in dangers and (joueur[0]+dr, joueur[1]+dc) not in caisses
                          and self.passable((joueur[0]+dr, joueur[1]+dc))]
-                if cotes:
-                    self.compte["pas_de_cote"] += 1
+                if cotes and self.impasses <= 12:            # a dozen turns given away: beyond that the walk
+                    self.compte["pas_de_cote"] += 1          # has no answer and says so
                     return [max(cotes)[1]]
             return None
         _, n, dernier = meilleur
@@ -1194,7 +1194,7 @@ class Monde26b:
             etat = (self.joueur, frozenset(caisses))         # a wrong push cannot be undone
             if self.plan_sokoban is not None and self.plan_sokoban[0] == etat:
                 chemin = self.plan_sokoban[1]
-            elif self.echecs_sokoban < 4:
+            elif self.echecs_sokoban < 6:
                 chemin = self._plan_sokoban()
             self.plan_sokoban = None
             if not chemin:

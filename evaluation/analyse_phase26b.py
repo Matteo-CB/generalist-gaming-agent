@@ -55,7 +55,8 @@ def solveurs26b(eps):
             "trames": {e["id"]: (grilles[e["id"]].get("trame") or {}).get("source") for e in tuiles},
             "trames_detectees": sum(1 for e in tuiles if grilles[e["id"]].get("trame")),
             "trames_attendues": len(tuiles),
-            "joueur_identifie": sum(1 for e in tuiles if grilles[e["id"]].get("joueur")),
+            "joueur_identifie": sum(1 for e in tuiles if (grilles[e["id"]].get("compte") or {}).get(
+                "joueur_identifie")),
             "trames_hors_tuiles": sorted(e["id"] for e in es if e["jeu"] not in GRILLES26B
                                          and grilles[e["id"]].get("joueur")),
             "pas_zero_vlm": sum(stats(e, "grille_pas") for e in es),

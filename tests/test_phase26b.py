@@ -792,6 +792,22 @@ def test_micro_env_3_coupure_payback_roi_en_fin_de_partie():
     assert eco.retour(("dud", ())) == float("inf") and not eco.rentable(("dud", ()), 600.)
 
 
+def test_recette_qui_ne_redonne_rien_deux_fois_n_est_plus_rejouee():
+    eco = Economie26b(revenu="score")
+    for t in range(3):
+        eco.lire({"score": (10., None), "wood": (3., 3)}, float(t))
+    assert eco.transaction(("slot", ()), {"score": 10., "wood": 3.}, {"score": 10., "wood": 2.}, 3.) is None
+    assert not eco.recettes                                  # it only cost: not a recipe
+    recette = eco.transaction(("slot", ()), {"score": 10., "wood": 3.}, {"score": 15., "wood": 1.}, 4.)
+    assert recette.cout == {"wood": 2.} and recette.gain == {"score": 5.} and eco.pret(("slot", ()))
+    assert eco.transaction(("slot", ()), {"score": 15., "wood": 3.}, {"score": 15., "wood": 3.}, 5.) is None
+    assert eco.pret(("slot", ()))                            # one failure: tried once more
+    eco.transaction(("slot", ()), {"score": 15., "wood": 3.}, {"score": 15., "wood": 3.}, 6.)
+    assert not eco.pret(("slot", ())) and recette.echecs == 2    # two in a row: never replayed by itself again
+    eco.transaction(("slot", ()), {"score": 15., "wood": 3.}, {"score": 20., "wood": 1.}, 7.)
+    assert eco.pret(("slot", ())) and recette.echecs == 0    # it gave again (the model did it right): trusted
+
+
 # ---- the archive, the watchdog, the horizon, the telemetry ----
 
 def test_archive_bornee_a_500_etats_et_nouveaute():
@@ -963,8 +979,19 @@ def test_garde_fou_balistique_garde_la_touche_horizontale_pendant_l_arc():
         brut = agent._garder_arc([Op21("appui", touches=("Space",)), Op21("attendre", ms=200)], 5.)
         assert [(o.nom, o.touches, o.ms) for o in brut] == [("tenir", ("ArrowRight", "Space"), 150),
                                                              ("tenir", ("ArrowRight",), 200)]
-        agent.vision.gravite = SimpleNamespace(g=None)                        # no gravity proven: nothing is touched
+        agent.arc_t = 4.                                                      # on the ground: nothing is touched
         assert agent._garder_arc([Op21("appui", touches=("Space",))], 5.)[0].nom == "appui"
+        # without a measured gravity, rising or falling with no up or down key held is being in the air
+        agent.vision.gravite, agent.jeu_continu = SimpleNamespace(g=None), True
+        saut = SimpleNamespace(id=7, perdu=0, vy=-120., vx=40.)
+        agent._noter_arc(5.2, saut)
+        assert agent.arc_t == 5.2 and agent._en_arc(5.25)
+        agent.tenues, agent.arc_t = ("ArrowUp",), 0.                          # climbing under a held key is not
+        agent._noter_arc(5.4, saut)
+        assert agent.arc_t == 0.
+        agent.tenues, agent.jeu_continu = ("ArrowRight",), False              # nor is anything in a tile world
+        agent._noter_arc(5.6, saut)
+        assert agent.arc_t == 0.
     finally:
         agent.fermer(1.)
 
@@ -1119,3 +1146,44 @@ def test_bras_26b_assembles_et_distincts():
         assert "class AgentPhase26B(AgentPhase26)" in source and "class Monde26b" in source
         assert "from agent." not in source                                    # one standalone file
         compile(source, "bras", "exec")
+
+
+def test_carte_des_salles_libres_par_cotes_et_coordonnees():
+    carte = Salles26b(accord=.85)
+    a, b = np.arange(96) % 5+1, np.arange(96) % 7+1
+
+    def entrer(signature, sortie):
+        carte.voir(np.zeros(96, np.int32), 1., sortie)
+        carte.voir(signature, 0.)
+        return carte.voir(signature, 0.)
+
+    assert entrer(a, None) == 0
+    assert entrer(b, ("side", 0, 1)) == 1 and carte.coords[1] == (1, 0, 0)       # left by the right side
+    assert entrer(a, ("side", 0, 1)) == 2 and carte.coords[2] == (2, 0, 0)       # looks like the first: another room
+    assert entrer(b, ("side", 0, -1)) == 1                                      # back by the left side: known again
+    assert entrer(a, ("side", 0, -1)) == 0 and len(carte.signatures) == 3
+    assert carte.aretes[(0, ("side", 0, 1))] == [1, OUVERT26B] and carte.transitions == 4
+    carte.verrouiller(0, ("side", -1, 0))
+    assert carte.aretes[(0, ("side", -1, 0))] == [None, VERROU26B]
+
+
+def test_agent_dit_au_modele_ou_il_est_sur_la_carte():
+    env = MondeTuiles([["#####", "#@..#", "#####"]], tuile=24, marge=(16, 40))
+    agent, _ = _agent26b(env)
+    try:
+        carte = agent.carte
+        for signature, sortie in ((np.arange(96) % 5+1, None), (np.arange(96) % 7+1, ("side", 0, 1))):
+            carte.voir(np.zeros(96, np.int32), 1., sortie)
+            carte.voir(signature, 0.)
+            agent.salle_libre = carte.voir(signature, 0.)
+        carte.verrouiller(1, ("side", -1, 0))
+        texte = agent._carte_texte()
+        assert texte.startswith("ROOM 1,0 on the map (visit 1, 2 rooms seen)")
+        assert "no way out: up" in texte and "sides never taken: left, right, down" in texte
+        agent.salle_libre = 0
+        assert "sides taken: right->1,0" in agent._carte_texte()
+        assert any(l.startswith("ROOM 0,0") for l in agent._faits(5., {}))
+        assert agent.bilan26()["carte26b"] == {"salles": 2, "transitions": 1, "aretes": {
+            "0:right": [1, "OPEN"], "1:up": [None, "LOCKED_NEEDS_ITEM"]}}
+    finally:
+        agent.fermer(1.)

@@ -16,8 +16,8 @@ import threading
 import numpy as np
 
 from agent.controle26 import AXES26, Ordre26, lire26
-from agent.grille26 import Monde26b, deplacement26b
-from agent.hud_ocr26 import MOTS_GAIN26, phash26
+from agent.grille26 import CALME_SALLE26B, VERROU26B, Monde26b, Salles26b, deplacement26b
+from agent.hud_ocr26 import MOTS_GAIN26, MOTS_VIE26, phash26
 from agent.phase21 import Op21
 from agent.phase26 import AgentPhase26
 from agent.repl26 import (Archive26b, Bac26b, CausalRuleTable, Chien26b, Cwm26b, EconomicGraph, Economie26b,
@@ -37,6 +37,7 @@ OUTIL26B = ("\nYou may add one line 'TOOL: <python expression>' giving the comma
             "(a key name).")
 FERMER26B = frozenset(("close", "back", "done", "exit", "resume", "continue", "ok", "x"))
 PALIERS26B = ("P1", "P2", "P3", "P4", "P5")
+COTES26B = {(0, -1): "left", (0, 1): "right", (-1, 0): "up", (1, 0): "down"}
 LIGNE_OUTIL26B = re.compile(r"^\s*(TOOL|SIM)\s*:\s*(.+)$", re.M)
 
 
@@ -122,6 +123,8 @@ class AgentPhase26B(AgentPhase26):
         self.echap_inutile = False
         self.evenement_t = -10.
         self.salle_vue = None
+        self.carte = Salles26b(accord=.85)                   # rooms of a game where the player walks freely
+        self.cote, self.cote_t, self.salle_libre = None, -10., None
         self.temps_reel_vu = False
 
     def _configurer(self, info):
@@ -177,10 +180,52 @@ class AgentPhase26B(AgentPhase26):
         if self.jeu_continu and self.etat == "playing" and self.monde.look_joueur is None:
             self.continu_jusque = t+12.
         avatar = self.vision.piste(self.causal.avatar) if self.causal.avatar is not None else None
-        if gravite and avatar is not None and avatar.perdu == 0 and abs(avatar.vy) > .06*gravite:
-            self.arc_t = t
+        self._noter_arc(t, avatar)
         self.temps_reel_vu = self._temps_reel(t)
+        self._cartographier(t, avatar)
         return retour
+
+    def _vignette(self, boite):
+        """Labels of the picture, 12 by 8, coarse colours; what moves reads 0."""
+        x0, y0, x1, y1 = boite
+        h, l = ((y1-y0)//8)*8, ((x1-x0)//12)*12
+        zone = self.vision.rgb[y0:y0+h, x0:x0+l].reshape(8, h//8, 12, l//12, 3).mean(axis=(1, 3)).astype(np.int32)
+        labels = (zone[..., 0]//64)*16+(zone[..., 1]//64)*4+zone[..., 2]//64+1
+        for p in self.vision.suivi.pistes:
+            if p.perdu == 0 and not p.decor and (p.vitesse >= 8. or p.id == self.causal.avatar):
+                r, c = int((p.y-y0)*8/max(1, h)), int((p.x-x0)*12/max(1, l))
+                if 0 <= r < 8 and 0 <= c < 12:
+                    labels[r, c] = 0
+        return labels.ravel()
+
+    def _cartographier(self, t, avatar):
+        """Room-hash SLAM where the player walks freely: which room this is, which sides led where.
+
+        A room is a still picture; leaving it by a side lands one step that way on the map, so that rooms
+        that look alike stay apart and a room seen again is known again."""
+        if self.etat != "playing" or self.monde.look_joueur is not None or self.vision.rgb is None:
+            return
+        boite = self.vision.mapper.roi_analyse()
+        x0, y0, x1, y1 = boite
+        if x1-x0 < 48 or y1-y0 < 32:
+            return
+        if avatar is not None and avatar.perdu == 0:
+            fx, fy = (avatar.x-x0)/(x1-x0), (avatar.y-y0)/(y1-y0)
+            distance, sens = min(((fx, (0, -1)), (1-fx, (0, 1)), (fy, (-1, 0)), (1-fy, (1, 0))))
+            if distance <= .15:
+                if self.cote == sens and self.causal.bloque >= 12 and self.salle_libre is not None:
+                    self.carte.verrouiller(self.salle_libre, ("side", *sens))    # pushed against it: no way out
+                self.cote, self.cote_t = sens, t
+        part = 1. if self.vision.scene.rupture else float(self.vision.cellules.mean())
+        sortie = ("side", *self.cote) if self.cote is not None and t-self.cote_t <= 1. else None
+        calme = part <= CALME_SALLE26B
+        salle = self.carte.voir(self._vignette(boite) if calme else np.zeros(96, np.int32), part, sortie,
+                                fin=self.fin_vie)
+        if salle is not None and salle != self.salle_libre:
+            if self.salle_libre is not None:
+                self.evenement_t = t
+                self._compter("salles_libres")
+            self.salle_libre = salle
 
     def _horizontale(self, touche):
         w = self.causal.W.get(touche)
@@ -188,8 +233,27 @@ class AgentPhase26B(AgentPhase26):
             return abs(w[0]) > abs(w[1])
         return bool(AXES26.get(touche, (0, 0))[0])
 
+    def _noter_arc(self, t, avatar):
+        """In the air: falling faster than one frame of gravity when it is measured; else moving up or down
+        at speed while no key that moves the player up or down is held."""
+        if avatar is None or avatar.perdu:
+            return
+        gravite = self.vision.gravite.g
+        if gravite:
+            en_l_air = abs(avatar.vy) > .06*gravite
+        else:
+            en_l_air = self.jeu_continu and abs(avatar.vy) > 45. and not any(self._verticale(k) for k in self.tenues)
+        if en_l_air:
+            self.arc_t = t
+
+    def _verticale(self, touche):
+        w = self.causal.W.get(touche)
+        if w is not None and abs(w[0])+abs(w[1]) > 0:
+            return abs(w[1]) > abs(w[0])
+        return bool(AXES26.get(touche, (0, 0))[1])
+
     def _en_arc(self, t):
-        return bool(self.vision.gravite.g) and t-self.arc_t <= ARC26B
+        return t-self.arc_t <= ARC26B
 
     def _sequence(self, etapes, role, commande):
         """Ballistic guard: in the air, a servo verb may not drop the horizontal key the jump was started
@@ -261,7 +325,9 @@ class AgentPhase26B(AgentPhase26):
 
     # ---- P2: transactions ----
     def _instantane(self):
-        return {cle: c.valeur for cle, c in self.hud.compteurs.items() if c.valeur is not None and not c.horloge}
+        """Counters a transaction may move: not the clocks, not the lives (losing one is no price paid)."""
+        return {cle: c.valeur for cle, c in self.hud.compteurs.items() if c.valeur is not None and not c.horloge
+                and not set(cle.split()) & MOTS_VIE26}
 
     def _lieu(self):
         avatar = self.vision.piste(self.causal.avatar) if self.causal.avatar is not None else None
@@ -304,6 +370,7 @@ class AgentPhase26B(AgentPhase26):
             self.monde.blesser(t)
         if self.inventaire != inventaire:
             self.monde.porter()
+            self.carte.rouvrir()
             self.version_inv += 1
             self.evenement_t = t
         if self.hud.t_lecture != self.eco_lecture_t:         # one entry per read: two reads confirm a value
@@ -639,6 +706,9 @@ class AgentPhase26B(AgentPhase26):
             if self.monde.joueur is not None:
                 lignes = [l for l in lignes if not l.startswith("YOU: unknown")]
             ajouts += self.monde.faits()
+        if self.etat == "playing" and self.carte.transitions and self.salle_libre is not None \
+                and self.monde.look_joueur is None:
+            ajouts.append(self._carte_texte())
         pleins = self.economie.pleins()
         if pleins:
             ajouts.append("FULL: "+", ".join(pleins[:4])+" (taking more of it does nothing: use it)")
@@ -654,6 +724,29 @@ class AgentPhase26B(AgentPhase26):
             ajouts.append("NO PROGRESS for "+("30" if niveau == 2 else "12")+" s: do something else")
         lignes[1:1] = [l for l in ajouts if l not in lignes]
         return lignes
+
+    def _carte_texte(self):
+        """One line for the model: where this room is on the map, which sides were taken, which never."""
+        carte, salle = self.carte, self.salle_libre
+        x, y, _ = carte.coords[salle]
+        prises, fermees, neuves = [], [], []
+        for sens, nom in COTES26B.items():
+            arete = carte.aretes.get((salle, ("side", *sens)))
+            if arete is None:
+                neuves.append(nom)
+            elif arete[0] is not None:
+                xa, ya, _ = carte.coords[arete[0]]
+                prises.append(f"{nom}->{xa},{ya}")
+            elif arete[1] == VERROU26B:
+                fermees.append(nom)
+            else:
+                neuves.append(nom)
+        texte = f"ROOM {x},{y} on the map (visit {carte.visites[salle]}, {len(carte.signatures)} rooms seen)"
+        if prises:
+            texte += "; sides taken: "+", ".join(prises)
+        if fermees:
+            texte += "; no way out: "+", ".join(fermees)
+        return texte+"; sides never taken: "+(", ".join(neuves) or "none")
 
     # ---- the archive, the watchdog, the telemetry ----
     def _telemetrer(self, t, action):
@@ -722,6 +815,9 @@ class AgentPhase26B(AgentPhase26):
             "compte": {k: (float(v) if isinstance(v, float) else int(v)) for k, v in monde.compte.items()},
             "sens": {k: list(v.most_common(1)[0][0]) for k, v in monde.sens.items()}}
         bilan["paliers26b"] = dict(self.paliers)
+        bilan["carte26b"] = {"salles": len(self.carte.signatures), "transitions": self.carte.transitions,
+                             "aretes": {f"{k[0]}:{COTES26B.get(tuple(k[1][1:]), k[1])}": list(v)
+                                        for k, v in list(self.carte.graphe().items())[:40]}}
         bilan["transactions26b"] = {"garde": dict(self.garde.compte), "recettes": len(self.economie.recettes),
                                     "pleins": self.economie.pleins(), "mortes": len(self.garde.mortes)}
         bilan["outils26b"] = None if not self.outils26b else {
