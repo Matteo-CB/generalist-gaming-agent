@@ -20,6 +20,26 @@ from harnais_local.chargeur import resoudre_donnees
 BRAS = "27-final"
 
 
+def memoire_mo():
+    """Resident memory of this process (the agent runs in it), in megabytes; None where it cannot be read."""
+    try:
+        import psutil
+        return psutil.Process().memory_info().rss/1e6
+    except Exception:
+        return None
+
+
+def pente_mo_h(releves):
+    """Least-squares slope of (seconds, megabytes) readings, in megabytes per hour; the first minute is left
+    out (the agent is still filling its buffers)."""
+    points = [(t, m) for t, m in releves if t >= 60. and m is not None]
+    if len(points) < 4:
+        return None
+    mt, mm = sum(t for t, _ in points)/len(points), sum(m for _, m in points)/len(points)
+    variance = sum((t-mt)**2 for t, _ in points)
+    return 3600.*sum((t-mt)*(m-mm) for t, m in points)/variance if variance else None
+
+
 def connexion27(billet):
     info = json.loads(billet.read_bytes())
     ident = re.search(r"\bid=([0-9a-f]{24})\b", info["launch_output"])
@@ -77,6 +97,7 @@ def diagnostic27(billet, sorties, *, graine=40510, minutes=10., jeux=None, atten
             instance = Game(jeu)
             cave = ScoreCave13() if jeu == "cavebots" else None
             episode = {"jeu": jeu, "id": ident, "decisions": 0, "refus_sdk": 0, "exceptions": 0}
+            releves, releve_t = [], -30.
             try:
                 instance.initialize({"minutes": minutes, "wall_s": secondes+150})
                 outils = instance.tools()
@@ -85,6 +106,9 @@ def diagnostic27(billet, sorties, *, graine=40510, minutes=10., jeux=None, atten
                     if instance.is_terminal() or not obs.info.get("remaining_s"):
                         break
                     transport.t = obs.elapsed_s
+                    if obs.elapsed_s-releve_t >= 30.:
+                        releve_t = obs.elapsed_s
+                        releves.append((obs.elapsed_s, memoire_mo()))
                     if cave and obs.image:
                         cave.observer(obs.elapsed_s, hud_cave13(obs.image))
                     temps = time.monotonic()
@@ -98,7 +122,9 @@ def diagnostic27(billet, sorties, *, graine=40510, minutes=10., jeux=None, atten
                     actions.add({"episode": ident, "t": transport.t, "tool": action.tool, "params": action.params,
                                  "meta": action.meta, "refused": refuse, "step_ms": duree,
                                  "images": len(obs.frames or ())})
-                episode.update(score=score_jeu13(instance, cave, secondes), t_s=transport.t, stats=agent.bilan27())
+                episode.update(score=score_jeu13(instance, cave, secondes), t_s=transport.t, stats=agent.bilan27(),
+                               memoire={"releves_mo": [None if m is None else round(m, 1) for _, m in releves],
+                                        "pente_mo_h": pente_mo_h(releves)})
             finally:
                 instance.stop()
                 if agent.coach.fil is not None:

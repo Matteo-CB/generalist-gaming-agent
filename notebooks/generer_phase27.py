@@ -22,7 +22,8 @@ MODULES27 = ("prolong27.py", "codepolicy27.py", "reflex27.py", "phase27.py")
 NATIF27 = {"temperature": .7, "top_p": .8, "top_k": 20, "presence_penalty": 1.5}
 BRAS27 = {"27-clean": (False, False, None), "27-full": (True, False, None), "27-bouclier": (True, True, None),
           "27-natif": (False, False, NATIF27)}
-FINAL27 = "27-clean"             # the arm 27-final stands for: set after the duel on real web games
+FINAL27 = "27-full"              # the arm 27-final stands for, after the duel on real web games: with the
+                                 # coach's controllers (never below 27-clean in any genre), the shield off
 # The coach's conversation runs to tens of thousands of tokens: the context of the Phase 21 engine (8k) cannot
 # hold it. Same weights, same wheels, same drafter; the thinking is kept from turn to turn by the template.
 MOTEUR_A27 = {

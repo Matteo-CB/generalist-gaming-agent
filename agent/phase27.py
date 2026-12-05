@@ -67,7 +67,13 @@ GRILLE_ACCORD27 = .1             # two lattices agree when their pitches differ 
 GRILLE_TRAIT27 = 14              # grey levels across a lattice line that make an edge of it
 GRILLE_ESSAI_S27 = 12.           # seconds the tile agent gets to find the player: a thing one key press moved by
 GRILLE_PAS27 = 1                 # exactly one tile, then walked one more tile on a planned step
-GRILLE_OISIVE27 = 45.            # seconds without a step of the tile walk after which the game is taken back
+GRILLE_OISIVE27 = 25.            # seconds without a step of the tile walk after which the game is taken back
+GRILLE_SUR27 = 3                 # tiles walked from which that patience applies; before, the trial's applies
+                                 # (measured: a sliding puzzle "proven" by one step, then 45 s without a move)
+PENSEE_RATEE27 = 2               # coach calls in a row whose thinking gave no answer in its budget ...
+SANS_PENSEE27 = 3                # ... after which this many calls are asked without thinking (measured: four
+                                 # overruns in a row on a puzzle, 11 to 15 s each, before every fallback)
+DIRECTIONS27 = re.compile(r"arrow|wasd|\bw\W{0,3}a\W{0,3}s\W{0,3}d\b|\b(?:up|down|left|right)\b|d-?pad|cursor", re.I)
 
 ACTEUR27 = ACTEUR21+"""
 When two screenshots are given, the first, smaller one is the screen at your previous reply and the last one is NOW: compare them to see what your last input did.
@@ -193,15 +199,21 @@ class Client27(Client21):
         sortie = (message.get("content") or message.get("reasoning_content") or "").strip()
         return re.sub(r"(?s)<think>.*?</think>", "", sortie).strip()
 
-    def converser(self, conversation, systeme, images, texte, jetons, *, effort="medium", attendu="SCREEN"):
+    def converser(self, conversation, systeme, images, texte, jetons, *, effort="medium", attendu="SCREEN",
+                  pensee=True):
         """One coach call inside the game's conversation; the turn and the reply are appended to it. Returns
         what the call cost and gave: text, characters of thinking, tokens, whether the answer had to be asked
-        again without thinking."""
+        again without thinking. pensee=False asks for the answer alone from the start."""
+        direct = not pensee
         question = {"role": "user", "content": [*map(self._image, images), {"type": "text", "text": texte}]}
         corps = {"model": self.modele, "temperature": .6, "top_p": .95, "top_k": 20, "skip_special_tokens": True,
                  "max_tokens": PENSEE27[effort]+int(jetons),
                  "chat_template_kwargs": {"enable_thinking": True, "preserve_thinking": True, "reasoning_effort": effort},
                  "messages": [{"role": "system", "content": systeme}, *conversation.messages, question]}
+        if direct:
+            corps.update(temperature=0., top_p=1., top_k=1, max_tokens=int(jetons),
+                         chat_template_kwargs={"enable_thinking": False, "preserve_thinking": True})
+            self.compte["coach_directs"] += 1
         try:
             choix, usage = self._poster(corps, 150, "coach")
         except HTTPError as erreur:
@@ -219,7 +231,7 @@ class Client27(Client21):
         sortie = re.sub(r"(?s)<think>.*?</think>", "", message.get("content") or "").strip()
         pensee = (message.get("reasoning_content") or "").strip()
         jetons_vus = int(usage.get("prompt_tokens") or 0)+int(usage.get("completion_tokens") or 0)
-        repli = not sortie or choix.get("finish_reason") == "length" or attendu not in sortie.upper()
+        repli = not direct and (not sortie or choix.get("finish_reason") == "length" or attendu not in sortie.upper())
         if repli:                                            # the thinking ran over: ask for the answer alone
             self.compte["coach_replis"] += 1
             court = json.loads(json.dumps(corps))
@@ -231,7 +243,7 @@ class Client27(Client21):
             sortie = ((choix2.get("message") or {}).get("content") or "").strip()
             jetons_vus = max(jetons_vus, int(usage2.get("prompt_tokens") or 0)+int(usage2.get("completion_tokens") or 0))
         conversation.ajouter(question, sortie, pensee, jetons_vus)
-        return {"texte": sortie, "pensee": len(pensee), "jetons": jetons_vus, "repli": repli,
+        return {"texte": sortie, "pensee": len(pensee), "jetons": jetons_vus, "repli": repli, "direct": direct,
                 "cache": int((usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0),
                 "entree": int(usage.get("prompt_tokens") or 0)}
 
@@ -265,6 +277,13 @@ class Coach27:
             return None
         boite, self.boite = self.boite, None
         return boite
+
+
+def directions27(controles):
+    """May this game be walked tile by tile with the keyboard? Yes, unless its controls are written and name no
+    direction key: a game played with the mouse alone is never handed to the tile walker."""
+    texte = str(controles or "").strip()
+    return not texte or bool(DIRECTIONS27.search(texte))
 
 
 def gris27(image):
@@ -362,6 +381,7 @@ class AgentPhase27(AgentPhase21):
         self.latences_coach27 = []
         self.statistiques.update({nom: 0 for nom in (
             "coach27_reponses", "coach27_erreurs", "coach27_perimes", "coach27_replis", "coach27_coupes",
+            "coach27_directs", "grille_souris27",
             "audits27", "notes_echec27", "ruptures27", "echecs27", "tours27", "coups_tour27", "tours_refuses27",
             "conseils_joues27", "sondes_retenues27", "grille_essais27", "grille_trames27", "grille_remises27",
             "grille_rendues27", "pas_delegue27", "pilotes_recus27", "pilotes_lances27", "pas_pilote27",
@@ -383,6 +403,8 @@ class AgentPhase27(AgentPhase21):
         self.tour_coups, self.tour_calme, self.tour_vif, self.tour_vif_avant = 0, 0, 0., 0.
         self.trames, self.trame_essais, self.grille_close, self.grille_prouvee = [], 0, False, False
         self.trame_calme, self.bilan_delegue = False, {}
+        self.directions = True                               # until the controls say the mouse alone plays
+        self.pensee_ratee, self.sans_pensee = 0, 0
         self.delegue_etat, self.delegue_t, self.delegue_vif_t, self.delegue_pas = "", 0., 0., 0
         self.pilotage = Pilotage27(self.bac27) if self.pilotes else None
         self.bouclier = Bouclier27() if self.avec_bouclier else None
@@ -409,6 +431,8 @@ class AgentPhase27(AgentPhase21):
         largeur, hauteur = int(info.get("width") or image.size[0]), int(info.get("height") or image.size[1])
         if not self.pas:
             self.candidats = candidats21(info.get("controls", ""))
+            self.directions = directions27(info.get("controls", ""))
+            self.statistiques["grille_souris27"] += int(not self.directions)
 
         reduit = reduit21(image)
         delta = 1. if self.reduit is None else float(np.abs(reduit-self.reduit).mean())
@@ -618,7 +642,9 @@ class AgentPhase27(AgentPhase21):
             texte.append(self.journal27.condense(t))
         if self.lectures:
             texte.append("Score readings so far: "+", ".join(f"{quand:.0f}s: {score}" for quand, score in self.lectures))
-        texte.append("Recent inputs (oldest first):\n"+self._journal(8))
+        texte.append("Recent inputs (oldest first"+("" if self.tour else "; in live mode they are what the fast player "
+                     "or a controller sent, not your ACT, which runs only when the player is stuck")
+                     + "):\n"+self._journal(8))
         alertes = self._alertes(refus, cle)
         if alertes:
             texte.append("WARNING: "+alertes)
@@ -674,9 +700,13 @@ class AgentPhase27(AgentPhase21):
         if self.conversation.couper(self._brief(info)+"\n"+self.journal27.condense(t)+"\n(The earlier turns of this "
                                     "game were dropped to save memory; what they established is above.)"):
             self.statistiques["coach27_coupes"] += 1
+        pensee = audit or self.sans_pensee <= 0             # an audit always thinks
+        if not pensee:
+            self.sans_pensee -= 1
+            self.statistiques["coach27_directs"] += 1
         conversation, client = self.conversation, self.client
         self.coach.lancer(self.partie, t, lambda: client.converser(conversation, systeme, images, "\n".join(texte),
-                                                                    COACH_JETONS27, effort=effort),
+                                                                    COACH_JETONS27, effort=effort, pensee=pensee),
                           cadre=self.cadre.ecran, reduit=self.reduit, audit=audit, effort=effort)
         self.coach_t = t
 
@@ -686,6 +716,10 @@ class AgentPhase27(AgentPhase21):
         self.statistiques["coach27_reponses"] += 1
         self.statistiques["coach_reponses"] += 1
         self.statistiques["coach27_replis"] += int(reponse["repli"])
+        if not reponse.get("direct"):                        # a thinking that gives no answer twice in a row is
+            self.pensee_ratee = self.pensee_ratee+1 if reponse["repli"] else 0     # skipped for a few calls
+            if self.pensee_ratee >= PENSEE_RATEE27:
+                self.sans_pensee = SANS_PENSEE27
         champs = {nom.upper(): valeur.strip() for nom, valeur in CHAMP27.findall(texte)}
         change = self.rupture_t > boite["t"]                 # the scene broke while the coach was thinking
         gardes = ("LEARNED", "PLAN") if change else ("SCREEN", "LEARNED", "PLAN")
@@ -783,7 +817,8 @@ class AgentPhase27(AgentPhase21):
         """True when this game has just been handed to the tile agent: a square lattice read twice with the
         same pitch on still frames of the game, the first seconds after the opening screen. A screen that
         moves by itself is not a game of tiles played step by step, whatever is drawn on it."""
-        if self.grille_close or self.delegue is not None or self.trame_essais >= GRILLE_ESSAIS27 or self.tour:
+        if (self.grille_close or self.delegue is not None or self.trame_essais >= GRILLE_ESSAIS27 or self.tour
+                or not self.directions):
             return False
         calme, self.trame_calme = self.trame_calme, actif < FIGE21
         if self.pas % 5 or not (calme and self.trame_calme):
@@ -845,7 +880,7 @@ class AgentPhase27(AgentPhase21):
             elif t-self.delegue_t >= GRILLE_ESSAI_S27:
                 self._rendre(t, "no player walked the tiles")
                 return None
-        elif t-self.delegue_vif_t >= GRILLE_OISIVE27:
+        elif t-self.delegue_vif_t >= (GRILLE_OISIVE27 if pas >= GRILLE_SUR27 else GRILLE_ESSAI_S27):
             self._rendre(t, "the tile walk stopped acting")
             return None
         self.statistiques["pas_delegue27"] += 1

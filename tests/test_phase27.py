@@ -20,7 +20,8 @@ from agent.codepolicy27 import (APPEL_MAX_S27, CIBLE_MS27, LENT_MS27, OMBRE_S27,
                                 direction27, source27, valider27, vue27)
 from agent.phase21 import COACH_ECART21, Op21, ecrire21, lire21, reduit21
 from agent.phase27 import (ACTEUR_JETONS27, COACH27, COACH_PERIME27, CONVO_COUPE27, CONVO_GARDE27, GRILLE_ESSAI_S27,
-                           GRILLE_OISIVE27, PENSEE27, AgentPhase27, Client27, Conversation27, trame_tracee27)
+                           GRILLE_OISIVE27, GRILLE_SUR27, PENSEE27, PENSEE_RATEE27, SANS_PENSEE27, AgentPhase27,
+                           Client27, Conversation27, directions27, trame_tracee27)
 from agent.prolong27 import (AUDIT_PARTS27, F_ACTION27, F_COACH27, F_ECHEC27, F_NOTE27, F_SCORE27, F_VAIN27,
                              GARDE_AGE27, Audit27, Journal27, Notes27, garde_coach27, image_diff27, nombre27)
 from agent.reflex27 import ALPHA27, Bouclier27, alarmes27, ecart27, fuite27, rejouer27
@@ -565,6 +566,83 @@ def test_jeu_sans_tuiles_jamais_remis_et_essai_rendu_quand_rien_ne_marche_les_ca
         agent.fermer()
 
 
+def test_jeu_a_la_souris_seule_jamais_remis_au_marcheur_de_tuiles():
+    assert directions27("WASD or the arrow keys move.") and directions27("W, A, S, D move one cell.")
+    assert directions27("A/D or the left/right arrows move one lane.") and directions27("") and directions27(None)
+    assert not directions27("Mouse: click a card to buy it.") and not directions27("Press Space to jump.")
+    env = MondeTuiles([["##########", "#@......g#", "#.######.#", "#g......g#", "##########"]], tuile=24, marge=(16, 40))
+    agent, _ = agent27(coach="STATE: playing\nPLAN: Reach what scores.", acteur="wait 150")
+    try:
+        for k in range(80):
+            obs = obs_tuiles27(env, round(.2*k, 2))
+            obs.info["controls"] = "Mouse: click a tile to walk to it."
+            agent.step(obs, [])
+        stats = agent.statistiques
+        assert stats["grille_souris27"] == 1 and stats["grille_essais27"] == 0 and stats["grille_remises27"] == 0
+        assert agent.delegue is None and not agent.directions
+    finally:
+        agent.fermer()
+
+
+def test_marche_prouvee_d_un_seul_pas_rendue_au_delai_de_l_essai_pas_au_long():
+    env = MondeTuiles([["##########", "#........#", "#...###..#", "#...#@#..#", "#...###..#", "##########"]], tuile=24,
+                      marge=(16, 40))
+    agent, _ = agent27(coach="STATE: playing\nPLAN: Look around.", acteur="wait 150")
+    try:
+        k = 0
+        while agent.delegue is None and k < 60:
+            agent.step(obs_tuiles27(env, round(.2*k, 2)), [])
+            k += 1
+        assert agent.delegue is not None and agent.delegue_etat == "essai"
+        t0 = round(.2*k, 2)
+        agent.delegue_etat, agent.delegue_pas, agent.delegue_vif_t = "proprietaire", 1, t0    # one step, then none
+        assert GRILLE_SUR27 > 1 and GRILLE_ESSAI_S27 < GRILLE_OISIVE27
+        for j in range(int((GRILLE_ESSAI_S27-1.)/.2)):
+            agent.step(obs_tuiles27(env, round(t0+.2*j, 2)), [])
+        assert agent.delegue is not None                     # still within the trial's patience
+        for j in range(12):
+            agent.step(obs_tuiles27(env, round(t0+GRILLE_ESSAI_S27-1.+.2*j, 2)), [])
+        assert agent.delegue is None and agent.bilan27()["delegue"]["raison"] == "the tile walk stopped acting"
+    finally:
+        agent.fermer()
+
+
+def test_pensee_qui_deborde_deux_fois_de_suite_est_sautee_trois_appels_puis_reprise():
+    env = Arene27(rouges=())
+    agent, faux = agent27()
+    faux.fins = ["length", "stop", "length", "stop"]         # two calls whose thinking used the whole budget
+    try:
+        for k in range(7):
+            jouer27(agent, env, 2, t0=round(k*(COACH_ECART21+1.), 2))
+            attendre_coach(agent)
+        coachs = [c for c, r in zip(faux.corps, faux.roles) if r == "coach"]
+        pense = [c["chat_template_kwargs"]["enable_thinking"] for c in coachs]
+        repris = ["YOUR ANALYSIS SO FAR" in c["messages"][-1]["content"][-1]["text"] for c in coachs]
+        assert pense[:8] == [True, False, True, False, False, False, False, True], pense
+        assert repris[:8] == [False, True, False, True, False, False, False, False]
+        assert coachs[4]["max_tokens"] == 700 and "reasoning_effort" not in coachs[4]["chat_template_kwargs"]
+        stats = agent.statistiques
+        assert stats["coach27_replis"] == 2 and stats["coach27_directs"] == SANS_PENSEE27 == 3
+        assert PENSEE_RATEE27 == 2 and agent.client.compte["coach_directs"] == 3
+        jouer27(agent, env, 2, t0=round(7*(COACH_ECART21+1.), 2))
+        assert agent.pensee_ratee == 0 and agent.sans_pensee == 0             # a thinking that answered: back to normal
+    finally:
+        agent.fermer()
+
+
+def test_coach_averti_que_le_journal_montre_les_entrees_du_joueur():
+    env = Arene27(rouges=())
+    agent, faux = agent27()
+    try:
+        jouer27(agent, env, 3)
+        attendre_coach(agent)
+        coach = [c for c, r in zip(faux.corps, faux.roles) if r == "coach"][0]
+        texte = coach["messages"][-1]["content"][-1]["text"]
+        assert "Recent inputs (oldest first; in live mode they are what the fast player or a controller sent, not your ACT" in texte
+    finally:
+        agent.fermer()
+
+
 def test_grille_non_tracee_refusee_et_grille_tracee_acceptee():
     from agent.grille26 import Trame26b
     tuiles = MondeTuiles([["##########", "#@......g#", "#.######.#", "#g......g#", "##########"]], tuile=24, marge=(16, 40))
@@ -875,10 +953,11 @@ def test_rejeu_hors_ligne_compte_les_morts_prises_et_les_fausses_alarmes():
 def test_source_assemblee_des_bras_27_sans_doublon_ni_import_du_projet():
     import ast
     from collections import Counter
-    from notebooks.generer_phase27 import BRAS27, MOTEUR_A27, NATIF27, code_bras27
+    from notebooks.generer_phase27 import BRAS27, FINAL27, MOTEUR_A27, NATIF27, code_bras27
 
     sources = {bras: code_bras27(bras) for bras in (*BRAS27, "27-final")}
-    assert sources["27-final"] == sources["27-clean"]
+    assert sources["27-final"] == sources[FINAL27] != sources["27-clean"]       # the arm the duel kept ...
+    assert FINAL27 == "27-full" and BRAS27[FINAL27][1] is False                 # ... and the shield stays off
     assert "pilotes=True, bouclier=False" in sources["27-full"] and "pilotes=False, bouclier=False" in sources["27-clean"]
     assert "pilotes=True, bouclier=True" in sources["27-bouclier"]         # the shield plays in no compared arm
     assert repr(NATIF27) in sources["27-natif"] and NATIF27["presence_penalty"] == 1.5 and NATIF27["temperature"] == .7
