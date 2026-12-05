@@ -504,8 +504,9 @@ import re
 import subprocess
 from types import SimpleNamespace
 
+from agent.controle26 import Ordre26
 from agent.phase21 import Op21
-from agent.phase26b import AgentPhase26B, Mandataire26b
+from agent.phase26b import BAN26B, AgentPhase26B, Mandataire26b
 from agent.repl26 import (Archive26b, Bac26b, Chien26b, Cwm26b, Economie26b, Garde26b, Horizon26b, OutilsSession26b,
                           Recette26b, Tampon26b, Telemetrie26b, UnCoup26b, delta_f1_26b, valider_ast26b)
 from tests.test_phase26a import jpeg
@@ -951,7 +952,7 @@ def test_arbitrage_cinq_paliers_et_hysterese_d_une_seconde():
         assert agent._prendre("P5", 12.7) and agent.palier == "P5"
         agent.palier, agent.palier_t = "P1", 13.                             # the interrupt guard holds nothing
         assert agent._prendre("P5", 13.1)
-        ordre = SimpleNamespace(macro=False)
+        ordre = Ordre26(brut=(Op21("appui", touches=("ArrowRight",)),), texte="tap ArrowRight")
         agent.palier, agent.palier_t = "P3", 20.
         assert agent._palier_modele(20.5, ordre) is None and agent._palier_modele(21.1, ordre) is ordre
         assert agent.statistiques["paliers_retenus"] >= 4
@@ -1187,3 +1188,243 @@ def test_agent_dit_au_modele_ou_il_est_sur_la_carte():
             "0:right": [1, "OPEN"], "1:up": [None, "LOCKED_NEEDS_ITEM"]}}
     finally:
         agent.fermer(1.)
+
+
+# ---- what the first cycle on the GPU taught ----
+
+def test_pas_force_tant_qu_une_vie_reste_en_reserve():
+    env = MondeTuiles([["###########", "#@...m...g#", "###########"]])
+    env.patrouille = {(0, 1, 5): (0, 1)}
+    monde = Monde26b()
+    _, journal = piloter(env, monde, limite=40)
+    assert monde.mobiles and monde.joueur is not None and monde.dangers()
+    # the patroller that steps away just ahead of the player was not pushed: it had been seen moving alone
+    assert not monde.pousses and not monde.caisses() and all(genre != "pousse" for _, genre in journal)
+    monde.verrous.clear()                                    # (in this game a patroller refuses the step)
+    forces = monde.compte["pas_forces"]
+    monde.blessures, monde.impasses, monde.reserve = 1, 7, None
+    monde._plan_exploration(TOUCHES)
+    assert monde.compte["pas_forces"] == forces              # no life counter read and a step that cost: never
+    monde.reserve, monde.impasses = 0, 7
+    monde._plan_exploration(TOUCHES)
+    assert monde.compte["pas_forces"] == forces              # the last life is not spent on a touch
+    monde.reserve, monde.impasses, monde.forces[monde.salle()] = 1, 4, 9
+    plan = monde._plan_exploration(TOUCHES)
+    assert plan and len(plan) == 1 and monde.compte["pas_forces"] == forces+1    # a life to spare: go
+    seul = monde.dangers
+    monde.dangers = lambda: seul() | {(monde.joueur[0], monde.joueur[1]+2),      # two of them near: both may
+                                      (monde.joueur[0], monde.joueur[1]-2)}
+    monde.impasses = 4                                                           # touch on the same step
+    monde._plan_exploration(TOUCHES)
+    assert monde.compte["pas_forces"] == forces+1            # one life to spare is not enough for two touches
+    monde.reserve, monde.impasses = 2, 4
+    monde._plan_exploration(TOUCHES)
+    assert monde.compte["pas_forces"] == forces+2
+
+
+def test_un_look_qui_remplit_la_salle_n_est_ni_une_caisse_ni_un_danger():
+    env = MondeTuiles([["#########", "#@......#", "#...g...#", "#########"]])
+    monde = Monde26b()
+    piloter(env, monde, limite=30)
+    assert monde.joueur is not None
+    sol = monde.lecture.centres[3, 2].copy()                 # what one misjudged step may have filed
+    gemme = np.asarray((250., 250., 250.), np.float32)
+    monde.mobiles, monde.mobiles_t, monde.pousses = [sol, gemme], [0., 0.], [sol.copy()]
+    assert monde.dangers() == set() and monde.caisses() == set()
+    assert len(monde.mobiles) == 1 and monde.mobiles[0] is gemme and monde.mobiles_t == [0.]
+    assert monde.pousses == [] and monde.compte["looks_oublies"] == 2
+
+
+def test_errance_reessaie_les_refus_puis_va_ou_l_on_a_le_moins_marche():
+    env = MondeTuiles([["########", "#@.....#", "########"]])
+    monde = Monde26b()
+    piloter(env, monde, limite=30)
+    assert monde.joueur is not None and not monde.proposer(TOUCHES)          # nothing left worth a step
+    salle = monde.salle()
+    monde.verrous[(salle, 1, 3, 0, 1)] = monde.version
+    monde.errances = 0
+    plan = monde.errer(TOUCHES)
+    assert (salle, 1, 3, 0, 1) not in monde.verrous and plan                 # what refused is tried again
+    r, c = monde.joueur
+    moins = min(monde.passages[(salle, 1, k)] for k in range(1, 7) if k != c)
+    sens = SENS26B[plan[0]]
+    cible = max((k for k in range(1, 7) if k != c and monde.passages[(salle, 1, k)] == moins),
+                key=lambda k: abs(k-c))
+    assert sens == (0, 1 if cible > c else -1)                               # towards the least stepped on tile
+    assert monde.compte["errances"] == 1
+
+
+def test_repetition_sterile_refusee_et_exploration_par_le_code():
+    env = MondeTuiles([["########", "#@.....#", "########"]], tuile=24, marge=(16, 40))
+    agent, modele = _agent26b(env, reponse="tap ArrowUp")
+    try:
+        _jouer26b(agent, env, 60)
+        assert agent.monde.joueur is not None and agent.statistiques["repetitions_refusees"] == 0
+        pas = env.pas
+        agent.chien.progres_t = -30.                         # nothing new for a long time
+        agent.derniere_ligne, agent.repete = "tap ArrowUp -> ArrowUp is blocked here; NO EFFECT\n", 3
+        ordre = Ordre26(brut=(Op21("appui", touches=("ArrowUp",)),), texte="tap ArrowUp")
+        agent.palier, agent.palier_t = "P5", 0.
+        t = agent.dernier_t
+        assert agent._palier_modele(t, ordre) is None and "tap ArrowUp" in agent.bannies
+        assert agent.statistiques["repetitions_refusees"] == 1 and agent.marche    # the walk is loaded for P3
+        assert any(l.startswith("REFUSED, it did nothing: tap ArrowUp (send") for l in agent._faits(t, {}))
+        autre = Ordre26(brut=(Op21("appui", touches=("ArrowRight",)),), texte="tap ArrowRight")
+        assert agent._palier_modele(t+1.1, autre) is autre   # any other command plays
+        _jouer26b(agent, env, 20, t0=round(t+.2, 2))
+        assert env.pas > pas and agent.statistiques["explorations_grille"] >= 1
+        agent.marche.clear()
+        t2 = agent.dernier_t
+        agent.palier, agent.palier_t = "P5", 0.
+        agent.derniere_ligne, agent.repete = "tile walk -> screen changed\n", 0
+        if t2-agent.bannies["tap ArrowUp"] < BAN26B:
+            assert agent._palier_modele(t2, ordre) is None   # still refused within its six seconds
+        agent.palier, agent.palier_t = "P5", 0.
+        assert agent._palier_modele(agent.bannies["tap ArrowUp"]+BAN26B+.1, ordre) is ordre    # one new try
+        assert "tap ArrowUp" not in agent.bannies
+        agent.derniere_ligne = "tap ArrowUp -> ArrowUp is blocked here; NO EFFECT\n"
+        agent.palier, agent.palier_t = "P5", 0.
+        assert agent._palier_modele(t2+20., ordre) is None   # the same sterile line: refused at once
+        agent.gain_t = t2+21.                                # the score moved: everything is allowed again
+        agent.palier, agent.palier_t = "P5", 0.
+        assert agent._palier_modele(t2+22., ordre) is ordre and not agent.bannies and not agent.steriles
+    finally:
+        agent.fermer(1.)
+
+
+def test_exploration_hors_grille_va_vers_ce_qui_ne_bouge_pas_puis_change_de_touche():
+    env = MondeTuiles([["#####", "#@..#", "#####"]], tuile=24, marge=(16, 40))
+    agent, _ = _agent26b(env)
+    try:
+        agent.grille_refusee = True                          # not a tile world
+        pistes = [SimpleNamespace(id=k, x=x, y=40., vitesse=v, espece=e, perdu=0)
+                  for k, x, v, e in ((1, 20., 0., 0), (2, 60., 0., 1), (3, 30., 0., 2), (4, 90., 0., 1), (5, 25., 30., 1))]
+        agent.causal.avatar = 1
+        agent.vision.piste = lambda ident: next((p for p in pistes if p.id == ident), None)
+        agent.vision.entites = lambda *a, **k: pistes
+        agent.vision.especes = SimpleNamespace(danger=lambda e: e == 2, bonus=lambda e: False)
+        premier = agent._explorer(5.)
+        assert premier.mouvement == ("to", 2) and premier.texte == "TO E2"   # nearest still thing, not the danger
+        agent.pilote.prendre(premier, 5.)
+        assert agent._explorer(5.2) is None                  # its walk is flying: nothing else is sent
+        agent.pilote.finir("reached")
+        assert agent._explorer(6.).mouvement == ("to", 4)    # then the next one never tried
+        assert agent._explorer(7.).mouvement == ("to", 2)    # all tried: the round starts again
+        agent.causal.avatar = None                           # nobody to walk: the direction keys in turn
+        a, b = agent._explorer(8.), agent._explorer(9.)
+        assert a.brut[0].nom == "appui" and a.brut[0].touches != b.brut[0].touches
+        assert agent.statistiques["explorations_entite"] == 3 and agent.statistiques["explorations_touche"] == 2
+    finally:
+        agent.fermer(1.)
+
+
+def test_traversee_d_un_cote_ouvre_une_salle_sur_la_carte_meme_si_elle_ressemble():
+    env = MondeTuiles([["#####", "#@..#", "#####"]], tuile=24, marge=(16, 40))
+    agent, _ = _agent26b(env)
+    try:
+        agent.monde.look_joueur = None
+        x0, y0, x1, y1 = agent.vision.mapper.roi_analyse()
+        agent.vision.cellules[:] = False
+        agent.vision.scene.rupture = False
+        t = 10.
+
+        def voir(fx, fy, ident=7):
+            nonlocal t
+            t = round(t+.2, 2)
+            agent._cartographier(t, SimpleNamespace(id=ident, perdu=0, x=x0+fx*(x1-x0), y=y0+fy*(y1-y0)))
+
+        for fx in (.5, .6, .8, .93):
+            voir(fx, .5)
+        assert agent.salle_libre == 0 and agent.carte.transitions == 0
+        voir(.06, .5)                                        # out by the right side, in by the left one
+        voir(.1, .5)
+        voir(.14, .5)
+        assert agent.statistiques["cotes_traverses"] == 1 and agent.salle_libre == 1
+        assert agent.carte.coords[1] == (1, 0, 0) and agent.carte.aretes[(0, ("side", 0, 1))][0] == 1
+        agent.vision.cellules[:1, :] = True                  # a few things move in the room: still the same room
+        for fx in (.2, .3, .4):
+            voir(fx, .5)
+        assert agent.salle_libre == 1 and agent.carte.transitions == 1
+        for fx in (.12, .05):
+            voir(fx, .5)
+        voir(.94, .5, ident=9)                               # lost by the left side, found again on the right
+        voir(.9, .5, ident=9)
+        voir(.86, .5, ident=9)
+        assert agent.salle_libre == 0 and agent.carte.transitions == 2
+        assert any(l.startswith("ROOM 0,0") and "right->1,0" in l for l in agent._faits(t, {}))
+    finally:
+        agent.fermer(1.)
+
+
+def test_ce_qui_bouge_seul_deux_fois_n_est_plus_une_caisse():
+    env = MondeTuiles([["#########", "#@......#", "#.......#", "#....m..#", "#########"]])
+    env.patrouille = {(0, 3, 5): (0, 1)}
+    monde = Monde26b()
+    for _ in range(3):
+        rgb = env.image()
+        monde.regarder(rgb, gris(rgb), env.boite, 0.)
+    monstre = monde.lecture.centres[4, 5].copy()            # (the lattice has the strip of HUD as its row 0)
+    monde.pousses = [monstre]                                # one step had seemed to push it
+    piloter(env, monde, limite=12)
+    assert monde.joueur is not None and monde.compte["pousses_revoquees"] == 1
+    assert not monde.pousses and len(monde.mobiles) == 1 and monde.dangers()
+
+
+def _jouer_en_retard26b(agent, env, ticks, t0=.2):
+    """The real timing: an action starts one decision after it was sent, and what it did shows in the last
+    frame of that decision only."""
+    actions, attente = [], None
+    for k in range(ticks):
+        t = round(t0+.2*k, 2)
+        ancien = jpeg(env.image(), 95)
+        if attente is not None:
+            env.appuyer(attente)
+        obs = _obs26b(t, env.image())
+        obs.frames = [(round(t-.05*j, 2), ancien) for j in (3, 2, 1)]+[(t, obs.image)]
+        action = agent.step(obs, [])
+        actions.append(action)
+        attente = action.params["key"] if action.tool == "press_key" else None
+    return actions
+
+
+def test_pas_juge_sur_sa_premiere_image_quand_le_jeu_repond_tout_de_suite():
+    env = MondeTuiles([["#" * 31, "#@" + "." * 27 + "g#", "#" + "." * 29 + "#", "#" * 31]], tuile=24, marge=(16, 40))
+    agent, _ = _agent26b(env)
+    try:
+        actions = _jouer_en_retard26b(agent, env, 110)
+        stats = agent.statistiques
+        assert env.points == 1 and stats["exceptions"] == 0, (env.points, dict(stats), dict(agent.monde.compte))
+        assert stats["grille_vifs"] >= 10, dict(stats)
+        marche = [k for k, a in enumerate(actions) if a.meta.get("phase26") == "route"]
+        assert sum(1 for a, b in zip(marche, marche[1:]) if b == a+1) >= 10      # a step every decision
+        juges = sum(v for k, v in stats.items() if k in ("grille_avance", "grille_bloque", "grille_inconnu"))
+        assert juges+int(agent.attente_pas is not None) == stats["routes_pas"]                  # each one once
+        assert stats["routes_pas"]-env.coups in (0, 1)       # (the last one sent had not started yet)
+        assert stats["grille_bloque"] <= 3 and agent.monde.joueur is not None    # and none was misjudged
+    finally:
+        agent.fermer(1.)
+
+
+def test_verdict_sur_une_image_refuse_quand_le_pas_n_y_est_pas_ou_qu_un_danger_est_proche():
+    env = MondeTuiles([["#########", "#@......#", "#.......#", "#########"]])
+    monde = Monde26b()
+    piloter(env, monde, limite=8)
+    assert monde.joueur is not None and monde.look_joueur is not None
+
+    def lire():
+        rgb = env.image()
+        return monde.regarder(rgb, gris(rgb), env.boite, 9.)
+
+    r, c = monde.joueur
+    touche = next(k for k in TOUCHES if monde.passable((r+SENS26B[k][0], c+SENS26B[k][1])) is True)
+    monde.attendre(touche)
+    assert lire() and not monde.vu_avancer(touche)           # the key was not played yet: nothing to judge
+    env.appuyer(touche)
+    assert lire() and monde.vu_avancer(touche)               # the player sits one tile further: judged now
+    sens = SENS26B[touche]
+    monde.mobiles, monde.mobiles_t = [monde.lecture.centres[r+sens[0], c+sens[1]].copy()], [0.]
+    monde.mobiles[0] = np.asarray(monde.lecture.centres[r, c], np.float32)+90.     # a look nothing shows
+    assert monde.vu_avancer(touche)
+    loin = np.abs(monde.lecture.centres-monde.lecture.centres[r, c]).max(axis=2) <= 2
+    monde.dangers = lambda: {(r+sens[0], c+sens[1]+1)}       # something that moves alone two tiles away
+    assert not monde.vu_avancer(touche) and loin.any()

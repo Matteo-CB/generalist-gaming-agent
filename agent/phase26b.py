@@ -18,7 +18,7 @@ import numpy as np
 from agent.controle26 import AXES26, Ordre26, lire26
 from agent.grille26 import CALME_SALLE26B, VERROU26B, Monde26b, Salles26b, deplacement26b
 from agent.hud_ocr26 import MOTS_GAIN26, MOTS_VIE26, phash26
-from agent.phase21 import Op21
+from agent.phase21 import Op21, ecrire21
 from agent.phase26 import AgentPhase26
 from agent.repl26 import (Archive26b, Bac26b, CausalRuleTable, Chien26b, Cwm26b, EconomicGraph, Economie26b,
                           EpisodeState, Garde26b, GoExploreArchive, GridWorldState, Horizon26b, MotTrackBuffer,
@@ -37,6 +37,10 @@ OUTIL26B = ("\nYou may add one line 'TOOL: <python expression>' giving the comma
             "(a key name).")
 FERMER26B = frozenset(("close", "back", "done", "exit", "resume", "continue", "ok", "x"))
 PALIERS26B = ("P1", "P2", "P3", "P4", "P5")
+REPETE26B = 3                    # repeats of one command with one result (the fourth send) before it is refused
+BAN26B = 6.                      # seconds a refused command stays refused before one new try
+CALME_LIBRE26B = .12             # share of moving cells under which a room walked freely is a still picture
+RAPIDES26B = 4                   # steps in a row answered at once before a step is judged on its first frame
 COTES26B = {(0, -1): "left", (0, 1): "right", (-1, 0): "up", (1, 0): "down"}
 LIGNE_OUTIL26B = re.compile(r"^\s*(TOOL|SIM)\s*:\s*(.+)$", re.M)
 
@@ -102,6 +106,7 @@ class AgentPhase26B(AgentPhase26):
         self.plan_grille = False                             # the step in flight was planned on the tile world
         self.marche = deque()                                # steps of the tile walk still to play
         self.pas_grille = False
+        self.rapides, self.vif_t = 0, -10.                   # steps answered at once; last verdict on one frame
         self.palier, self.palier_t = "P5", -10.
         self.paliers = Counter()                             # decisions played by each tier
         self.lu_t = -10.
@@ -125,7 +130,10 @@ class AgentPhase26B(AgentPhase26):
         self.salle_vue = None
         self.carte = Salles26b(accord=.85)                   # rooms of a game where the player walks freely
         self.cote, self.cote_t, self.salle_libre = None, -10., None
+        self.avatar_vu = None                                # (x, y) shares of the picture, time, track
         self.temps_reel_vu = False
+        self.bannies, self.steriles, self.ban_t = {}, set(), -10.    # commands refused, their sterile log lines
+        self.explores, self.explorations = deque(maxlen=8), 0
 
     def _configurer(self, info):
         super()._configurer(info)
@@ -209,15 +217,28 @@ class AgentPhase26B(AgentPhase26):
         x0, y0, x1, y1 = boite
         if x1-x0 < 48 or y1-y0 < 32:
             return
+        passe = None
         if avatar is not None and avatar.perdu == 0:
             fx, fy = (avatar.x-x0)/(x1-x0), (avatar.y-y0)/(y1-y0)
+            vu, self.avatar_vu = self.avatar_vu, (fx, fy, t, avatar.id)
+            # gone by a side and back on the opposite one at once, or lost there and found there: the player
+            # walked through an opening into the next room, whatever the two rooms look like
+            if vu is not None and self.cote is not None and t-vu[2] <= (.45 if vu[3] == avatar.id else 4.):
+                dr, dc = self.cote
+                avant, apres = (vu[1], fy) if dr else (vu[0], fx)
+                if (dr+dc > 0 and avant >= .8 and apres <= .3) or (dr+dc < 0 and avant <= .2 and apres >= .7):
+                    passe = ("side", dr, dc)
+                    self._compter("cotes_traverses")
             distance, sens = min(((fx, (0, -1)), (1-fx, (0, 1)), (fy, (-1, 0)), (1-fy, (1, 0))))
-            if distance <= .15:
+            if distance <= .15 and passe is None:
                 if self.cote == sens and self.causal.bloque >= 12 and self.salle_libre is not None:
                     self.carte.verrouiller(self.salle_libre, ("side", *sens))    # pushed against it: no way out
                 self.cote, self.cote_t = sens, t
-        part = 1. if self.vision.scene.rupture else float(self.vision.cellules.mean())
-        sortie = ("side", *self.cote) if self.cote is not None and t-self.cote_t <= 1. else None
+        part = float(self.vision.cellules.mean())            # things that move in a room do not make it another
+        part = 1. if self.vision.scene.rupture or passe else 0. if part <= CALME_LIBRE26B else part
+        sortie = passe or (("side", *self.cote) if self.cote is not None and t-self.cote_t <= 1. else None)
+        if passe:
+            self.cote = None
         calme = part <= CALME_SALLE26B
         salle = self.carte.voir(self._vignette(boite) if calme else np.zeros(96, np.int32), part, sortie,
                                 fin=self.fin_vie)
@@ -519,7 +540,7 @@ class AgentPhase26B(AgentPhase26):
                 self._saut()                                 # no lattice in the picture: the strides may give one
             return super()._verifier_pas(t)
         touche, _, _, quand = self.attente_pas
-        if self.vision.calme < 2:
+        if self.vision.calme < 2 and self.vif_t != t:
             return False
         if not self._regarder26b(t):
             if t-quand < 1.6:                                # a room is settling
@@ -532,6 +553,7 @@ class AgentPhase26B(AgentPhase26):
         connu = self.monde.joueur is not None
         resultat = self.monde.pas(touche, t)
         self._compter("grille_"+resultat.genre)
+        self.rapides = self.rapides+1 if resultat.genre in ("avance", "pousse") and t-quand <= .42 else 0
         if self.monde.hors_trame >= 3 and not self.grille_refusee:
             self.grille_refusee = True                       # things slide across the tiles: not a tile world
             self._compter("grille_refusee")
@@ -574,7 +596,15 @@ class AgentPhase26B(AgentPhase26):
             quand = self.attente_pas[3]
             bouge = self.vision.change_t > quand+.01
             if not ((bouge and self.vision.calme >= 2) or (t-quand >= .38 and self.vision.calme >= 3)):
-                return True
+                # an action starts one decision after it was sent, and what it did often shows in the last
+                # frame of that decision: in a game seen to answer every step at once, a frame that reads
+                # as the step done is judged now, and the next step leaves a decision earlier
+                if not (self.rapides >= RAPIDES26B and bouge and self.vision.calme == 0 and t-quand <= .25
+                        and self.monde.joueur is not None and self._regarder26b(t)
+                        and self.monde.vu_avancer(self.attente_pas[0])):
+                    return True
+                self.vif_t = t
+                self._compter("grille_vifs")
             self._verifier_pas(t)
             if self.attente_pas is not None:
                 return True                                  # a room is settling
@@ -584,10 +614,11 @@ class AgentPhase26B(AgentPhase26):
             return bool(self.marche)                         # the program before it is still running
         if not self.marche:
             self.plan_grille = False
-            if self.vision.calme < 2 or not self._regarder26b(t) or not (
+            if (self.vision.calme < 2 and self.vif_t != t) or not self._regarder26b(t) or not (
                     self.monde.joueur is not None or self.monde.sondes < SONDES_GRILLE26B):
                 return False
             self.monde.prudent = self.horizon.prudence(t) > .6
+            self.monde.reserve = self._reserve_vies()
             plan = self.monde.proposer(self.directions)
             if not plan or not self._prendre("P3", t):
                 return False
@@ -604,17 +635,87 @@ class AgentPhase26B(AgentPhase26):
         self.palier_t = t
         return True
 
+    def _reserve_vies(self):
+        """Lives left beyond the last one, read off the HUD; None when no life counter is read."""
+        vies = [c.valeur for cle, c in self.hud.compteurs.items() if c.valeur is not None and not c.horloge
+                and set(cle.split()) & MOTS_VIE26]
+        return max(0, int(min(vies))-1) if vies else None
+
     def _palier_modele(self, t, ordre):
-        """P5: the model's reply plays unless a higher tier played within the last second."""
+        """P5: the model's reply plays unless a higher tier played within the last second, or unless it is
+        the command already sent again and again for nothing."""
         if ordre is None or self.etat != "playing":
             return ordre
-        return ordre if self._prendre("P5", t) else None
+        if not self._prendre("P5", t):
+            return None
+        return self._relancer(t, ordre)
+
+    def _relancer(self, t, ordre):
+        """Repeat breaker. The same command four times with the same result while nothing new was seen for
+        twelve seconds: the next identical reply is not played, code explores in its place. The command gets
+        one new try every six seconds, and all of them when the score, the room or what is carried changes."""
+        commande = (ecrire21(ordre.brut) if ordre.brut else ordre.texte)[:70]     # as the log names it
+        if self.bannies and max(self.gain_t, self.evenement_t) > self.ban_t:
+            self.bannies.clear()
+            self.steriles.clear()
+        ligne = self.derniere_ligne or ""
+        quand = self.bannies.get(commande)
+        if quand is None or t-quand >= BAN26B:
+            if not ligne.startswith(commande+" -> ") or not (ligne in self.steriles or (
+                    self.repete >= REPETE26B and self.chien.niveau(t) >= 1)):
+                self.bannies.pop(commande, None)
+                return ordre
+            self.bannies[commande] = self.ban_t = t
+            self.steriles.add(ligne)
+        self._compter("repetitions_refusees")
+        return self._explorer(t)
+
+    def _explorer(self, t):
+        """What code plays in place of a refused repeat: on a tile world a walk to what was least seen; with
+        a player that walks freely, the nearest still thing not tried yet; with the mouse alone, the next
+        mark that is not dead; else the next direction key."""
+        if self._grille_possible(t) and self.monde.joueur is not None:
+            if not self.marche and self.vision.calme >= 2 and self._regarder26b(t):
+                self.marche.extend(self.monde.errer(self.directions))
+                self._compter("explorations_grille", int(bool(self.marche)))
+            return None                                      # P3 plays it at the next decision
+        if self.pilote.actif and self.pilote.ordre.mouvement == ("to", self.explores[-1] if self.explores else None):
+            return None                                      # the walk to the last thing chosen is still flying
+        self.explorations += 1
+        avatar = self.vision.piste(self.causal.avatar) if self.causal.avatar is not None else None
+        if avatar is not None and self.macros26:
+            calmes = [p for p in self.vision.entites() if p.id != avatar.id and p.vitesse < 4.
+                      and not self.vision.especes.danger(p.espece)]
+            if calmes and all(p.id in self.explores for p in calmes):
+                self.explores.clear()
+            neuves = [p for p in calmes if p.id not in self.explores]
+            if neuves:
+                p = min(neuves, key=lambda p: abs(p.x-avatar.x)+abs(p.y-avatar.y))
+                self.explores.append(p.id)
+                self._compter("explorations_entite")
+                return Ordre26(mouvement=("to", p.id), texte=f"TO E{p.id}")
+        vivantes = [(k, m) for k, m in sorted(self.marques.items())
+                    if m[1] not in self.mortes and tuple(m[0]) not in self.clics_morts]
+        if self.avec_souris and vivantes and avatar is None:
+            k, (xy, signature) = vivantes[self.explorations % len(vivantes)]
+            self._compter("explorations_marque")
+            return Ordre26(brut=(Op21("clic", tuple(xy), boutons=("left",)),), texte=f"CLICK #{k}",
+                           pointeur=("mark", signature))
+        if self.directions:
+            touche = self.directions[self.explorations % len(self.directions)]
+            self._compter("explorations_touche")
+            if self._temps_reel(t):
+                return Ordre26(brut=(Op21("tenir", touches=(touche,), ms=400),), texte=f"hold {touche} 400")
+            return Ordre26(brut=(Op21("appui", touches=(touche,)),), texte=f"tap {touche}")
+        return None
 
     # ---- P4: tools the session validated ----
     def _plateau(self):
-        """A board with no player: a lattice, key presses that change tiles, nobody that the keys move."""
+        """A board with no player: a lattice, key presses that change tiles, nobody that the keys ever moved
+        (a player found once and lost from sight for a while is still a player)."""
         return (self.outils26b and self.monde.trame is not None and self.monde.joueur is None
-                and self.monde.sondes >= SONDES_GRILLE26B and not self.grille_refusee)
+                and self.monde.look_joueur is None and self.monde.sondes >= SONDES_GRILLE26B
+                and not self.grille_refusee)
 
     def _noter_plateau(self, touche, t):
         if not self.outils26b or self.plateau_avant is None or self.monde.lecture is None:
@@ -709,6 +810,9 @@ class AgentPhase26B(AgentPhase26):
         if self.etat == "playing" and self.carte.transitions and self.salle_libre is not None \
                 and self.monde.look_joueur is None:
             ajouts.append(self._carte_texte())
+        if self.bannies and self.etat == "playing":
+            lignes = [l for l in lignes if not l.startswith("The last command was repeated")]
+            ajouts.append("REFUSED, it did nothing: "+list(self.bannies)[-1][:40]+" (send another command)")
         pleins = self.economie.pleins()
         if pleins:
             ajouts.append("FULL: "+", ".join(pleins[:4])+" (taking more of it does nothing: use it)")
@@ -783,6 +887,7 @@ class AgentPhase26B(AgentPhase26):
         if change:
             self.marche.clear()
             self.plan_grille = self.pas_grille = False
+            self.rapides = 0
         if change and etat == "over" and avant == "playing":
             self.telemetrie.mort(t)
             self.horizon.mort(t, self.score_vu)

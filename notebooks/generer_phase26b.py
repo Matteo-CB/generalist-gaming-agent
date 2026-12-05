@@ -17,7 +17,7 @@ from notebooks.generer_phase26 import MODULES26
 
 MODULES26B = (*MODULES26, "grille26.py", "repl26.py", "phase26b.py")
 BRAS26B = {"26b-grid": False, "26b-full": True}
-FINAL26B = "26b-grid"            # the arm 26b-final stands for
+FINAL26B = "26b-full"            # the arm 26b-final stands for: the winner of the first cycle
 
 
 def code26b(*, outils=False):

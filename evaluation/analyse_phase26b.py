@@ -71,6 +71,12 @@ def solveurs26b(eps):
             "sokoban": {"resolus": sum((g.get("compte") or {}).get("sokoban_resolus", 0) for g in grilles.values()),
                         "sans_plan": sum((g.get("compte") or {}).get("sokoban_sans_plan", 0) for g in grilles.values()),
                         "ms_median": median(ms) if ms else None, "ms_max": max(ms) if ms else None},
+            "pas_juges_sur_une_image": sum(stats(e, "grille_vifs") for e in es),
+            "relances": {cle: sum(stats(e, cle) for e in es) for cle in (
+                "repetitions_refusees", "explorations_grille", "explorations_entite", "explorations_marque",
+                "explorations_touche", "cotes_traverses", "salles_libres")},
+            "croyances": {cle: sum((g.get("compte") or {}).get(cle, 0) for g in grilles.values()) for cle in (
+                "pas_forces", "pas_de_cote", "errances", "looks_oublies", "pousses_revoquees", "joueur_revoque")},
             "pousses": sum((g.get("compte") or {}).get("pousses", 0) for g in grilles.values()),
             "ramasses": sum((g.get("compte") or {}).get("ramasses", 0) for g in grilles.values()),
             "garde": garde, "recettes": sum((e["stats"].get("transactions26b") or {}).get("recettes", 0) for e in es),

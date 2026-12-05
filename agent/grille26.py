@@ -693,6 +693,8 @@ class Monde26b:
         self.prudent = False                                 # set by the agent when a life is long to rebuild
         self.hors_trame = 0                                  # things seen crossing tiles without landing on them
         self.alignes = self.desalignes = self.derives = 0
+        self.reserve = None                                  # lives left beyond the last one, read off the HUD
+        self.passages, self.errances = Counter(), 0          # (room, r, c) -> times stepped on; wanders asked
         self.visites, self.verrous = set(), {}               # (room, r, c); (room, r, c) -> inventory version
         self.bords = set()                                   # (room, r, c, dr, dc) exits tried
         self.cibles = {}                                     # room -> {type: set of cells seen with that type}
@@ -830,15 +832,18 @@ class Monde26b:
         """Things that left a tile and showed up on the next one: [(from, to)]."""
         change = np.abs(apres.centres-avant.centres).max(axis=2) > LOOK26B
         cases = list(zip(*np.nonzero(change)))
-        liste = []
+        nombre = np.bincount(avant.types.ravel())
+        plafond = max(4, .06*avant.types.size)               # the floor a thing uncovers next to the floor
+        liste = []                                           # another thing left did not move: only things do
         for r, c in cases:
+            if nombre[avant.types[r, c]] > plafond:
+                continue
             for dr, dc in VOISINS26B:
                 v = (r+dr, c+dc)
                 if self.trame.dedans(*v) and change[v] and memes26b(apres.centres[v], avant.centres[r, c]) \
                         and not memes26b(avant.centres[v], avant.centres[r, c]):
                     liste.append(((int(r), int(c)), (int(v[0]), int(v[1]))))
-        nombre = np.bincount(avant.types.ravel())            # a thing that swaps with the floor: the thing moved,
-        nets = []                                            # not the floor, and the thing is the rarer look
+        nets = []                                            # a thing that swaps with another: the rarer look moved
         for a, b in liste:
             if (b, a) in liste and nombre[avant.types[a]] >= nombre[avant.types[b]]:
                 continue
@@ -861,16 +866,23 @@ class Monde26b:
             voulu = self.direction(touche)
         depart = self._depart or self.joueur
         mien = next(((a, b) for a, b in mouvements if a == depart), None)
-        for a, b in mouvements:                              # what moved without being the player or its push:
-            if mien is None or (a != mien[0] and a != mien[1]):          # seen twice, it moves by itself
+        # what moved without being the player or its push: seen twice, it moves by itself, even if one step
+        # had seemed to push it. Nothing is learnt of a step the player cannot be found after: what it pushed
+        # would pass for a thing that moves alone
+        compte = mien is not None or (self.look_joueur is not None and self.trame.dedans(*depart)
+                                      and memes26b(apres.centres[depart], self.look_joueur))
+        for a, b in mouvements if compte else ():
+            if mien is None or (a != mien[0] and a != mien[1]):
                 look = avant.centres[a]
-                if any(memes26b(look, x) for x in self.pousses):
-                    continue
                 if any(memes26b(look, x) for x in self.vus_bouger):
                     if not any(memes26b(look, x) for x in self.mobiles) and not (
                             self.look_joueur is not None and memes26b(look, self.look_joueur)):
                         self.mobiles.append(np.asarray(look, np.float32))
                         self.mobiles_t.append(t)
+                        if any(memes26b(look, x) for x in self.pousses):
+                            self.pousses = [m for m in self.pousses if not memes26b(m, look)]
+                            self.plan_sokoban = None
+                            self.compte["pousses_revoquees"] += 1
                 else:
                     self.vus_bouger.append(np.asarray(look, np.float32))
         if mien is None:
@@ -896,16 +908,15 @@ class Monde26b:
         self.sens.setdefault(touche, Counter())[sens] += 1
         self.joueur = b
         self.visites.add((salle, *b))
+        self.passages[(salle, *b)] += 1
         self.croyance.noter(("passe", int(apres.types[a])), True)
         self.croyance.noter(("passe", int(avant.types[b])), True)
         self.foulee.noter(sens[1]*self.trame.tw, sens[0]*self.trame.th, *self.trame.centre(*b))
         devant = (b[0]+sens[0], b[1]+sens[1])
         self.compte["pas_avances"] += 1
-        if (b, devant) in mouvements:
-            self._apprendre_look(self.pousses, avant.centres[b])
-            garde = [i for i, m in enumerate(self.mobiles) if not memes26b(m, avant.centres[b])]
-            self.mobiles, self.mobiles_t = [self.mobiles[i] for i in garde], [self.mobiles_t[i] for i in garde]
-            self.vus_bouger = [m for m in self.vus_bouger if not memes26b(m, avant.centres[b])]
+        if (b, devant) in mouvements and not any(memes26b(avant.centres[b], x) for x in self.mobiles):
+            self._apprendre_look(self.pousses, avant.centres[b])     # (what moves alone and stepped away ahead
+            self.vus_bouger = [m for m in self.vus_bouger if not memes26b(m, avant.centres[b])]    # was not pushed)
             self.dernier_pousse_t = t
             self.compte["pousses"] += 1
             return Resultat26b("pousse", a, b)
@@ -1004,13 +1015,26 @@ class Monde26b:
 
     # -- where things are
     def _cases(self, looks):
+        """Tiles that show one of these looks. A look that fills the room is the floor or the walls, not a
+        thing that is pushed or that moves by itself, whatever one step seemed to show: it is forgotten."""
         if not looks or self.lecture is None:
             return set()
         c = self.lecture.centres
         masque = np.zeros(c.shape[:2], bool)
-        for look in looks:
-            masque |= np.abs(c-look).max(axis=2) <= LOOK26B
+        plafond = max(8, .12*masque.size)
+        for look in list(looks):
+            ici = np.abs(c-look).max(axis=2) <= LOOK26B
+            if ici.sum() > plafond:
+                self._oublier(look)
+                continue
+            masque |= ici
         return {(int(r), int(k)) for r, k in zip(*np.nonzero(masque))} - ({self.joueur} if self.joueur else set())
+
+    def _oublier(self, look):
+        garde = [i for i, m in enumerate(self.mobiles) if m is not look]
+        self.mobiles, self.mobiles_t = [self.mobiles[i] for i in garde], [self.mobiles_t[i] for i in garde]
+        self.pousses = [m for m in self.pousses if m is not look]
+        self.compte["looks_oublies"] += 1
 
     def caisses(self):
         return self._cases(self.pousses)
@@ -1107,10 +1131,16 @@ class Monde26b:
                 if risque:
                     return risque
                 self.impasses += 1
-                if (self.impasses > 6 and not self.blessures and not self.prudent
-                        and self.forces[salle] < 3):         # it will not leave the only way to a thing never
-                    force = (self._plan_exploration(touches, 0, True)        # reached: go, and see what touching
-                             or self._plan_exploration(touches, None, True) or [])[:1]    # it does (twice at most)
+                # it will not leave the only way to a thing never reached: go, and see what touching it does.
+                # With a life counter read, a touch is affordable while a life is left beyond the last one,
+                # and two of them when two things that move by themselves are near (both may touch on one
+                # step); with none read, three forced steps per room at most, none after one that cost a life
+                proches = sum(1 for r, c in dangers if abs(r-joueur[0])+abs(c-joueur[1]) <= 3)
+                permis = self.reserve >= min(2, max(1, proches)) if self.reserve is not None else (
+                    not self.blessures and self.forces[salle] < 3)
+                if self.impasses > (3 if self.reserve else 6) and not self.prudent and permis:
+                    force = (self._plan_exploration(touches, 0, True)
+                             or self._plan_exploration(touches, None, True) or [])[:1]
                     if force:
                         self.forces[salle] += 1
                         self.compte["pas_forces"] += 1
@@ -1122,8 +1152,10 @@ class Monde26b:
                          if self.trame.dedans(joueur[0]+dr, joueur[1]+dc)
                          and (joueur[0]+dr, joueur[1]+dc) not in dangers and (joueur[0]+dr, joueur[1]+dc) not in caisses
                          and self.passable((joueur[0]+dr, joueur[1]+dc))]
-                if cotes and self.impasses <= 12:            # a dozen turns given away: beyond that the walk
-                    self.compte["pas_de_cote"] += 1          # has no answer and says so
+                # a dozen turns given away (forty on the last life, where no touch is affordable): beyond
+                # that the walk has no answer and says so
+                if cotes and self.impasses <= (40 if self.reserve == 0 else 12):
+                    self.compte["pas_de_cote"] += 1
                     return [max(cotes)[1]]
             return None
         _, n, dernier = meilleur
@@ -1223,6 +1255,61 @@ class Monde26b:
         self.compte["troncons_prudents"] += int(pres)
         self.compte["pas_planifies"] += len(touches_plan)
         return touches_plan
+
+    def errer(self, touches):
+        """Nothing left worth a step and nobody has a better idea: what refused the player here is tried
+        again one time in three (a door may open once something else was done), else the walk goes to the
+        reachable tile least stepped on, so that the room is seen again from elsewhere. Keys of one short
+        stretch, or [] when the player cannot move at all."""
+        if self.lecture is None or self.trame is None or self.joueur is None or self.look_joueur is None:
+            return []
+        salle = self.salle()
+        if self.errances % 3 == 0:
+            for cle in [k for k, v in self.verrous.items() if k[0] == salle and v == self.version]:
+                self.verrous.pop(cle)
+        self.errances += 1
+        chemin = self._plan_exploration(touches)
+        if not chemin:
+            voisins, _ = self._voisins_surs(self.dangers(), self.caisses(), 1)
+            distance, parents, file = {self.joueur: 0}, {self.joueur: None}, deque([self.joueur])
+            while file:
+                n = file.popleft()
+                for v in voisins(n):
+                    if v not in distance:
+                        distance[v], parents[v] = distance[n]+1, n
+                        file.append(v)
+            buts = [v for v in distance if v != self.joueur]
+            if not buts:
+                return []
+            n = min(buts, key=lambda v: (self.passages[(salle, *v)], -distance[v], v))
+            chemin = []
+            while parents[n] is not None:
+                p = parents[n]
+                chemin.append((n[0]-p[0], n[1]-p[1]))
+                n = p
+            chemin = chemin[::-1]
+        plan = [self.touche(s, touches) for s in chemin[:TRONCON26B]]
+        if None in plan:
+            plan = plan[:plan.index(None)]
+        self.compte["errances"] += int(bool(plan))
+        return plan
+
+    def vu_avancer(self, touche):
+        """The read just made already shows the step in flight done: the player sits one tile further the
+        way of the key, as it sat where it left, and nothing that moves by itself is near. Judging the step
+        on this frame is then the same as judging it two still frames later."""
+        avant, apres, sens = self._avant, self.lecture, self.direction(touche)
+        depart = self._depart or self.joueur
+        if (avant is None or apres is None or avant is apres or sens is None or depart is None
+                or self.look_joueur is None or avant.types.shape != apres.types.shape):
+            return False
+        arrivee = (depart[0]+sens[0], depart[1]+sens[1])
+        if not self.trame.dedans(*arrivee) or not memes26b(apres.centres[arrivee], self.look_joueur):
+            return False
+        if any(abs(r-arrivee[0])+abs(c-arrivee[1]) <= PRUDENCE26B+2 for r, c in self.dangers()):
+            return False
+        mouvements, part = self._mouvements(avant, apres)
+        return part <= SALLE26B and (depart, arrivee) in mouvements and self._aligne(depart, arrivee)
 
     def attendre(self, touche):
         """A key is about to be played from here: remember from where, and which exit it may take."""
