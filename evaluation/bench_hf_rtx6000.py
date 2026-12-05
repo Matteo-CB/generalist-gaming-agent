@@ -48,6 +48,12 @@ CAMPAIGNS26B = ("26b-smoke", "26b-cycle1", "26b-cycle2", "26b-public")
 SMOKE26B = (("26b-full", "donjon20"), ("26b-full", "caisses20"), ("26b-full", "atelier22"),
             ("26b-full", "plateforme22"), ("26b-grid", "donjon20"), ("26b-grid", "plateforme22"))
 PORT_DIAGNOSTIC24 = 19011
+# Phase 27: a micro-benchmark of the engine and of the player's sampling, the duel on real web games (the
+# jam games of a public test set, served in the job), the non-regression on the nine bench games, and the
+# model served alone for the ten-minute runs of the public games on the authenticated client's computer.
+CAMPAIGNS27 = ("27-micro", "27-jam", "27-mcore", "27-public")
+MICRO27 = (("27-clean", 120), ("27-natif", 120), ("27-bouclier", 120))
+JAM_S27 = 180
 
 
 def digest(data):
@@ -60,7 +66,7 @@ def write_json(path, data):
     tmp.replace(path)
 
 
-def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", multi=False):
+def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", multi=False, openjam=None):
     from evaluation.banc_elargi20 import JEUX20
     from evaluation.banc_elargi22 import JEUX22, JEUX_CORE22
     from evaluation.phase19_sonde import SGLangSonde19
@@ -72,9 +78,16 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
     racine = Path(__file__).resolve().parents[1]
     if len(JEUX_CORE22) != 9 or not revision:
         raise ValueError("Unexpected corpus or source revision")
-    if engine_profile not in PROFILS24 or (campaign not in CAMPAIGNS24 and engine_profile!="a20"):
+    if campaign in CAMPAIGNS27:
+        from notebooks.generer_phase27 import MOTEUR_A27
+
+        if engine_profile != "a27":
+            raise ValueError("Phase 27 runs on its own engine profile")
+        engine = MOTEUR_A27
+    elif engine_profile not in PROFILS24 or (campaign not in CAMPAIGNS24 and engine_profile!="a20"):
         raise ValueError("Invalid engine profile for this campaign")
-    engine = PROFILS24[engine_profile]
+    else:
+        engine = PROFILS24[engine_profile]
     if campaign == "22":
         codes = dict(zip(ARMS, (code21(), code22(), code22(preset="22-plus"))))
     elif campaign in ("23-cycle1", "23-cycle2"):
@@ -123,6 +136,14 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
         codes = {**({"26a-final": code_bras26("26a-final")} if campaign == "26b-cycle1" else {}),
                  **({"21-base": code21()} if campaign == "26b-cycle2" else {}),
                  **{nom: code_bras26b(nom) for nom in bras}}
+    elif campaign in CAMPAIGNS27:
+        from notebooks.generer_phase26b import code_bras26b
+        from notebooks.generer_phase27 import code_bras27
+
+        bras = {"27-micro": tuple(b for b, _ in MICRO27), "27-jam": ("27-clean", "27-full"),
+                "27-mcore": ("27-final",), "27-public": ("27-final",)}[campaign]
+        codes = {**({"26b-final": code_bras26b("26b-final")} if campaign == "27-jam" else {}),
+                 **{nom: code_bras27(nom) for nom in bras}}
     else:
         raise ValueError(f"Unknown campaign: {campaign}")
     fichiers = {}
@@ -155,6 +176,14 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
     specs = {jeu: {**({**JEUX20, **JEUX22}[jeu]),
                    "entry": f"{'jeux_banc22' if jeu in JEUX22 else 'jeux_banc20'}/{jeu}/index.html"}
              for jeu in JEUX_CORE22}
+    if campaign in ("27-micro", "27-jam"):                  # real web games, prepared by evaluation.openjam27
+        from evaluation.openjam27 import fichiers as fichiers_openjam
+
+        if openjam is None:
+            raise ValueError("This campaign needs the folder of prepared jam games")
+        contenu, specs = fichiers_openjam(openjam)
+        fichiers.update(contenu)
+        fichiers["openjam27.py"] = (racine/"evaluation"/"openjam27.py").read_bytes()
     meta = {"revision": revision, "arms": {b: digest(c.encode()) for b,c in codes.items()},
             "engine": engine["nom"], "model": MODEL, "model_sha": MODEL_SHA,
             "wheelhouse": WHEELS, "wheelhouse_sha": WHEELS_SHA, "arguments": args, "games": specs,
@@ -190,7 +219,9 @@ def load_agent(root, arm, expected, observation_client):
     module = ModuleType("hf_rtx_"+arm.replace("-", "_"))
     sys.modules[module.__name__] = module
     exec(compile(source, str(path), "exec"), module.__dict__)
-    if arm.startswith("26"):
+    if arm.startswith("27"):
+        client_type = module.Client27
+    elif arm.startswith("26"):
         client_type = module.Client26
     elif arm.startswith("25-"):
         client_type = module.Client25
@@ -249,7 +280,7 @@ class LocalInference:
                "messages":messages,"calm":calm,"max_tokens":data["max_tokens"],
                "thinking":data.get("chat_template_kwargs",{}).get("enable_thinking",False),
                "view_dt_s":self.view_dt_s if role=="actor" else None}
-        if self.episode.startswith(("25-", "26")):
+        if self.episode.startswith(("25-", "26", "27")):
             row["t"] = float(req.get_header("X-gga-observation-time") or self.t)
             dt = req.get_header("X-gga-view-delta")
             row["view_dt_s"] = float(dt) if dt else None
@@ -264,7 +295,7 @@ class LocalInference:
             choice = obj["choices"][0]
             message = choice["message"]
             reply = message.get("content") or message.get("reasoning_content") or ""
-            if self.episode.startswith(("24-", "25-", "26")):
+            if self.episode.startswith(("24-", "25-", "26", "27")):
                 content = message.get("content") or ""
                 marker = content.lower().rfind("</think>")
                 if marker >= 0:
@@ -447,17 +478,22 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
     context = await browser.new_context(viewport={"width":W,"height":H})
     await context.add_init_script(f"({CLOCK_JS})({json.dumps({'seed':seed,'seconds':duration})})")
     page = await context.new_page()
-    await page.goto((root/spec["entry"]).as_uri(),wait_until="load")
-    await page.wait_for_function("typeof globalThis.__ggaGroundTruthRead === 'function'")
+    if spec.get("http"):                                    # a real web game: over HTTP, as a browser loads one
+        from openjam27 import PORT_JEUX27
+
+        await page.goto(f"http://127.0.0.1:{PORT_JEUX27}/{spec['entry']}",wait_until="load")
+    else:
+        await page.goto((root/spec["entry"]).as_uri(),wait_until="load")
+    await page.wait_for_function("typeof globalThis.__ggaGroundTruthRead === 'function'", timeout=60000)
     await page.evaluate("globalThis.ggaBenchStart = performance.now()")
     clock = time.monotonic()
     inputs = InputProgram(page,clock,check,strict_grid=manifest.get("campaign") in (
-        *CAMPAIGNS24, *CAMPAIGNS25, *CAMPAIGNS26, *CAMPAIGNS26B))
+        *CAMPAIGNS24, *CAMPAIGNS25, *CAMPAIGNS26, *CAMPAIGNS26B, *CAMPAIGNS27))
     retour, frames = {}, []
     # The official harness hands out every frame since the previous grid point (20 per second). Arms that read
     # them get them here from the browser's own frame stream; the others keep the single grid screenshot.
     flux, session = [], None
-    if arm.startswith("26"):
+    if arm.startswith(("26", "27")):
         session = await context.new_cdp_session(page)
 
         async def recu(evenement):
@@ -499,7 +535,7 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
                            program=program,last_action=retour,frame=frame)
             frames = frames[-4:]
             transport.t = t
-            if not arm.startswith(("25-", "26")) and arm!="21-base":
+            if not arm.startswith(("25-", "26", "27")) and arm!="21-base":
                 bas,haut = (.30,1.35) if agent.fenetre_vues_large else (.45,.75)
                 ages = [t-quand for quand,_ in reversed(agent.images)
                         if bas <= t-quand <= haut and quand>=max(agent.rupture_t,agent.mort_t)]
@@ -509,7 +545,8 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
                 action, cpu_ms = await asyncio.to_thread(decision, obs)
                 ms = (time.monotonic()-take)*1000
                 retour = await inputs.envoyer(action,frame,ms/1000)
-                exceptions += action.meta.get("phase22")=="erreur" or action.meta.get("phase26")=="erreur"
+                exceptions += (action.meta.get("phase22")=="erreur" or action.meta.get("phase26")=="erreur"
+                               or action.meta.get("phase21")=="erreur")
                 ticks.add({"episode":ident,"t":t,"tool":action.tool,"params":action.params,"meta":action.meta,
                            "step_ms":ms,"cpu_ms":cpu_ms,"refused":False,"program_left_s":left/FPS,
                            "application_frame":retour.get("frame")})
@@ -528,7 +565,11 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
             inputs.active_time+=max(0.,min(time.monotonic(),clock+duration)-inputs.active_since)
         await inputs.fermer()
         await context.close()
-        if arm.startswith("26"):
+        if arm.startswith("27"):
+            if agent.coach.fil is not None:                 # a thinking reply in flight: it is let to end
+                await asyncio.to_thread(agent.coach.fil.join, 150)
+            await asyncio.to_thread(agent.fermer)
+        elif arm.startswith("26"):
             await asyncio.to_thread(agent.fermer)
         elif agent.coach.fil is not None:
             await asyncio.to_thread(agent.coach.fil.join, 46)
@@ -537,10 +578,18 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
         if arm.startswith("25-") and agent.job25.fil is not None:
             await asyncio.to_thread(agent.job25.fil.join, 17)
     raw = lecteur["raw"]
-    score = None if raw is None else min(1.,max(0.,raw/spec["scoring"]["reference"]))
-    stats = (agent.bilan26() if arm.startswith("26") else agent.bilan25() if arm.startswith("25-")
-             else agent.bilan21() if arm=="21-base" else agent.bilan22())
+    rapport = None
+    if spec.get("http"):
+        from openjam27 import normaliser
+
+        score, rapport = normaliser(raw, spec["scoring"])
+    else:
+        score = None if raw is None else min(1.,max(0.,raw/spec["scoring"]["reference"]))
+    stats = (agent.bilan27() if arm.startswith("27") else agent.bilan26() if arm.startswith("26")
+             else agent.bilan25() if arm.startswith("25-") else agent.bilan21() if arm=="21-base"
+             else agent.bilan22())
     return {"id":ident,"bras":arm,"jeu":game,"graine":seed,"budget_s":duration,"dernier_t_s":transport.t,
+            "rapport_reference":rapport,
             "endurance":duration>SECONDS, "score_progress_30s":lecteur["progress"],
             "rendu":{"game_s":duration},"refus_sdk":refus,"decisions":decisions,"exceptions":exceptions,
             "inputs_idle_s":max(0.,duration-inputs.active_time) if inputs.strict_grid else None,
@@ -553,8 +602,16 @@ def plan(manifest, smoke):
     if smoke:
         return [("22-plus",SMOKE_GAME,SEEDS[0],SECONDS)]
     campaign = manifest.get("campaign")
-    if campaign in ("24-public", "25-public", "26-public", "26b-public"):
+    if campaign in ("24-public", "25-public", "26-public", "26b-public", "27-public"):
         raise ValueError("Public games use the official SDK on the authenticated client's computer")
+    if campaign == "27-micro":                              # two games that react at once, each sampling, then the
+        jeux = [j for j in ("far_from_ground_control", "stay_off_the_line") if j in manifest["games"]]    # full arm
+        return [(bras, jeu, SEEDS[0], secondes) for bras, secondes in MICRO27
+                for jeu in (jeux if bras != "27-bouclier" else jeux[:1])]
+    if campaign == "27-jam":                                # every game once per arm, the arms' order turning
+        arms = tuple(manifest["arms"])
+        return [(arms[(n+k) % len(arms)], jeu, SEEDS[0], JAM_S27)
+                for n, jeu in enumerate(manifest["games"]) for k in range(len(arms))]
     if campaign == "26b-smoke":
         return [(bras, jeu, SEEDS[0], SECONDS) for bras, jeu in SMOKE26B]
     if campaign == "24-smoke":
@@ -568,6 +625,8 @@ def plan(manifest, smoke):
     if campaign in ("24-cycle1", "24-cycle2", "25-cycle1", "25-cycle2", "26-cycle1", "26-cycle2", "26b-cycle1",
                     "26b-cycle2"):
         seeds = (*SEEDS,40509) if campaign.endswith("cycle1") else (*SEEDS,40509,40510)
+    if campaign == "27-mcore":
+        seeds = (*SEEDS,40509,40510)
     jobs = []
     arms = tuple(manifest.get("arms", ARMS))
     for index,graine in enumerate(seeds):
@@ -588,7 +647,7 @@ def plan(manifest, smoke):
     return jobs
 
 
-def proxy_diagnostic24():
+def proxy_diagnostic24(vie=900., delai=32., limite_octets=10_000_000):
     """Localhost-only model through the private, token-protected HF Jobs port."""
     finir = threading.Event()
     opener = build_opener(ProxyHandler({}))
@@ -619,14 +678,14 @@ def proxy_diagnostic24():
                 limite=int(self.headers.get("Content-Length","0"))
             except ValueError:
                 limite=0
-            if not 0<limite<=10_000_000:
+            if not 0<limite<=limite_octets:
                 self._ecrire(413,b"{}")
                 return
             data = self.rfile.read(limite)
             entree = Request(f"http://127.0.0.1:{PORT}/v1/chat/completions",data=data,
                              headers={"Content-Type":"application/json"})
             try:
-                with opener.open(entree,timeout=32.) as res:
+                with opener.open(entree,timeout=delai) as res:
                     self._ecrire(res.status,res.read())
             except HTTPError as erreur:
                 self._ecrire(erreur.code,b"{}")
@@ -637,7 +696,7 @@ def proxy_diagnostic24():
         fil=threading.Thread(target=serveur.serve_forever,daemon=True)
         fil.start()
         try:
-            finir.wait(900.)
+            finir.wait(vie)
         finally:
             serveur.shutdown()
 
@@ -648,6 +707,11 @@ async def run(root, out, manifest, smoke, publish):
     observation, check = imports_local_protocol()
     appels, ticks = Log(out/"calls.jsonl"), Log(out/"ticks.jsonl")
     jobs = plan(manifest, smoke)
+    jeux_http = None
+    if any(spec.get("http") for spec in manifest["games"].values()):
+        from openjam27 import servir
+
+        jeux_http = servir(root)
     d = {"model":MODEL,"provider":"HF Jobs RTX PRO 6000","revision":manifest["revision"],
          "arms":list(dict.fromkeys(x[0] for x in jobs)),"sha256":manifest["arms"],
          "plan":list(dict.fromkeys((g,s,d) for _,g,s,d in jobs if d==SECONDS)),
@@ -662,9 +726,12 @@ async def run(root, out, manifest, smoke, publish):
             d["episodes"].append(e)
             write_json(out/"duel.json",d)
             print(json.dumps({k:v for k,v in e.items() if k not in ("stats",)},ensure_ascii=False),flush=True)
-            if smoke or manifest["campaign"] in {"24-smoke","25-smoke","26-smoke","26b-smoke"} or len(d["episodes"])%3==0:
+            if (smoke or manifest["campaign"] in {"24-smoke","25-smoke","26-smoke","26b-smoke","27-micro"}
+                    or len(d["episodes"])%3==0):
                 await asyncio.to_thread(publish)
         await browser.close()
+    if jeux_http is not None:
+        jeux_http.shutdown()
     if smoke:
         e = d["episodes"][0]
         actors = [row for line in (out/"calls.jsonl").read_text(encoding="utf-8").splitlines()
@@ -692,14 +759,15 @@ def main():
     parser.add_argument("--run-id")
     parser.add_argument("--smoke",action="store_true")
     parser.add_argument("--campaign", choices=("22", "23-cycle1", "23-cycle2", *CAMPAIGNS24, *CAMPAIGNS25,
-                                               *CAMPAIGNS26, *CAMPAIGNS26B), default="22")
+                                               *CAMPAIGNS26, *CAMPAIGNS26B, *CAMPAIGNS27), default="22")
     parser.add_argument("--micro", action="store_true")
     parser.add_argument("--multi", action="store_true")
-    parser.add_argument("--engine-profile", choices=("a20","a24"), default="a20")
+    parser.add_argument("--engine-profile", choices=("a20","a24","a27"), default="a20")
+    parser.add_argument("--openjam", type=Path)
     args = parser.parse_args()
     if args.pack:
         meta = pack(args.pack.resolve(),args.revision,campaign=args.campaign,micro=args.micro,
-                    engine_profile=args.engine_profile,multi=args.multi)
+                    engine_profile=args.engine_profile,multi=args.multi,openjam=args.openjam)
         print(json.dumps(meta,ensure_ascii=False))
         return
     from hf_rtx6000_runtime import serve, publisher
@@ -716,7 +784,9 @@ def main():
     try:
         proc = serve(manifest,out)
         publish()
-        if manifest["campaign"] in {"24-public", "25-public", "26-public", "26b-public"}:
+        if manifest["campaign"] == "27-public":             # four ten-minute games, a coach that thinks
+            proxy_diagnostic24(vie=3600., delai=160., limite_octets=40_000_000)
+        elif manifest["campaign"] in {"24-public", "25-public", "26-public", "26b-public"}:
             proxy_diagnostic24()
         else:
             asyncio.run(run(root,out,manifest,args.smoke,publish))
