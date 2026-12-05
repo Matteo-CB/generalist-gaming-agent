@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw
 from evaluation.bench_hf_rtx6000 import write_json
 from evaluation.validation_phase24 import mesurer_jetons, verifier_relais
 from notebooks.generer_phase26 import BRAS26, code_bras26
+from notebooks.generer_phase26b import code_bras26b
 
 
 def _image():
@@ -93,7 +94,7 @@ def main():
     args = parser.parse_args()
     args.sorties.mkdir(parents=True, exist_ok=True)
     for nom in args.bras:
-        source = code_bras26(nom)
+        source = code_bras26b(nom) if nom.startswith("26b") else code_bras26(nom)
         jetons = jetons26(source, args.tokenizer)
         relais = verifier_relais(source)
         assert jetons["marge_a20_min"] >= 4500, jetons["marge_a20_min"]

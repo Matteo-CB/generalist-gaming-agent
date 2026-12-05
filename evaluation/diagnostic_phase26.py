@@ -22,7 +22,7 @@ BRAS = "26a-final"
 def connexion26(billet):
     info = json.loads(billet.read_bytes())
     ident = re.search(r"\bid=([0-9a-f]{24})\b", info["launch_output"])
-    if not ident or not info.get("port_prive") or not info["run_id"].startswith("26-public-"):
+    if not ident or not info.get("port_prive") or not info["run_id"].startswith(("26-public-", "26b-public-")):
         raise ValueError("An authenticated diagnostic job is required")
     racine = f"https://{ident[1]}--{PORT_DIAGNOSTIC24}.hf.jobs"
     token = os.environ["HF_TOKEN"]
@@ -41,11 +41,13 @@ def diagnostic26(billet, sorties, *, graine=40510):
     from gga.game import Game
     from evaluation.score_public_phase13 import JEUX_SCORE13, ScoreCave13, hud_cave13, installer_lecteurs13, score_jeu13
     from notebooks.generer_phase26 import code_bras26
+    from notebooks.generer_phase26b import code_bras26b
 
     envoyer, info = connexion26(billet)
     del os.environ["HF_TOKEN"]                                # the browser subprocess never needs this credential
     sorties.mkdir(parents=True, exist_ok=True)
-    source = code_bras26(BRAS).encode()
+    BRAS = "26b-final" if info["run_id"].startswith("26b-") else "26a-final"
+    source = (code_bras26b if BRAS.startswith("26b") else code_bras26)(BRAS).encode()
     empreinte = digest(source)
     if empreinte != info["sources_sha256"][BRAS]:
         raise ValueError("The diagnostic must use the exact bundled candidate")

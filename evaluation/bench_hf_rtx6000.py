@@ -44,6 +44,9 @@ CAMPAIGNS24 = ("24-smoke", "24-cycle1", "24-cycle2", "24-public")
 CAMPAIGNS25 = ("25-smoke", "25-cycle1", "25-cycle2", "25-public")
 CAMPAIGNS26 = ("26-smoke", "26-cycle1", "26-cycle2", "26-public")
 SMOKE26 = ("plateforme22", "atelier22", "inverse20", "tir20")
+CAMPAIGNS26B = ("26b-smoke", "26b-cycle1", "26b-cycle2", "26b-public")
+SMOKE26B = (("26b-full", "donjon20"), ("26b-full", "caisses20"), ("26b-full", "atelier22"),
+            ("26b-full", "plateforme22"), ("26b-grid", "donjon20"), ("26b-grid", "plateforme22"))
 PORT_DIAGNOSTIC24 = 19011
 
 
@@ -111,6 +114,15 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
                 "26-cycle2": ("26a-final",), "26-public": ("26a-final",)}[campaign]
         codes = {**({"21-base": code21()} if campaign in ("26-cycle1", "26-cycle2") else {}),
                  **{nom: code_bras26(nom) for nom in bras}}
+    elif campaign in CAMPAIGNS26B:
+        from notebooks.generer_phase26 import code_bras26
+        from notebooks.generer_phase26b import code_bras26b
+
+        bras = {"26b-smoke": ("26b-grid", "26b-full"), "26b-cycle1": ("26b-grid", "26b-full"),
+                "26b-cycle2": ("26b-final",), "26b-public": ("26b-final",)}[campaign]
+        codes = {**({"26a-final": code_bras26("26a-final")} if campaign == "26b-cycle1" else {}),
+                 **({"21-base": code21()} if campaign == "26b-cycle2" else {}),
+                 **{nom: code_bras26b(nom) for nom in bras}}
     else:
         raise ValueError(f"Unknown campaign: {campaign}")
     fichiers = {}
@@ -440,7 +452,7 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
     await page.evaluate("globalThis.ggaBenchStart = performance.now()")
     clock = time.monotonic()
     inputs = InputProgram(page,clock,check,strict_grid=manifest.get("campaign") in (
-        *CAMPAIGNS24, *CAMPAIGNS25, *CAMPAIGNS26))
+        *CAMPAIGNS24, *CAMPAIGNS25, *CAMPAIGNS26, *CAMPAIGNS26B))
     retour, frames = {}, []
     # The official harness hands out every frame since the previous grid point (20 per second). Arms that read
     # them get them here from the browser's own frame stream; the others keep the single grid screenshot.
@@ -541,8 +553,10 @@ def plan(manifest, smoke):
     if smoke:
         return [("22-plus",SMOKE_GAME,SEEDS[0],SECONDS)]
     campaign = manifest.get("campaign")
-    if campaign in ("24-public", "25-public", "26-public"):
+    if campaign in ("24-public", "25-public", "26-public", "26b-public"):
         raise ValueError("Public games use the official SDK on the authenticated client's computer")
+    if campaign == "26b-smoke":
+        return [(bras, jeu, SEEDS[0], SECONDS) for bras, jeu in SMOKE26B]
     if campaign == "24-smoke":
         return [(bras, jeu, SEEDS[0], SECONDS) for jeu in ("donjon20", "atelier22")
                 for bras in manifest["arms"]]
@@ -551,7 +565,8 @@ def plan(manifest, smoke):
     if campaign == "26-smoke":
         return [("26a-macro",jeu,SEEDS[0],SECONDS) for jeu in SMOKE26]
     seeds = SEEDS
-    if campaign in ("24-cycle1", "24-cycle2", "25-cycle1", "25-cycle2", "26-cycle1", "26-cycle2"):
+    if campaign in ("24-cycle1", "24-cycle2", "25-cycle1", "25-cycle2", "26-cycle1", "26-cycle2", "26b-cycle1",
+                    "26b-cycle2"):
         seeds = (*SEEDS,40509) if campaign.endswith("cycle1") else (*SEEDS,40509,40510)
     jobs = []
     arms = tuple(manifest.get("arms", ARMS))
@@ -568,6 +583,8 @@ def plan(manifest, smoke):
         jobs.extend(("25-final", jeu, 61073, 300) for jeu in ("esquive20", "tir20", "donjon20", "atelier22"))
     if campaign == "26-cycle2":
         jobs.extend(("26a-final", jeu, 61073, 300) for jeu in ("esquive20", "tir20", "donjon20", "atelier22"))
+    if campaign == "26b-cycle2":
+        jobs.extend(("26b-final", jeu, 61073, 300) for jeu in ("esquive20", "tir20", "donjon20", "atelier22"))
     return jobs
 
 
@@ -645,7 +662,7 @@ async def run(root, out, manifest, smoke, publish):
             d["episodes"].append(e)
             write_json(out/"duel.json",d)
             print(json.dumps({k:v for k,v in e.items() if k not in ("stats",)},ensure_ascii=False),flush=True)
-            if smoke or manifest["campaign"] in {"24-smoke","25-smoke","26-smoke"} or len(d["episodes"])%3==0:
+            if smoke or manifest["campaign"] in {"24-smoke","25-smoke","26-smoke","26b-smoke"} or len(d["episodes"])%3==0:
                 await asyncio.to_thread(publish)
         await browser.close()
     if smoke:
@@ -675,7 +692,7 @@ def main():
     parser.add_argument("--run-id")
     parser.add_argument("--smoke",action="store_true")
     parser.add_argument("--campaign", choices=("22", "23-cycle1", "23-cycle2", *CAMPAIGNS24, *CAMPAIGNS25,
-                                               *CAMPAIGNS26), default="22")
+                                               *CAMPAIGNS26, *CAMPAIGNS26B), default="22")
     parser.add_argument("--micro", action="store_true")
     parser.add_argument("--multi", action="store_true")
     parser.add_argument("--engine-profile", choices=("a20","a24"), default="a20")
@@ -699,7 +716,7 @@ def main():
     try:
         proc = serve(manifest,out)
         publish()
-        if manifest["campaign"] in {"24-public", "25-public", "26-public"}:
+        if manifest["campaign"] in {"24-public", "25-public", "26-public", "26b-public"}:
             proxy_diagnostic24()
         else:
             asyncio.run(run(root,out,manifest,args.smoke,publish))
