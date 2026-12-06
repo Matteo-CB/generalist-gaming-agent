@@ -472,6 +472,19 @@ def test_touches_verifiees_des_que_le_joueur_est_nomme_et_sonde_protegee_du_cont
         suite = agent._piloter(10.2, 0., "", 400, 250, "cle")                # and the controller waits for its end
         assert suite.tool == "skip" and suite.meta["phase21"] == "engage"
         assert agent._piloter(10.4, 0., "refused", 400, 250, "cle") is None or True    # a refused input ends the wait
+        # a controller that asks for the player and gets none: the direction keys are pressed for it
+        agent.etalon.verifiee, agent.sonde_fin = True, -1e9
+        agent.pilotage.joue = True                           # (the refused input above handed the game back)
+        agent.perception.causal.avatar = None
+        agent.etat_coach, agent.etat_coach_t, agent.sondes_joueur, agent.sonde_joueur_t = "playing", 30., 0, -1e9
+        agent.pilotage.trace.clear()
+        agent.pilotage.trace.append(([["find", [1, 2, 3], 2]], "hold ArrowLeft"))
+        assert not agent._pilote_sans_joueur()               # it steers by colour: left alone
+        agent.pilotage.trace.append(([["player", None, 0], ["moving", None, 3]], "wait 100"))
+        assert agent._pilote_sans_joueur()
+        action = agent._piloter(31., 0., "", 400, 250, "cle")
+        assert action.meta["phase21"].startswith("sonde: hold ArrowLeft 400; hold ArrowRight 400")
+        assert agent.statistiques["sondes_joueur28"] >= 1 and agent.sonde_fin > 32.6
     finally:
         agent.fermer(0.)
 

@@ -728,12 +728,12 @@ Fast real-time games (shooters, dodging, racing / steering, paddle and ball, run
   s.scroll -> (vx, vy) of the whole view when the camera moves
   s.echo(cmd) -> on a still screen (puzzles, boards): what this exact command did the last time it was played from this exact screen: 'none' (nothing: do not play it), 'moved', 'back' (it led to a screen already seen), 'new' (never played here), '' when the screen is not still
   s.nearest(things, x, y) or s.nearest(things, thing);  s.dist(a, b);  s.mem -> a dict kept between calls;  s.t -> seconds running;  s.log -> the last facts of this game's journal as [seconds, kind, text, value] rows;  math
-Use s.player() when THINGS names the player; when it is None, fire or keep still rather than hold one direction (that pins the player in a corner). Take colours from THINGS (approximate: tol 30-60). No imports, no while loops; keep it short. CONTROLLER shows what the recent calls found and sent: fix a query that finds nothing. Example (keep away from the nearest moving thing, go to the nearest rare still thing, fire all the time):
+s.player() is None until your own direction keys have moved the player: a controller that waits for it without pressing a direction never gets it. Until then press the direction keys one after the other, as the example does, or find the player by colour. Take colours from THINGS (approximate: tol 30-60). No imports, no while loops; keep it short. CONTROLLER shows what the recent calls found and sent: fix a query that finds nothing. Example (keep away from the nearest moving thing, go to the nearest rare still thing, fire all the time):
 def control(s):
     p = s.player()
     foes = s.moving()
     if not p:
-        return 'hold Space'
+        return 'hold ' + ('ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown')[int(2*s.t) % 4]
     if foes and s.dist(p, foes[0]) < 160:
         f = foes[0]
         side = 'ArrowLeft' if f.x > p.x else 'ArrowRight'

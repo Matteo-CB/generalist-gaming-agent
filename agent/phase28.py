@@ -271,9 +271,21 @@ class AgentPhase28(AgentPhase27):
             return Action("skip", {}, {"phase21": "engage"})
         if self.pilotage.joue and not (self.etat_coach in MENU27 and t-self.etat_coach_t <= 20.):
             sonde = self._sonde_touches(t)
+            if not sonde and self.avec_etalon and self.perception is not None and self._pilote_sans_joueur():
+                # the controller asks for the player and gets none, and the player is named from key presses:
+                # a controller that waits for it stands still for ever (measured with the model on the dodging
+                # bench game: fifty seconds of a hundred and twenty on `wait 100`). The keys are pressed for it
+                sonde = self._sonde_joueur(t)
+                if sonde:
+                    self.sonde_fin = t+self.latence+.4*sonde.count("hold ")+.2
             if sonde:
                 return self._envoyer(lire27(sonde), "sonde", largeur, hauteur, t, cle)
         return super()._piloter(t, delta, refus, largeur, hauteur, cle)
+
+    def _pilote_sans_joueur(self):
+        """The running controller asked s.player() in one of its last three calls and was given nothing."""
+        return any(len(q) >= 3 and q[0] == "player" and not q[2]
+                   for trace, _ in list(self.pilotage.trace)[-3:] for q in trace)
 
     def _conseiller(self, info, t, delta, refus, cle):
         self._percevoir28(info, t)
