@@ -1292,7 +1292,7 @@ def test_notebook_de_banc_kaggle_les_deux_bras_cote_a_cote(tmp_path):
     assert bilan["episodes"] == 36 and set(bilan["bras"]) == {"27-final", "28-final"} and bilan["volet"] == "mcore"
     trois = preparer_banc28(modele, tmp_path/"trois", "abcdef0", "public", (40507,), bras=("27-final", "28-core", "28-full"))
     assert trois["episodes"] == 12 and list(trois["bras"]) == ["27-final", "28-core", "28-full"]
-    assert trois["bras"]["28-full"] == bilan["bras"]["28-final"] != trois["bras"]["28-core"]
+    assert trois["bras"]["28-core"] == bilan["bras"]["28-final"] != trois["bras"]["28-full"]     # 28-final: no API
     with pytest.raises(ValueError):
         preparer_banc28(modele, tmp_path/"autre", "abcdef0", "public", (40507,), bras=("27-final", "26b-final"))
     meta = json.loads((tmp_path/"banc"/"kernel-metadata.json").read_bytes())

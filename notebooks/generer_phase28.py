@@ -17,7 +17,11 @@ from notebooks.generer_phase27 import MOTEUR_A27, code27, code_bras27
 MODULES28 = ("vision_api28.py", "phase28.py")
 # what each arm switches on, over the loop of 27-final (controllers on, shield off)
 BRAS28 = {"28-core": {"api": False, "echo": False}, "28-full": {"api": True, "echo": True}}
-FINAL28 = "28-full"              # the arm 28-final stands for; set again after the duel on real web games
+# The arm 28-final stands for. It was 28-full until the arms were played side by side with 27-final on the four
+# public games (Kaggle, one engine start, ten minutes a game): 27-final 0.447, 28-core 0.440, 28-full 0.275 on one
+# seed, 28-full 0.331 against 0.511 on another; and the two submissions of 28-full scored 0.168 and 0.143 against
+# 0.188 for 27-final. The measured API of the controllers costs more than it gives on those games.
+FINAL28 = "28-core"
 
 
 def code28(*, api=False, echo=False):
