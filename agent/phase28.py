@@ -55,6 +55,9 @@ SONDE_JOUEUR_S28 = 15.           # ... this many seconds apart
 REBONDS28 = 3                    # returns to the opening layout in a row, each after ...
 REBOND_ENVOIS28 = 2              # ... this many commands of the model at most, and the start step stands back ...
 REPLI_S28 = 6.                   # ... for this long
+DEFILE28 = .25                   # mean share of the cells that change while the player moves beyond which the
+DEFILE_N28 = 8                   # view scrolls, over this many decisions at least ...
+CAMERA_N28 = 3                   # ... or decisions on which the hot lane measured a shift of the whole view
 REPRISE_VIF28 = 5                # decisions in a row (one second) the game must move for a paused controller to
                                  # play again without waiting for the coach
 CALME_SUR28 = 5                  # still decisions (one second) on an opening layout the coach read as play before
@@ -77,7 +80,7 @@ class AgentPhase28(AgentPhase27):
             "marques_inconnues28", "marques_mortes28", "coach28_routines", "coach28_reduits", "coach28_reports",
             "coach28_moyens", "coach28_audits", "echo_vetos28", "echo_substitutions28", "sondes_etalon28",
             "sondes_joueur28", "codes_etiquetes28", "departs_evites28", "replis_depart28", "conseils_menu28",
-            "lectures_perimees28", "menus_perimes28", "reprises_pilote28")})
+            "lectures_perimees28", "menus_perimes28", "reprises_pilote28", "etalons_fermes28")})
 
     # ---- a game ----
     def _nouvelle(self):
@@ -94,6 +97,7 @@ class AgentPhase28(AgentPhase27):
         self.sondes_joueur, self.sonde_joueur_t = 0, -1e9
         self.sonde_fin = -1e9                                # game time until which a probe of the keys is running
         self.vif28 = 0                                       # decisions in a row the screen has moved
+        self.defile28, self.defile_n, self.camera_n, self.etalon_ferme = 0., 0, 0, False
         self.ouverture_jeu = ""                              # why the opening layout is the game's own: "coach", "patience"
         self.demande_sur = None                              # (time of the coach's request, the frame showed that layout)
         self.rebonds, self.envois_absent, self.repli_t = 0, 0, -1e9
@@ -198,7 +202,14 @@ class AgentPhase28(AgentPhase27):
             en_vol = self.en_cours is not None and self.en_cours["cmd"] != "skip" and t-self.en_cours["t"] < 2.
             self.perception.voir(obs, t, actif=en_vol)
             self.statistiques["perceptions28"] += 1
-            if self.avec_etalon:
+            if self.avec_etalon and self._vue_defile28():
+                if not self.etalon_ferme:                    # a view that scrolls: no key is read on it
+                    self.etalon_ferme = True
+                    self.statistiques["etalons_fermes28"] += 1
+                    for famille in range(len(FAMILLES28)):
+                        if famille not in self.etalon.retirees:
+                            self.etalon._retirer(famille, "defilement")
+            elif self.avec_etalon:
                 self.etalon.juger(self.perception.causal)
                 self.etalon.surveiller(self.perception.causal, self.perception.chrono)
             if self.echo is not None:
@@ -237,6 +248,26 @@ class AgentPhase28(AgentPhase27):
             return {}
         return marques
 
+    def _vue_defile28(self):
+        """True once this game's view is known to scroll. When the camera follows the player, the scenery goes
+        against the keys: a piece of it followed as a thing is "a player whose keys are inverted", proven by
+        every push (measured on a public game with plain keys, side by side with 27-final: ArrowUp proven
+        to go down and ArrowRight left, a table opened and 34 commands inverted; the replay of 219 recorded
+        games with plain keys had none of that kind). The keys are read on fixed views only: a view scrolls
+        when the hot lane measures a shift of the whole view, or when a quarter of the cells change while
+        the player moves."""
+        if self.etalon_ferme:
+            return True
+        p = self.perception
+        self.camera_n += int(p.camera is not None)
+        avatar = p.causal.avatar
+        vitesse = p.vitesses.get(avatar) if avatar is not None else None
+        if vitesse is not None and abs(vitesse[0])+abs(vitesse[1]) >= 4.:
+            part = float(p.cellules.mean())
+            self.defile28 = part if not self.defile_n else .9*self.defile28+.1*part
+            self.defile_n += 1
+        return self.camera_n >= CAMERA_N28 or (self.defile_n >= DEFILE_N28 and self.defile28 > DEFILE28)
+
     def _sonde_joueur(self, t):
         """A program that presses each direction key alone, or ''. The player is the thing the keys move, and
         the causal matrix names it from pushes of one key at a time; the model's own inputs mix keys with
@@ -245,6 +276,8 @@ class AgentPhase28(AgentPhase27):
         each key is pressed once, opposite keys one after the other so that most games end where they
         began. Twice a game at most."""
         p = self.perception
+        if not self.api and self.etalon_ferme:               # (without the measured API the player is named for
+            return ""                                        # the keys' sake alone)
         if (self.famille is None or p is None or p.causal.avatar is not None or p.causal.rotation
                 or self.sondes_joueur >= SONDES_JOUEUR28 or t-self.sonde_joueur_t < SONDE_JOUEUR_S28
                 or not self.etat_coach.startswith("playing") or t-self.etat_coach_t > 30. or self.fige >= 3):

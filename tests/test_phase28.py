@@ -547,6 +547,39 @@ def test_lambda_accepte_dans_le_code_du_coach_sous_les_memes_controles():
         bac.fermer()
 
 
+def test_aucune_table_de_touches_sur_une_vue_qui_defile():
+    agent, faux, env = _pret(pilotes=False)
+    try:
+        p = agent.perception
+        causal = SimpleNamespace(avatar=7, rotation=False, preuves={"ArrowUp": (0, 1), "ArrowRight": (-1, 0)}, W={}, n={},
+                                 jugement=SimpleNamespace(r2=.97), echantillons={})
+        faux_p = SimpleNamespace(camera=None, causal=causal, vitesses={7: (30., 0.)}, cellules=np.zeros((ROWS26, COLS26), bool),
+                                 chrono=p.chrono)
+        agent.perception = faux_p
+        agent.defile28, agent.defile_n, agent.camera_n, agent.etalon_ferme = 0., 0, 0, False
+        assert not any(agent._vue_defile28() for _ in range(20))            # a player that moves on a fixed view
+        assert agent.etalon.juger(causal) and agent.etalon.tables           # (two keys proven elsewhere: a table)
+        faux_p.cellules = np.ones((ROWS26, COLS26), bool)                   # the whole view changes as it moves
+        vus = [agent._vue_defile28() for _ in range(30)]
+        assert not vus[0] and vus[-1]                                       # it scrolls: known after a few decisions
+        agent.defile28, agent.defile_n = 0., 0
+        faux_p.cellules, faux_p.camera = np.zeros((ROWS26, COLS26), bool), (2., 0.)
+        assert [agent._vue_defile28() for _ in range(3)] == [False, False, True]      # or the hot lane measures the shift
+        agent.perception = p                                                # the agent closes the keys of that game
+        agent.avec_etalon, agent.etalon_ferme = True, True
+        agent._percevoir28(env.obs(9.).info, 9.) if False else None
+        avant = agent.statistiques["etalons_fermes28"]
+        agent.etalon_ferme = False
+        agent._vue_defile28 = lambda: True
+        agent.obs28 = env.obs(9.)
+        agent._percevoir28(agent.obs28.info, 9.)
+        assert agent.etalon_ferme and agent.statistiques["etalons_fermes28"] == avant+1
+        assert agent.etalon.tables == {} and agent.etalon.retirees == {0, 1}          # the table is gone, for the game
+        assert agent.etalon.sonde(causal, 50., 0) == "" and agent._sonde_joueur(50.) == ""      # and no probe either
+    finally:
+        agent.fermer(0.)
+
+
 def test_touches_verifiees_des_que_le_joueur_est_nomme_et_sonde_protegee_du_controleur():
     etalon = Etalon28()
     causal = SimpleNamespace(avatar=3, rotation=False, preuves={}, W={}, n={}, jugement=SimpleNamespace(r2=.95))
