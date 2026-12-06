@@ -27,12 +27,13 @@ import re
 from dataclasses import replace
 from time import perf_counter
 
+import numpy as np
 from PIL import Image
 
-from agent.phase21 import FIGE21, ecrire21
+from agent.phase21 import FIGE21, cle21, ecrire21
 from agent.phase27 import (ACTEUR27, ACTEUR_JETONS27, COACH27, COACH_JETONS27, MENU27, TOUR_VIF27, VUE_AVANT27,
                            AgentPhase27, lire27)
-from agent.prolong27 import image_diff27
+from agent.prolong27 import garde_coach27, image_diff27
 from agent.vision_api28 import (FAMILLES28, MARQUE_MORTE_S28, MARQUES_CALME28, SONDE_ETALON_MS28,
                                 Bac28, Echo28, Etalon28, Perception28, Pilotage28, etiqueter28, marquer28, marques28,
                                 resoudre28, texte_marques28)
@@ -50,6 +51,11 @@ FLECHES28 = re.compile(r"\barrow", re.I)
 WASD28 = re.compile(r"wasd|\bw\W{0,3}a\W{0,3}s\W{0,3}d\b", re.I)
 SONDES_JOUEUR28 = 2              # times a game each direction key is pressed alone to find what the keys move ...
 SONDE_JOUEUR_S28 = 15.           # ... this many seconds apart
+REBONDS28 = 3                    # returns to the opening layout in a row, each after ...
+REBOND_ENVOIS28 = 2              # ... this many commands of the model at most, and the start step stands back ...
+REPLI_S28 = 6.                   # ... for this long
+CALME_SUR28 = 5                  # still decisions (one second) on an opening layout the coach read as play before
+                                 # a start input is tried again
 BREF28 = ("ROUTINE CHECK: the game is going on as planned. Keep your thinking brief and focused, moving directly to "
           "the conclusion; change the PLAN only where the screenshots contradict it.")
 
@@ -67,7 +73,7 @@ class AgentPhase28(AgentPhase27):
             "perceptions28", "erreurs_perception28", "touches_traduites28", "marques_montrees28", "clics_marques28",
             "marques_inconnues28", "marques_mortes28", "coach28_routines", "coach28_reduits", "coach28_reports",
             "coach28_moyens", "coach28_audits", "echo_vetos28", "echo_substitutions28", "sondes_etalon28",
-            "sondes_joueur28", "codes_etiquetes28", "departs_evites28")})
+            "sondes_joueur28", "codes_etiquetes28", "departs_evites28", "replis_depart28", "conseils_menu28")})
 
     # ---- a game ----
     def _nouvelle(self):
@@ -82,7 +88,10 @@ class AgentPhase28(AgentPhase27):
         self.souris = True
         self.famille = None                                  # the direction keys the controls name: arrows or WASD
         self.sondes_joueur, self.sonde_joueur_t = 0, -1e9
-        self.ouverture_jeu = False                           # the opening screen's layout is the game's own
+        self.ouverture_jeu = ""                              # why the opening layout is the game's own: "coach", "patience"
+        self.demande_sur = None                              # (time of the coach's request, the frame showed that layout)
+        self.rebonds, self.envois_absent, self.repli_t = 0, 0, -1e9
+        self.calme_sur, self.reduit_sur, self.tenu28, self.depart_t = 0, None, False, 0.
         self.marques_mortes, self.marques_nommees = {}, []
         self.coach_fin_t, self.coach_duree, self.reporte = None, 0., False
         if self.pilotes and self.api:
@@ -99,23 +108,67 @@ class AgentPhase28(AgentPhase27):
         return action
 
     # ---- the start step ----
-    def _depart(self, image, t):
-        """The start step of the loop (keys and clicks that may start a game, while the frame shows the layout
-        of the opening screen), kept for screens that are menus. Many games keep that layout while they are
-        played - a clicker's panel, a board, a HUD - and each time the frame came back to it the step took
-        the game from the model for up to ten seconds. Measured on twenty web games, every arm: 15 to 18 %
-        of the decisions, in seven games (100 s of 180 on a shop game whose score was then the idle score;
-        sweeps of blind clicks on two puzzles), most stays ending at the ten seconds that say the start
-        inputs do not leave this screen. So once a stay has ended that way, or the coach has read that
-        screen as a game in play, the layout is the game's own and the model keeps playing on it; the step
-        comes back only while the coach reads a menu or a game over."""
-        ops = super()._depart(image, t)
-        if ops is None:
-            if self.sur_ouverture and self.modele_joue:
-                self.ouverture_jeu = True
+    def _conseil_menu(self, t):
+        """The coach's command for the screen it has just read as a menu or a game over, while it may still play
+        (unspent, twelve seconds old at most, written for this very screen), else None."""
+        if self.tour or self.conseil is None or self.reduit is None or not (
+                self.etat_coach in MENU27 and t-self.etat_coach_t <= 20.):
             return None
-        if self.ouverture_jeu and not (self.etat_coach in MENU27 and t-self.etat_coach_t <= 20.):
-            self.modele_joue, self.etat_semantique = True, "PLAYING"
+        raison = garde_coach27(self.conseil, t, self.cadre.ecran, self.reduit,
+                               self.sans_effet.get(cle21(self.reduit), ()))
+        return None if raison else self.conseil
+
+    def _depart(self, image, t):
+        """The start step of the loop (keys and clicks that may start a game, sent while the frame shows the
+        layout of the opening screen), kept for what it is good at: leaving a title screen, and restarting at
+        once a game whose end shows that title again. It stands back in four cases, each one measured.
+
+        The layout is the game's own. A clicker's panel, a board, a HUD keep the opening layout while the
+        game is played, and each time the frame came back to it the step took the game from the model for
+        up to ten seconds: on twenty web games, every arm, 15 to 18 % of the decisions, in seven games
+        (100 s of 180 on a shop game whose score was then the idle score; sweeps of blind clicks on two
+        puzzles). The proof asked is strict, because a game that restarts on its title every few seconds
+        lives on this step: either ten seconds of start inputs did not leave the screen, or the coach read
+        as a game in play a request that was issued while the frame showed that layout, with no scene break
+        since. On the coach's reading alone, a second of a perfectly still screen gives the step back.
+
+        The coach reads a menu or a game over: the step is then the right tool, and it runs - except while
+        a command of the coach for that very screen is waiting, which plays first (see _acteur).
+
+        The step and the model undo each other: its candidate leaves the layout, one or two commands of the
+        model bring it back, three times in a row (measured on a game whose end screen keeps the title's
+        layout: 80 s of 600 in that exchange, the model's two-click way through the menu cut each time).
+        The model then gets that screen for six seconds."""
+        etait, jouait = self.sur_ouverture, self.modele_joue
+        memo = (self.candidat_i, self.dernier_candidat, self.a_marche)
+        ecoule, self.depart_t = t-self.depart_t, t
+        ops = super()._depart(image, t)
+        sur, tenu, self.tenu28 = self.sur_ouverture, self.tenu28, False
+        if not sur:
+            if etait:
+                self.envois_absent = 0
+                if tenu:                                     # left by the model's input, not by a start candidate
+                    self.a_marche = memo[2]
+            self.calme_sur, self.reduit_sur = 0, None
+            return None
+        if not etait and self.statistiques["sorties_depart21"]:      # back on the opening layout
+            self.rebonds = self.rebonds+1 if self.envois_absent <= REBOND_ENVOIS28 else 0
+            if self.rebonds >= REBONDS28:
+                self.rebonds, self.repli_t = 0, t+REPLI_S28
+                self.statistiques["replis_depart28"] += 1
+        if etait and not jouait and self.modele_joue:        # ten seconds of start inputs did not leave it
+            self.ouverture_jeu = "patience"
+        calme = (self.reduit is not None and self.reduit_sur is not None and self.reduit_sur.shape == self.reduit.shape
+                 and float(np.abs(self.reduit-self.reduit_sur).mean()) < FIGE21)
+        self.calme_sur, self.reduit_sur = (self.calme_sur+1 if calme else 0), self.reduit
+        if ops is None:
+            return None
+        menu = self.etat_coach in MENU27 and t-self.etat_coach_t <= 20.
+        if (self._conseil_menu(t) is not None or t < self.repli_t or (not menu and (
+                self.ouverture_jeu == "patience" or (self.ouverture_jeu == "coach" and self.calme_sur < CALME_SUR28)))):
+            self.candidat_i, self.dernier_candidat = memo[:2]            # no start input was sent
+            self.ouverture_t += max(0., ecoule)              # the stay's ten seconds count start inputs only
+            self.tenu28, self.etat_semantique = True, "PLAYING"
             self.statistiques["depart21"] -= 1
             self.statistiques["departs_evites28"] += 1
             return None
@@ -221,6 +274,7 @@ class AgentPhase28(AgentPhase27):
         return []
 
     def _envoyer(self, ops, mode, largeur, hauteur, t, cle):
+        self.envois_absent += bool(ops) and not self.sur_ouverture      # what is played away from the opening layout
         commande = ecrire21(ops) if ops else ""
         if self.echo is not None and mode in ("acteur", "repete") and commande and self.echo.sterile(commande):
             self.statistiques["echo_vetos28"] += 1           # verified twice from this exact screen: nothing
@@ -257,6 +311,11 @@ class AgentPhase28(AgentPhase27):
 
     # ---- the player ----
     def _acteur(self, image, info, t, refus, cle):
+        conseil = self._conseil_menu(t)
+        if conseil is not None:                              # the coach read this menu and wrote the way through it:
+            conseil["pris"] = True                           # its command plays now, whole (the next decisions wait
+            self.statistiques["conseils_menu28"] += 1        # for its end), instead of one more guess of the player
+            return conseil["cmd"]
         if self.avec_etalon and self.perception is not None:
             sonde = self.etalon.sonde(self.perception.causal, t)
             if sonde:                                        # a key is suspected: each key alone, to settle it
@@ -450,6 +509,7 @@ class AgentPhase28(AgentPhase27):
                 reponse["marques28"] = (len(nommees), inconnues)
             return reponse
 
+        self.demande_sur = (t, self.sur_ouverture)
         self.coach.lancer(self.partie, t, travail, cadre=self.cadre.ecran, reduit=self.reduit, audit=audit,
                           effort=effort, routine=routine)
         self.coach_t = t
@@ -463,6 +523,10 @@ class AgentPhase28(AgentPhase27):
             boite["reponse"]["texte"] = etiquete
             self.statistiques["codes_etiquetes28"] += 1
         super()._noter27(boite, t)
+        demande = self.demande_sur
+        if (not self.ouverture_jeu and demande is not None and demande[0] == boite["t"] and demande[1]
+                and self.rupture_t <= boite["t"] and self.etat_coach_t == t and self.etat_coach.startswith("playing")):
+            self.ouverture_jeu = "coach"                     # asked on the opening layout, read as a game in play
 
     # ---- what a run leaves ----
     def bilan28(self):

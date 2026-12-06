@@ -907,29 +907,120 @@ class Cases28:
         return {"ok": True}
 
 
-def test_etape_de_depart_pas_rejouee_sur_un_ecran_qui_est_celui_du_jeu():
-    from agent.phase21 import PATIENCE21
+def _voir_depart(agent, image, t):
+    from agent.phase21 import reduit21
+    agent.reduit = reduit21(image)
+    return agent._depart(image, t)
+
+
+def _agent_depart(coach="STATE: unknown"):
     env = Panneau28()                                        # a still panel: every frame shows the opening layout
     agent, faux = agent28(acteur="wait 200", grille=False, pilotes=False,
-                          coach=COACH_JOUE.replace("STATE: playing", "STATE: unknown"))
+                          coach=COACH_JOUE.replace("STATE: playing", coach))
+    image = Image.open(io.BytesIO(env.obs(0.).image)).convert("RGB")
+    agent.pas = 1                                            # (an odd step: the start step waits for its last input)
+    return agent, faux, image, Image.new("RGB", image.size, (200, 30, 30))
+
+
+def test_etape_de_depart_pas_rejouee_sur_un_ecran_que_ses_entrees_ne_quittent_pas():
+    from agent.phase21 import PATIENCE21
+    agent, faux, image, autre = _agent_depart()
     try:
-        image = Image.open(io.BytesIO(env.obs(0.).image)).convert("RGB")
-        agent.pas = 1                                        # (an odd step: the start step waits for its last input)
-        assert agent._depart(image, 0.) == [] and agent.sur_ouverture and not agent.ouverture_jeu
-        assert agent._depart(image, PATIENCE21+.2) is None and agent.ouverture_jeu        # ten seconds changed nothing
-        autre = Image.new("RGB", image.size, (200, 30, 30))
-        assert agent._depart(autre, 20.) is None and not agent.sur_ouverture
+        assert _voir_depart(agent, image, 0.) == [] and agent.sur_ouverture and agent.ouverture_jeu == ""
+        assert _voir_depart(agent, image, PATIENCE21+.2) is None and agent.ouverture_jeu == "patience"
+        assert _voir_depart(agent, autre, 20.) is None and not agent.sur_ouverture
+        agent.envois_absent = 9                              # (the model played a while before the layout came back)
         avant = agent.statistiques["depart21"]
-        assert agent._depart(image, 21.) is None             # back on that layout: the model keeps the game
+        assert _voir_depart(agent, image, 21.) is None       # back on that layout: the model keeps the game
         assert agent.statistiques["departs_evites28"] == 1 and agent.statistiques["depart21"] == avant
-        assert agent.modele_joue and agent.etat_semantique == "PLAYING"
-        agent._depart(autre, 22.)
-        agent.etat_coach, agent.etat_coach_t = "over", 22.   # the coach reads a game over: the start step again
-        assert agent._depart(image, 23.) == [] and agent.etat_semantique == "MENU"
-        agent._depart(autre, 50.)
-        assert agent._depart(image, 51.) is None             # its reading is thirty seconds old: no more
+        assert agent.etat_semantique == "PLAYING" and agent.rebonds == 0
+        for k in range(8):                                   # a still screen does not give the step back: its
+            assert _voir_depart(agent, image, 21.2+.2*k) is None      # inputs are proven useless on it
+        _voir_depart(agent, autre, 24.)
+        agent.envois_absent = 9
+        agent.etat_coach, agent.etat_coach_t = "over", 24.   # the coach reads a game over: the start step again
+        assert _voir_depart(agent, image, 25.) == [] and agent.etat_semantique == "MENU"
+        _voir_depart(agent, autre, 50.)
+        agent.envois_absent = 9
+        assert _voir_depart(agent, image, 51.) is None       # its reading is 27 seconds old: no more
         agent._nouvelle()
-        assert not agent.ouverture_jeu                       # a new game starts on its own opening screen
+        assert agent.ouverture_jeu == "" and agent.rebonds == 0      # a new game starts on its own opening screen
+    finally:
+        agent.fermer(0.)
+
+
+def test_ecran_d_ouverture_lu_comme_une_partie_par_le_coach_sur_preuve_stricte():
+    def reponse(agent, demande_t, sur, t, rupture=-1e9, etat="STATE: playing"):
+        agent.demande_sur, agent.rupture_t = (demande_t, sur), rupture
+        agent._noter27({"t": demande_t, "cadre": None, "reduit": None, "audit": False,
+                        "reponse": {"texte": etat+"\nSCREEN: a panel\nPLAN: buy", "repli": False, "direct": False}}, t)
+
+    agent, faux, image, autre = _agent_depart()
+    try:
+        assert _voir_depart(agent, image, 0.) == []
+        _voir_depart(agent, autre, 1.)
+        reponse(agent, 1., False, 3.)                        # asked on another screen, answered on this one: a game
+        assert agent.ouverture_jeu == ""                     # that restarts on its title every few seconds is safe
+        reponse(agent, 4., True, 6., rupture=5.)
+        assert agent.ouverture_jeu == ""                     # the scene broke while the coach was reading
+        reponse(agent, 7., True, 9., etat="STATE: menu")
+        assert agent.ouverture_jeu == ""
+        reponse(agent, 30., True, 32.)                       # asked on the opening layout, read as play, no break
+        assert agent.ouverture_jeu == "coach"
+        agent.envois_absent = 9
+        assert _voir_depart(agent, image, 33.) is None and agent.statistiques["departs_evites28"] == 1
+        vus = [_voir_depart(agent, image, 33.2+.2*k) for k in range(8)]      # the screen stays perfectly still:
+        assert vus[:4] == [None]*4 and any(v is not None for v in vus[4:])   # after a second the step is tried again
+        assert agent.ouverture_jeu == "coach"
+    finally:
+        agent.fermer(0.)
+
+
+def test_etape_de_depart_s_efface_quand_elle_et_le_modele_se_defont():
+    agent, faux, image, autre = _agent_depart()
+    try:
+        assert _voir_depart(agent, image, 0.) == []
+        t = 1.
+        for tour in range(3):                                # its input leaves the layout, one command of the model
+            assert _voir_depart(agent, autre, t) is None     # brings it back, three times
+            agent.envois_absent = 1
+            vu = _voir_depart(agent, image, t+.4)
+            t += 1.
+        assert vu is None and agent.statistiques["replis_depart28"] == 1 and agent.repli_t == pytest.approx(t-.6+6.)
+        assert all(_voir_depart(agent, image, t+k) is None for k in range(5))      # six seconds to the model
+        assert _voir_depart(agent, image, t+6.) is not None                      # then the step again
+        agent.rebonds = 0
+        for tour in range(4):                                # a game that is played between two returns to its
+            _voir_depart(agent, autre, t+10.+tour)           # title (a life of a few seconds): never
+            agent.envois_absent = 6
+            assert _voir_depart(agent, image, t+10.4+tour) is not None and agent.rebonds == 0
+        assert agent.statistiques["replis_depart28"] == 1
+    finally:
+        agent.fermer(0.)
+
+
+def test_commande_du_coach_pour_un_menu_jouee_tout_de_suite_et_une_seule_fois():
+    agent, faux, env = _pret(env=Panneau28(), pilotes=False)
+    try:
+        obs = env.obs(2.)
+        image = Image.open(io.BytesIO(obs.image)).convert("RGB")
+        ops = lire21("click 300 500; wait 400; click 600 300")
+        agent.conseil = {"t": 2., "ops": ops, "cmd": ecrire21(ops), "cadre": agent.cadre.ecran, "reduit": agent.reduit,
+                         "pris": False}
+        appels = len(faux.corps)
+        agent.etat_coach, agent.etat_coach_t = "playing", 2.
+        assert agent._conseil_menu(3.) is None               # a game in play: the command waits for a stuck player
+        agent.etat_coach = "over"
+        assert agent._conseil_menu(3.) is agent.conseil
+        agent.pas, agent.sur_ouverture, agent.ouverture = 2, True, None
+        assert agent._acteur(image, obs.info, 3., "", "cle") == "click 300 500; wait 400; click 600 300"
+        assert len(faux.corps) == appels and agent.conseil["pris"] and agent.statistiques["conseils_menu28"] == 1
+        assert agent._conseil_menu(3.2) is None              # spent: the player is asked again
+        assert agent._acteur(image, obs.info, 3.2, "", "cle") != "" and len(faux.corps) == appels+1
+        agent.conseil["pris"] = False
+        assert agent._conseil_menu(2.+13.) is None           # too old
+        agent.tour = True
+        assert agent._conseil_menu(3.) is None               # in turns mode the coach's command is the move already
     finally:
         agent.fermer(0.)
 
