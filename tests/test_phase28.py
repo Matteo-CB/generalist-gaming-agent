@@ -1250,6 +1250,9 @@ def test_source_assemblee_des_bras_28_sans_doublon_et_reference_27_final_intacte
     assert sources["28-final"] == sources[FINAL28] and sources["28-core"] != sources["28-full"]
     assert "api=False, echo=False" in sources["28-core"] and "api=True, echo=True" in sources["28-full"]
     assert MODULES28 == ("vision_api28.py", "phase28.py") and FINAL28 in BRAS28
+    assert "api=False, echo=False, etalon=False, marques=False, routage=False)" in code_bras28("28-nu")
+    assert "etalon=True, marques=False, routage=False)" in code_bras28("28-etalon")
+    assert len({code_bras28(b) for b in BRAS28}) == len(BRAS28) == 6          # six arms, six sources
     for source in sources.values():
         arbre = ast.parse(source)
         assert not any(isinstance(n, ast.ImportFrom) and (n.module or "").startswith(("agent", "notebooks", "evaluation"))

@@ -17,6 +17,11 @@ from notebooks.generer_phase27 import MOTEUR_A27, code27, code_bras27
 MODULES28 = ("vision_api28.py", "phase28.py")
 # what each arm switches on, over the loop of 27-final (controllers on, shield off)
 BRAS28 = {"28-core": {"api": False, "echo": False}, "28-full": {"api": True, "echo": True}}
+# The bricks of 28-core one at a time, for the side-by-side benches: none of the three (what is left is the start
+# step, the reading of the coach's replies and the measures nobody uses), then each alone.
+SANS28 = {"api": False, "echo": False, "etalon": False, "marques": False, "routage": False}
+BRAS28.update({"28-nu": SANS28, "28-etalon": {**SANS28, "etalon": True}, "28-marques": {**SANS28, "marques": True},
+               "28-routage": {**SANS28, "routage": True}})
 # The arm 28-final stands for. It was 28-full until the arms were played side by side with 27-final on the four
 # public games (Kaggle, one engine start, ten minutes a game): 27-final 0.447, 28-core 0.440, 28-full 0.275 on one
 # seed, 28-full 0.331 against 0.511 on another; and the two submissions of 28-full scored 0.168 and 0.143 against
@@ -24,13 +29,14 @@ BRAS28 = {"28-core": {"api": False, "echo": False}, "28-full": {"api": True, "ec
 FINAL28 = "28-core"
 
 
-def code28(*, api=False, echo=False):
+def code28(*, api=False, echo=False, **autres):
     source = code27(pilotes=True).rsplit("\nclass Agent(AgentPhase27):", 1)[0]
     source += "".join(aplatir15b(RACINE11/"agent"/nom, ("agent.",)) for nom in MODULES28)
     source += (
         "\nclass Agent(AgentPhase28):\n"
         "    def __init__(self, client=None):\n"
-        f"        super().__init__(client, api={bool(api)!r}, echo={bool(echo)!r})\n"
+        f"        super().__init__(client, api={bool(api)!r}, echo={bool(echo)!r}"
+        + "".join(f", {nom}={bool(valeur)!r}" for nom, valeur in sorted(autres.items()))+")\n"
     )
     compile(source, "phase28-agent.py", "exec")
     return source
