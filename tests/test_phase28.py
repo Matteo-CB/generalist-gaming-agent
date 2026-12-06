@@ -905,6 +905,29 @@ class Cases28:
         return {"ok": True}
 
 
+def test_controleur_ecrit_sans_son_etiquette_code_est_lu():
+    from agent.codepolicy27 import source27
+    from agent.vision_api28 import etiqueter28
+    code = "def control(s):\n    return 'hold ArrowRight'"
+    sans = "SCREEN: a cat\nMODE: live\nACT: wait 300\n```python\n"+code+"\n```"
+    assert source27(sans) is None                             # the Phase 27 reader wants the label ...
+    assert source27(etiqueter28(sans)) == code                # ... which is put back in front of the block
+    avec = "MODE: live\nACT: wait 300\nCODE:\n```python\n"+code+"\n```"
+    assert etiqueter28(avec) == avec and etiqueter28("CODE: keep") == "CODE: keep"
+    autre = "PLAN: press like this\n```\ntap Enter\n```"
+    assert etiqueter28(autre) == autre and source27(autre) is None     # a block that is not a controller stays out
+    assert etiqueter28("") == "" and etiqueter28(None) == ""
+    agent, faux, env = _pret(api=True)
+    try:
+        boite = {"t": 1., "cadre": agent.cadre.ecran, "reduit": agent.reduit, "audit": False,
+                 "reponse": {"texte": sans, "repli": False, "direct": False}}
+        agent._noter27(boite, 2.)
+        assert agent.statistiques["codes_etiquetes28"] == 1 and agent.statistiques["pilotes_recus27"] == 1
+        assert agent.pilotage.essai is not None or agent.pilotage.source is not None      # under test, not lost
+    finally:
+        agent.fermer(0.)
+
+
 def test_agent_ne_rejoue_pas_une_commande_verifiee_sterile_sur_cet_ecran():
     env = Cases28()
     agent, faux = agent28(acteur="tap ArrowUp", pilotes=False, echo=True, grille=False)

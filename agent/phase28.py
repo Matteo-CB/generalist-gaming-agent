@@ -34,7 +34,7 @@ from agent.phase27 import (ACTEUR27, ACTEUR_JETONS27, COACH27, COACH_JETONS27, M
                            AgentPhase27, lire27)
 from agent.prolong27 import image_diff27
 from agent.vision_api28 import (FAMILLES28, MARQUE_MORTE_S28, MARQUES_CALME28, SONDE_ETALON_MS28,
-                                Bac28, Echo28, Etalon28, Perception28, Pilotage28, marquer28, marques28,
+                                Bac28, Echo28, Etalon28, Perception28, Pilotage28, etiqueter28, marquer28, marques28,
                                 resoudre28, texte_marques28)
 
 ROUTINE_NATIF28 = False          # True: the brief effort goes through the template's field (and loses the cache)
@@ -52,7 +52,6 @@ SONDES_JOUEUR28 = 2              # times a game each direction key is pressed al
 SONDE_JOUEUR_S28 = 15.           # ... this many seconds apart
 BREF28 = ("ROUTINE CHECK: the game is going on as planned. Keep your thinking brief and focused, moving directly to "
           "the conclusion; change the PLAN only where the screenshots contradict it.")
-BREF_TOUR28 = "Keep your thinking brief and focused on this one move."
 
 
 class AgentPhase28(AgentPhase27):
@@ -68,7 +67,7 @@ class AgentPhase28(AgentPhase27):
             "perceptions28", "erreurs_perception28", "touches_traduites28", "marques_montrees28", "clics_marques28",
             "marques_inconnues28", "marques_mortes28", "coach28_routines", "coach28_reduits", "coach28_reports",
             "coach28_moyens", "coach28_audits", "echo_vetos28", "echo_substitutions28", "sondes_etalon28",
-            "sondes_joueur28")})
+            "sondes_joueur28", "codes_etiquetes28")})
 
     # ---- a game ----
     def _nouvelle(self):
@@ -399,15 +398,14 @@ class AgentPhase28(AgentPhase27):
             texte.append("AUDIT: the score has stopped rising. Here is what the game's journal says:\n"
                          + self.journal27.condense(t)+"\nWhat you have been doing does not work. Say in LEARNED what "
                          "the journal shows, then give a PLAN that is different from the last ones.")
-        elif routine or self.tour:
-            if routine:
-                self.statistiques["coach28_routines"] += 1
+        elif routine:
+            self.statistiques["coach28_routines"] += 1
             if ROUTINE_NATIF28:
                 effort = "low"
             else:
-                texte.append(BREF28 if routine else BREF_TOUR28)
-        else:
-            self.statistiques["coach28_moyens"] += 1
+                texte.append(BREF28)
+        else:                                                # turns mode included: there the coach's reply is the
+            self.statistiques["coach28_moyens"] += 1         # move itself and no player waits for the engine
         systeme = COACH27
         if self.pilotage is not None:
             systeme = self.pilotage.consigne(COACH27)
@@ -436,6 +434,10 @@ class AgentPhase28(AgentPhase27):
         nommees, inconnues = boite["reponse"].get("marques28", (0, 0))
         self.statistiques["clics_marques28"] += nommees
         self.statistiques["marques_inconnues28"] += inconnues
+        etiquete = etiqueter28(boite["reponse"]["texte"])
+        if etiquete != boite["reponse"]["texte"]:
+            boite["reponse"]["texte"] = etiquete
+            self.statistiques["codes_etiquetes28"] += 1
         super()._noter27(boite, t)
 
     # ---- what a run leaves ----

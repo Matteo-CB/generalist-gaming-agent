@@ -33,8 +33,8 @@ from time import perf_counter
 import numpy as np
 from PIL import Image, ImageDraw
 
-from agent.codepolicy27 import (_ATTRIBUTS27, _INTERDITS27, _NOMS27, LENT_MS27, LIGNES_MAX27, REJEU27, SOURCE_MAX27,
-                                Bac27, Pilotage27, vue27)
+from agent.codepolicy27 import (_ATTRIBUTS27, _BLOC27, _CODE27, _INTERDITS27, _NOMS27, LENT_MS27, LIGNES_MAX27,
+                                REJEU27, SOURCE_MAX27, Bac27, Pilotage27, vue27)
 from agent.controle26 import AXES26, NOMS_SENS26, R2_INVERSION26, Causal26, Chronologie26, Rotation26, sens26
 from agent.hud_ocr26 import Hud26
 from agent.vision26 import AGE_STABLE26, COLS26, ROWS26, Vision26, _police26
@@ -757,6 +757,20 @@ def valider28(source):
                         for n in arbre.body):
         raise ValueError("define only functions, with def control(s) among them")
     return source
+
+
+def etiqueter28(texte):
+    """The coach's reply with its CODE label put back when a controller was written without it. Measured on
+    the duel of this phase: 9 controllers of 111 came as a fenced block right after ACT, with no `CODE:` line,
+    six of them in one game whose coach kept the habit - the reader found no CODE field and the game was
+    played without any controller. Only a fenced block that defines control(s) is labelled."""
+    texte = texte or ""
+    if _CODE27.search(texte) is not None:
+        return texte
+    for bloc in _BLOC27.finditer(texte):
+        if re.search(r"^def control\(", bloc.group(1), re.M):
+            return texte[:bloc.start()]+"CODE:\n"+texte[bloc.start():]
+    return texte
 
 
 ENFANT28 = r'''
