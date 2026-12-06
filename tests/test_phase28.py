@@ -547,6 +547,33 @@ def test_lambda_accepte_dans_le_code_du_coach_sous_les_memes_controles():
         bac.fermer()
 
 
+def test_changements_de_la_boucle_coupes_un_par_un():
+    agent, faux, image, autre = _agent_depart()
+    agent.fermer(0.)
+    env = Panneau28()
+    sans, _ = agent28(acteur="wait 200", grille=False, pilotes=True, depart=False, menu=False, reprise=False,
+                      coach=COACH_JOUE.replace("STATE: playing", "STATE: unknown"))
+    try:
+        from agent.phase21 import PATIENCE21
+        sans.pas = 1
+        assert _voir_depart(sans, image, 0.) == [] and _voir_depart(sans, image, PATIENCE21+.2) is None
+        _voir_depart(sans, autre, 20.)
+        assert _voir_depart(sans, image, 21.) == []          # the start step of Phase 21, as it was
+        assert sans.ouverture_jeu == "" and sans.statistiques["departs_evites28"] == 0
+        ops = lire21("click 300 500")
+        sans.conseil = {"t": 21., "ops": ops, "cmd": ecrire21(ops), "cadre": None, "reduit": sans.reduit, "pris": False}
+        sans.etat_coach, sans.etat_coach_t = "over", 21.
+        assert sans._conseil_menu(21.5) is None              # the coach's command waits for a stuck player, as before
+        p = sans.pilotage
+        p.source, p.joue, p.essai, p.pause = "def control(s):\n    return ''", False, None, "handed back: menu"
+        sans.etat_coach_t, sans.rupture_t = -1e9, -1e9
+        for k in range(12):
+            sans._reprendre_pilote(30.+.2*k, .01)
+        assert not p.joue and sans.statistiques["reprises_pilote28"] == 0     # and a paused controller for the coach
+    finally:
+        sans.fermer(0.)
+
+
 def test_aucune_table_de_touches_sur_une_vue_qui_defile():
     agent, faux, env = _pret(pilotes=False)
     try:
@@ -1285,7 +1312,10 @@ def test_source_assemblee_des_bras_28_sans_doublon_et_reference_27_final_intacte
     assert MODULES28 == ("vision_api28.py", "phase28.py") and FINAL28 in BRAS28
     assert "api=False, echo=False, etalon=False, marques=False, routage=False)" in code_bras28("28-nu")
     assert "etalon=True, marques=False, routage=False)" in code_bras28("28-etalon")
-    assert len({code_bras28(b) for b in BRAS28}) == len(BRAS28) == 6          # six arms, six sources
+    assert len({code_bras28(b) for b in BRAS28}) == len(BRAS28) == 10         # ten arms, ten sources
+    assert ("api=False, echo=False, depart=False, etalon=False, marques=False, menu=False, reprise=False, routage=False)"
+            in code_bras28("28-socle"))
+    assert "depart=True, etalon=False" in code_bras28("28-depart") and "menu=True, reprise=False" in code_bras28("28-menu")
     for source in sources.values():
         arbre = ast.parse(source)
         assert not any(isinstance(n, ast.ImportFrom) and (n.module or "").startswith(("agent", "notebooks", "evaluation"))

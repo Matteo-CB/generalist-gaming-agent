@@ -22,6 +22,11 @@ BRAS28 = {"28-core": {"api": False, "echo": False}, "28-full": {"api": True, "ec
 SANS28 = {"api": False, "echo": False, "etalon": False, "marques": False, "routage": False}
 BRAS28.update({"28-nu": SANS28, "28-etalon": {**SANS28, "etalon": True}, "28-marques": {**SANS28, "marques": True},
                "28-routage": {**SANS28, "routage": True}})
+# And the three changes of the loop itself one at a time, over an arm that has none of them (what is left of
+# Phase 28 there: the reading of a controller written without its label, and the measures nobody uses).
+SOCLE28 = {**SANS28, "depart": False, "menu": False, "reprise": False}
+BRAS28.update({"28-socle": SOCLE28, "28-depart": {**SOCLE28, "depart": True}, "28-menu": {**SOCLE28, "menu": True},
+               "28-reprise": {**SOCLE28, "reprise": True}})
 # The arm 28-final stands for. It was 28-full until the arms were played side by side with 27-final on the four
 # public games (Kaggle, one engine start, ten minutes a game): 27-final 0.447, 28-core 0.440, 28-full 0.275 on one
 # seed, 28-full 0.331 against 0.511 on another; and the two submissions of 28-full scored 0.168 and 0.143 against

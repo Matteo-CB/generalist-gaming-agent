@@ -67,9 +67,13 @@ BREF28 = ("ROUTINE CHECK: the game is going on as planned. Keep your thinking br
 
 
 class AgentPhase28(AgentPhase27):
-    def __init__(self, client=None, *, pilotes=True, api=False, echo=False, etalon=True, marques=True, routage=True):
+    def __init__(self, client=None, *, pilotes=True, api=False, echo=False, etalon=True, marques=True, routage=True,
+                 depart=True, menu=True, reprise=True):
         self.api, self.avec_echo = bool(api), bool(echo)
         self.avec_etalon, self.avec_marques, self.routage = bool(etalon), bool(marques), bool(routage)
+        # the three changes of the loop itself, each of which a side-by-side bench can switch off: the start
+        # step that stands back, the coach's command for a menu played at once, the controllers that play again
+        self.avec_depart, self.avec_menu, self.avec_reprise = bool(depart), bool(menu), bool(reprise)
         self.bac28 = Bac28() if self.api and pilotes else None
         self.obs28 = None
         self.perception = None
@@ -121,7 +125,7 @@ class AgentPhase28(AgentPhase27):
     def _conseil_menu(self, t):
         """The coach's command for the screen it has just read as a menu or a game over, while it may still play
         (unspent, twelve seconds old at most, written for this very screen), else None."""
-        if self.tour or self.conseil is None or self.reduit is None or not (
+        if not self.avec_menu or self.tour or self.conseil is None or self.reduit is None or not (
                 self.etat_coach in MENU27 and t-self.etat_coach_t <= 20.):
             return None
         raison = garde_coach27(self.conseil, t, self.cadre.ecran, self.reduit,
@@ -149,6 +153,8 @@ class AgentPhase28(AgentPhase27):
         model bring it back, three times in a row (measured on a game whose end screen keeps the title's
         layout: 80 s of 600 in that exchange, the model's two-click way through the menu cut each time).
         The model then gets that screen for six seconds."""
+        if not self.avec_depart:
+            return super()._depart(image, t)
         etait, jouait = self.sur_ouverture, self.modele_joue
         memo = (self.candidat_i, self.dernier_candidat, self.a_marche)
         ecoule, self.depart_t = t-self.depart_t, t
@@ -332,7 +338,7 @@ class AgentPhase28(AgentPhase27):
         paused" in 20 games of 38)."""
         self.vif28 = self.vif28+1 if FIGE21 <= delta <= RUPTURE21 else 0
         p = self.pilotage
-        if (p is None or p.joue or p.source is None or p.essai is not None or self.tour
+        if (not self.avec_reprise or p is None or p.joue or p.source is None or p.essai is not None or self.tour
                 or not str(getattr(p, "pause", "") or "").startswith("handed back")):
             return
         if self.vif28 < REPRISE_VIF28 or t-self.rupture_t < 1. or (self.etat_coach in MENU27 and t-self.etat_coach_t <= 20.):
@@ -344,7 +350,7 @@ class AgentPhase28(AgentPhase27):
 
     def _conseiller(self, info, t, delta, refus, cle):
         self._percevoir28(info, t)
-        if self.etat_coach in MENU27 and self.rupture_t > self.etat_coach_t > -1e8:
+        if self.avec_reprise and self.etat_coach in MENU27 and self.rupture_t > self.etat_coach_t > -1e8:
             # the coach read a menu or a game over, and the whole scene has changed since: that screen was
             # left. Its reading held for twenty seconds whatever happened, and for as long the controller
             # stayed handed back and a new version waited untested (a game restarted two seconds after its
@@ -628,6 +634,8 @@ class AgentPhase28(AgentPhase27):
         super()._noter27(boite, t)
         demande = self.demande_sur
         sur_demande = demande is not None and demande[0] == boite["t"] and demande[1]
+        if not self.avec_depart:
+            return
         if self.modele_joue and not jouait and not sur_demande:
             # "playing", said of screenshots taken before the title came back (a game that ends every few
             # seconds: its restart is the start step's, and the controller never presses the start key):
