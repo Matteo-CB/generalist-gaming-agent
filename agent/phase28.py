@@ -73,7 +73,8 @@ class AgentPhase28(AgentPhase27):
             "perceptions28", "erreurs_perception28", "touches_traduites28", "marques_montrees28", "clics_marques28",
             "marques_inconnues28", "marques_mortes28", "coach28_routines", "coach28_reduits", "coach28_reports",
             "coach28_moyens", "coach28_audits", "echo_vetos28", "echo_substitutions28", "sondes_etalon28",
-            "sondes_joueur28", "codes_etiquetes28", "departs_evites28", "replis_depart28", "conseils_menu28")})
+            "sondes_joueur28", "codes_etiquetes28", "departs_evites28", "replis_depart28", "conseils_menu28",
+            "lectures_perimees28")})
 
     # ---- a game ----
     def _nouvelle(self):
@@ -144,6 +145,8 @@ class AgentPhase28(AgentPhase27):
         ecoule, self.depart_t = t-self.depart_t, t
         ops = super()._depart(image, t)
         sur, tenu, self.tenu28 = self.sur_ouverture, self.tenu28, False
+        if self.demande_sur is not None and self.demande_sur[0] == t:
+            self.demande_sur = (t, sur)                      # the coach was asked at this very decision: on this frame
         if not sur:
             if etait:
                 self.envois_absent = 0
@@ -522,10 +525,18 @@ class AgentPhase28(AgentPhase27):
         if etiquete != boite["reponse"]["texte"]:
             boite["reponse"]["texte"] = etiquete
             self.statistiques["codes_etiquetes28"] += 1
+        jouait = self.modele_joue
         super()._noter27(boite, t)
         demande = self.demande_sur
-        if (not self.ouverture_jeu and demande is not None and demande[0] == boite["t"] and demande[1]
-                and self.rupture_t <= boite["t"] and self.etat_coach_t == t and self.etat_coach.startswith("playing")):
+        sur_demande = demande is not None and demande[0] == boite["t"] and demande[1]
+        if self.modele_joue and not jouait and not sur_demande:
+            # "playing", said of screenshots taken before the title came back (a game that ends every few
+            # seconds: its restart is the start step's, and the controller never presses the start key):
+            # this stay on the opening screen is not handed to the model on a reading of another screen
+            self.modele_joue = False
+            self.statistiques["lectures_perimees28"] += 1
+        if (not self.ouverture_jeu and sur_demande and self.rupture_t <= boite["t"] and self.etat_coach_t == t
+                and self.etat_coach.startswith("playing")):
             self.ouverture_jeu = "coach"                     # asked on the opening layout, read as a game in play
 
     # ---- what a run leaves ----

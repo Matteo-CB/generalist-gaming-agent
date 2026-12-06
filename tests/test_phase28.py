@@ -181,7 +181,8 @@ def test_perception_nomme_le_joueur_par_ses_touches_et_mesure_sur_la_grille():
     assert etat["zones"] and all(0 <= z[0] <= 999 and 0 <= z[1] <= 999 and z[4] >= 1 for z in etat["zones"])
     assert etat["hud"] == {"score": 0., "lives": 0., "known": False} and etat["defile"] == [0., 0.]
     texte = perception.decrire(etat, t)
-    assert "YOU: the rgb(" in texte and "your direction keys move it" in texte and "moving" in texte
+    assert "YOU (measured, check it on the screenshot): the rgb(" in texte and "moving" in texte
+    assert "moved as your direction keys were pressed" in texte and "find the player by colour instead" in texte
     bilan = perception.bilan()
     assert bilan["images"] >= 230 and bilan["joueur_suivi"] and .5 < bilan["part_joueur"] <= 1. and bilan["cpu_ms_p50"] > 0
     # the same measures on a game area that is a part of the screen: the grid follows the area
@@ -965,8 +966,16 @@ def test_ecran_d_ouverture_lu_comme_une_partie_par_le_coach_sur_preuve_stricte()
         assert agent.ouverture_jeu == ""                     # the scene broke while the coach was reading
         reponse(agent, 7., True, 9., etat="STATE: menu")
         assert agent.ouverture_jeu == ""
+        _voir_depart(agent, image, 20.)                      # back on the opening layout, the start step at work
+        assert agent.sur_ouverture and not agent.modele_joue
+        reponse(agent, 19., False, 21.)                      # "playing", said of the screen before: the title stays
+        assert not agent.modele_joue and agent.statistiques["lectures_perimees28"] == 1     # with the start step
+        agent.demande_sur = (22., False)                     # asked at the decision that sees the layout: the request
+        _voir_depart(agent, image, 22.)                      # is tied to that frame
+        assert agent.demande_sur == (22., True)
         reponse(agent, 30., True, 32.)                       # asked on the opening layout, read as play, no break
-        assert agent.ouverture_jeu == "coach"
+        assert agent.ouverture_jeu == "coach" and agent.modele_joue
+        _voir_depart(agent, autre, 32.5)                     # the layout goes and comes back
         agent.envois_absent = 9
         assert _voir_depart(agent, image, 33.) is None and agent.statistiques["departs_evites28"] == 1
         vus = [_voir_depart(agent, image, 33.2+.2*k) for k in range(8)]      # the screen stays perfectly still:

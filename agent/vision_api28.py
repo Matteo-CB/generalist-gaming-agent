@@ -248,8 +248,9 @@ class Perception28:
         if etat["moi"] is not None:
             c = choses[etat["moi"]]
             extra = " (it turns and thrusts)" if self.causal.rotation else ""
-            lignes.append(f"  YOU: the rgb({c[5]}, {c[6]}, {c[7]}) thing at {c[0]},{c[1]}: your direction keys move it"
-                          f"{extra}. s.player() returns it.")
+            lignes.append(f"  YOU (measured, check it on the screenshot): the rgb({c[5]}, {c[6]}, {c[7]}) thing at "
+                          f"{c[0]},{c[1]} moved as your direction keys were pressed{extra}. s.player() returns it; "
+                          "if that thing is not the player (a chaser, a label), find the player by colour instead.")
         else:
             lignes.append("  YOU: not identified (no thing has followed the direction keys yet): s.player() is None; "
                           "find the player by colour, or press and release different direction keys.")
@@ -697,7 +698,7 @@ def texte_marques28(marques):
 
 CONSIGNE28 = """
 Fast real-time games (shooters, dodging, racing / steering, paddle and ball, runners, flyers): your replies come every few seconds and the player's every half second, too slow to react. There, write CODE: a Python controller that is called at every decision point (every 0.2 s) between your replies and plays from what code measures on every frame of the game. control(s) returns one line of commands (as above, 0-999 grid), '' to keep the current input, or 'DONE' to hand back. Return the whole input state at every call: keys, pointer and fire together (hold ArrowLeft+Space; hold w+Mouse 610 340; wait 100 releases everything).
-  s.player() -> the thing your direction keys move, proven from your own inputs (THINGS says when it is known), else None: then find it by colour
+  s.player() -> the thing that moved as your direction keys were pressed, measured from your own inputs (THINGS says where it is: check it on the screenshot, a chaser can be taken for the player), else None: then find it by colour
   s.moving() -> the moving things, nearest to the player first (never the player, never text)
   s.salient() -> the still things that are rare on screen (pickups, exits, switches, targets), nearest first
   s.find((r, g, b), tol=40) -> every thing of that colour, largest first
