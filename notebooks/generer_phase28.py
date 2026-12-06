@@ -10,9 +10,9 @@ from pathlib import Path
 
 from notebooks.generer_phase11 import RACINE11
 from notebooks.generer_phase15b import aplatir15b
-from notebooks.generer_phase20 import preparer_qualification_agent20
+from notebooks.generer_phase20 import cellule_jeux20, preparer_banc20, preparer_qualification_agent20
 from notebooks.generer_phase22 import budget_gpu22
-from notebooks.generer_phase27 import MOTEUR_A27, code27
+from notebooks.generer_phase27 import MOTEUR_A27, code27, code_bras27
 
 MODULES28 = ("vision_api28.py", "phase28.py")
 # what each arm switches on, over the loop of 27-final (controllers on, shield off)
@@ -36,6 +36,105 @@ def code_bras28(bras):
     return code28(**BRAS28[FINAL28 if bras == "28-final" else bras])
 
 
+# The arm this phase is measured against, as it was submitted (Kaggle 59417982).
+REFERENCE28 = ("27-final", "38b273c5f95a9d6157cf3d7a4db308e04c096fb1a346d54fbc39e680f2d791e4")
+# What an arm leaves at the end of an episode, beside the counters every bench notebook already collects.
+INSTRUMENTATION28 = '''
+class Agent(Agent):
+    def step(self, obs, tools):
+        a = super().step(obs, tools)
+        stats = a.meta.get("banc_phase13")
+        if stats is not None and obs.info.get("remaining_s", 10) < 1.0:
+            try:
+                stats["bilan28"] = self.bilan28() if hasattr(self, "bilan28") else self.bilan27()
+            except Exception as erreur:
+                stats["bilan28"] = {"erreur": type(erreur).__name__}
+        return a
+'''
+
+
+# This function is flattened into the offline bench. Nothing opens the GPU during generation.
+def campagne_kaggle28(revision, hashes, codes, moteur, sortie, origine, volet, graines):
+    """One engine start, then the two arms on every game of the part, turn about: the four public games for
+    ten minutes each (`public`), or the nine bench games for two minutes on each seed (`mcore`). The report
+    is rewritten after every episode; an error is written into it and does not lose what was played."""
+    import os
+    import time
+
+    bras = ("27-final", "28-final")
+    rapport = {"revision": revision, "hashes": hashes, "volet": volet, "graines": list(graines), "moteur": moteur}
+    chemin = Path(sortie)/f"phase28-banc-{volet}-rapport.json"
+
+    def ecrire():
+        chemin.write_text(json.dumps(rapport, ensure_ascii=False, indent=2, default=str), encoding="utf8")
+
+    serveur = SGLangSonde19(moteur, delai=900)
+    try:
+        with Surveillance18() as mesure:
+            serveur.demarrer()
+            rapport["boot_s"] = time.monotonic()-origine
+            os.environ["GGA_PHASE11_BACKEND"] = "sglang"
+            ecrire()
+            try:
+                if volet == "public":
+                    DUREES14.update({jeu: 600 for jeu in DUREES14})
+                    rapport["live"] = banc14(codes, sortie, graines=tuple(graines), bras=bras, prefixe="phase28-public",
+                                             instrumentation=INSTRUMENTATION19+INSTRUMENTATION28)
+                else:
+                    plan = [(jeu, graine, 120) for graine in graines for jeu in JEUX_CORE22]
+                    rapport["live"] = banc22(codes, sortie, plan, bras=bras, prefixe="phase28-mcore", traces=False,
+                                             instrumentation=INSTRUMENTATION19+INSTRUMENTATION28)
+            finally:
+                rapport["pics"] = dict(mesure.pics)
+    except Exception as exc:
+        rapport["erreur"] = f"{type(exc).__name__}: {exc}"[:500]
+        print(rapport["erreur"], flush=True)
+    finally:
+        serveur.arreter()
+        rapport["duree_s"] = time.monotonic()-origine
+        ecrire()
+    return rapport
+
+
+def preparer_banc28(source, destination, revision, volet, graines, *, slug=None):
+    """An offline, private Kaggle notebook that plays 27-final (as submitted) and 28-final side by side: the
+    same engine start, the same machine, the same games and seeds, the arms turn about. Built on the bench
+    notebook of Phases 20 and 22 (the SDK's own game loop and worker, the offline browser)."""
+    import ast
+    import hashlib
+    import inspect
+
+    if volet not in ("public", "mcore") or not graines:
+        raise ValueError("Unknown part or no seed")
+    slug = slug or f"gga-phase28-banc-{volet}-{revision[:7]}"
+    codes = {REFERENCE28[0]: code_bras27(REFERENCE28[0]), "28-final": code_bras28("28-final")}
+    if hashlib.sha256(codes[REFERENCE28[0]].encode()).hexdigest() != REFERENCE28[1]:
+        raise ValueError("The reference arm is not the one that was submitted")
+    resultat = preparer_banc20(source, destination, revision, "inedits", codes, moteur=MOTEUR_A27, slug=slug)
+    chemin = destination/(slug+".ipynb")
+    nb = json.loads(chemin.read_bytes())
+    cellule = nb["cells"][-1]
+    avant, marque, appel = cellule["source"].rpartition("etat20 = campagne20(")
+    if not marque:
+        raise ValueError("Unexpected bench notebook")
+    call = ast.parse("campagne20("+appel).body[0].value
+    args = ", ".join(ast.get_source_segment("campagne20("+appel, x) for x in [*call.args[:5], call.args[6]])
+    cellule["source"] = (avant+aplatir15b(RACINE11/"evaluation/banc_elargi22.py", ("evaluation.",))
+                         + "\nINSTRUMENTATION28 = "+repr(INSTRUMENTATION28)+"\n"+inspect.getsource(campagne_kaggle28)
+                         + f"\netat28 = campagne_kaggle28({args}, {volet!r}, {tuple(graines)!r})\n")
+    compile(cellule["source"], slug, "exec")
+    jeux, empreintes = cellule_jeux20(RACINE11/"evaluation/jeux_banc22")
+    jeux["id"] = "phase22-jeux"
+    jeux["source"] = jeux["source"].replace("/kaggle/working/jeux_banc20", "/kaggle/working/jeux_banc22")
+    nb["cells"].insert(-1, jeux)
+    chemin.write_text(json.dumps(nb, ensure_ascii=False, indent=2)+"\n", encoding="utf8")
+    episodes = 2*(4 if volet == "public" else 9)*len(graines)
+    resultat.update(volet=volet, graines=list(graines), episodes=episodes, jeux_banc22=empreintes,
+                    prevision_s=600+episodes*(660 if volet == "public" else 135))
+    (destination/"empreintes.json").write_text(json.dumps(resultat, ensure_ascii=False, indent=2)+"\n", encoding="utf8")
+    return resultat
+
+
 def preparer28(source, destination, revision):
     candidat = f"gga-phase28-qualif-{revision[:7]}"
     preparer_qualification_agent20(source, destination/candidat, revision, code_bras28("28-final"),
@@ -51,5 +150,13 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("destination", type=Path)
     parser.add_argument("revision")
+    parser.add_argument("--banc", choices=("public", "mcore"), help="a side-by-side bench notebook instead")
+    parser.add_argument("--graines", type=int, nargs="*", default=[40507, 40508])
+    parser.add_argument("--slug")
     args = parser.parse_args()
-    print(preparer28(args.source, args.destination, args.revision))
+    if args.banc:
+        slug = args.slug or f"gga-phase28-banc-{args.banc}-{args.revision[:7]}"
+        bilan = preparer_banc28(args.source, args.destination/slug, args.revision, args.banc, args.graines, slug=slug)
+        print({k: bilan[k] for k in ("volet", "graines", "episodes", "prevision_s", "bras")})
+    else:
+        print(preparer28(args.source, args.destination, args.revision))

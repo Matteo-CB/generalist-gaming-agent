@@ -1269,6 +1269,36 @@ def test_source_assemblee_des_bras_28_sans_doublon_et_reference_27_final_intacte
     assert MOTEUR_A27["remplacer"]["--context-length"] == ["65536"]
 
 
+def test_notebook_de_banc_kaggle_les_deux_bras_cote_a_cote(tmp_path):
+    import json
+    from notebooks.generer_phase28 import INSTRUMENTATION28, REFERENCE28, campagne_kaggle28, preparer_banc28
+    from notebooks.generer_phase27 import code_bras27
+    import hashlib
+    import inspect
+    from pathlib import Path
+
+    assert hashlib.sha256(code_bras27("27-final").encode()).hexdigest() == REFERENCE28[1]     # the arm that was submitted
+    source = inspect.getsource(campagne_kaggle28)
+    assert 'bras = ("27-final", "28-final")' in source and "DUREES14.update({jeu: 600" in source
+    assert "(jeu, graine, 120) for graine in graines for jeu in JEUX_CORE22" in source
+    compile("class Agent:\n    pass\n"+INSTRUMENTATION28, "instrumentation28", "exec")
+    with pytest.raises(ValueError):
+        preparer_banc28(tmp_path, tmp_path, "abcdef0", "jam", (40507,))
+    modele = Path("G:/Mon Drive/Kaggle - Generalist Gaming Agent/04_Agents_Et_Soumissions/"
+                  "phase19-jalon4-cloture-476c06d/phase19-banc-v3")
+    if not (modele/"kernel-metadata.json").is_file():
+        pytest.skip("the notebook template is on the team Drive")
+    bilan = preparer_banc28(modele, tmp_path/"banc", "abcdef0", "mcore", (40507, 40508))
+    assert bilan["episodes"] == 36 and set(bilan["bras"]) == {"27-final", "28-final"} and bilan["volet"] == "mcore"
+    meta = json.loads((tmp_path/"banc"/"kernel-metadata.json").read_bytes())
+    assert meta["is_private"] is True and meta["enable_internet"] is False and meta["machine_shape"] == "NvidiaRtxPro6000"
+    nb = json.loads((tmp_path/"banc"/meta["code_file"]).read_bytes())
+    derniere = nb["cells"][-1]["source"]
+    assert "etat28 = campagne_kaggle28(" in derniere and "'mcore', (40507, 40508))" in derniere
+    assert "campagne20(" not in derniere.rsplit("def campagne_kaggle28", 1)[1]
+    assert [c["id"] for c in nb["cells"]][-2:] == ["phase22-jeux", "gga-phase20"]
+
+
 def test_fichiers_des_phases_precedentes_non_touches_par_la_phase_28():
     import subprocess
     from pathlib import Path
