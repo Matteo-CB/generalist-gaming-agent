@@ -1337,7 +1337,7 @@ def test_source_assemblee_des_bras_28_sans_doublon_et_reference_27_final_intacte
 
 def test_notebook_de_banc_kaggle_les_deux_bras_cote_a_cote(tmp_path):
     import json
-    from notebooks.generer_phase28 import INSTRUMENTATION28, REFERENCE28, campagne_kaggle28, preparer_banc28
+    from notebooks.generer_phase28 import INSTRUMENTATION28, REFERENCE28, campagne_kaggle28, code_bras28, preparer_banc28
     from notebooks.generer_phase27 import code_bras27
     import hashlib
     import inspect
@@ -1361,6 +1361,15 @@ def test_notebook_de_banc_kaggle_les_deux_bras_cote_a_cote(tmp_path):
     assert trois["bras"]["28-core"] == bilan["bras"]["28-final"] != trois["bras"]["28-full"]     # 28-final: no API
     with pytest.raises(ValueError):
         preparer_banc28(modele, tmp_path/"autre", "abcdef0", "public", (40507,), bras=("27-final", "26b-final"))
+    quatre = ("28-socle", "28-depart", "28-menu", "28-reprise")
+    preparer_banc28(modele, tmp_path/"quatre", "abcdef0", "public", (40507,), bras=quatre)
+    carnet = tmp_path/"quatre"/"gga-phase28-banc-public-abcdef0.ipynb"
+    assert carnet.stat().st_size < 1_000_000                 # what the arms share is stored once
+    source = json.loads(carnet.read_bytes())["cells"][-1]["source"]
+    espace = {}
+    exec("import base64, zlib, hashlib\n"+"\n".join(l for l in source.splitlines()
+                                                   if l.startswith(("commun28 = ", "codes20 = "))), espace)
+    assert {b: code_bras28(b) for b in quatre} == espace["codes20"]          # and every arm comes back whole
     meta = json.loads((tmp_path/"banc"/"kernel-metadata.json").read_bytes())
     assert meta["is_private"] is True and meta["enable_internet"] is False and meta["machine_shape"] == "NvidiaRtxPro6000"
     nb = json.loads((tmp_path/"banc"/meta["code_file"]).read_bytes())

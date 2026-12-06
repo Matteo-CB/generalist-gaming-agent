@@ -121,8 +121,12 @@ def preparer_banc28(source, destination, revision, volet, graines, *, slug=None,
     side: the same engine start, the same machine, the same games and seeds, the arms turn about. Built on
     the bench notebook of Phases 20 and 22 (the SDK's own game loop and worker, the offline browser)."""
     import ast
+    import base64
     import hashlib
     import inspect
+    import os
+    import re
+    import zlib
 
     if volet not in ("public", "mcore") or not graines or not bras or not set(bras) <= {REFERENCE28[0], "28-final", *BRAS28}:
         raise ValueError("Unknown part or arm, or no seed")
@@ -139,6 +143,18 @@ def preparer_banc28(source, destination, revision, volet, graines, *, slug=None,
         raise ValueError("Unexpected bench notebook")
     call = ast.parse("campagne20("+appel).body[0].value
     args = ", ".join(ast.get_source_segment("campagne20("+appel, x) for x in [*call.args[:5], call.args[6]])
+    # The arms share most of their source (the whole loop of Phase 27, and between arms of this phase all but the
+    # last lines): what they share is stored once, and Kaggle's limit of one megabyte of source holds four arms.
+    commun = os.path.commonprefix(list(codes.values()))
+    commun = commun[:commun.rfind("\n")+1]
+    emballer = lambda texte: base64.b64encode(zlib.compress(texte.encode(), 9)).decode()
+    restes = {b: emballer(c[len(commun):]) for b, c in codes.items()}
+    paquets = (f"commun28 = zlib.decompress(base64.b64decode({emballer(commun)!r})).decode()\n"
+               f"codes20 = {{b: commun28+zlib.decompress(base64.b64decode(p)).decode() for b, p in {restes!r}.items()}}\n")
+    avant, remplaces = re.subn(r"codes20 = \{b: zlib\.decompress\(base64\.b64decode\(p\)\)\.decode\(\) for b, p in \{.*?\}\.items\(\)\}\n",
+                               lambda _: paquets, avant, count=1, flags=re.S)
+    if remplaces != 1:
+        raise ValueError("Unexpected bench notebook")
     cellule["source"] = (avant+aplatir15b(RACINE11/"evaluation/banc_elargi22.py", ("evaluation.",))
                          + "\nINSTRUMENTATION28 = "+repr(INSTRUMENTATION28)+"\n"+inspect.getsource(campagne_kaggle28)
                          + f"\netat28 = campagne_kaggle28({args}, {volet!r}, {tuple(graines)!r})\n")
@@ -148,6 +164,8 @@ def preparer_banc28(source, destination, revision, volet, graines, *, slug=None,
     jeux["source"] = jeux["source"].replace("/kaggle/working/jeux_banc20", "/kaggle/working/jeux_banc22")
     nb["cells"].insert(-1, jeux)
     chemin.write_text(json.dumps(nb, ensure_ascii=False, indent=2)+"\n", encoding="utf8")
+    if chemin.stat().st_size >= 1_000_000:
+        raise ValueError("The notebook is over Kaggle's limit of one megabyte of source")
     episodes = len(bras)*(4 if volet == "public" else 9)*len(graines)
     resultat.update(volet=volet, graines=list(graines), episodes=episodes, jeux_banc22=empreintes,
                     prevision_s=600+episodes*(660 if volet == "public" else 135))
