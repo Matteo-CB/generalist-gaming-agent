@@ -21,7 +21,7 @@ from agent.codepolicy27 import (APPEL_MAX_S27, CIBLE_MS27, LENT_MS27, OMBRE_S27,
 from agent.phase21 import COACH_ECART21, Op21, ecrire21, lire21, reduit21
 from agent.phase27 import (ACTEUR_JETONS27, COACH27, COACH_PERIME27, CONVO_COUPE27, CONVO_GARDE27, GRILLE_ESSAI_S27,
                            GRILLE_OISIVE27, GRILLE_SUR27, PENSEE27, PENSEE_RATEE27, SANS_PENSEE27, AgentPhase27,
-                           Client27, Conversation27, directions27, trame_tracee27)
+                           Client27, Conversation27, directions27, lire27, trame_tracee27)
 from agent.prolong27 import (AUDIT_PARTS27, F_ACTION27, F_COACH27, F_ECHEC27, F_NOTE27, F_SCORE27, F_VAIN27,
                              GARDE_AGE27, Audit27, Journal27, Notes27, garde_coach27, image_diff27, nombre27)
 from agent.reflex27 import ALPHA27, Bouclier27, alarmes27, ecart27, fuite27, rejouer27
@@ -626,6 +626,23 @@ def test_pensee_qui_deborde_deux_fois_de_suite_est_sautee_trois_appels_puis_repr
         assert PENSEE_RATEE27 == 2 and agent.client.compte["coach_directs"] == 3
         jouer27(agent, env, 2, t0=round(7*(COACH_ECART21+1.), 2))
         assert agent.pensee_ratee == 0 and agent.sans_pensee == 0             # a thinking that answered: back to normal
+    finally:
+        agent.fermer()
+
+
+def test_reponse_faite_de_separateurs_seuls_est_une_reponse_vide_pas_une_erreur():
+    assert lire27(";") == [] and lire27(" ; | ") == [] and lire27("") == []
+    assert [o.touches for o in lire27("tap Space; hold ArrowLeft 200")] == [("Space",), ("ArrowLeft",)]
+    with pytest.raises(IndexError):
+        lire21(";")                                          # the reader of Phase 21, left as it is
+    env = Arene27(rouges=())
+    reponses = iter(["hold ArrowRight 300", ";", ";", "hold ArrowRight 300"])
+    agent, faux = agent27(acteur=lambda corps: next(reponses, "hold ArrowRight 300"))
+    try:
+        actions = jouer27(agent, env, 14)
+        assert not any(a.meta.get("phase21") == "erreur" for a in actions)
+        assert agent.statistiques["vides21"] == 2 and agent.statistiques["macros_strictes"] >= 2
+        assert agent.erreurs_vlm == []                       # counted as empty replies, the game goes on
     finally:
         agent.fermer()
 

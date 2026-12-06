@@ -279,6 +279,15 @@ class Coach27:
         return boite
 
 
+def lire27(texte):
+    """The commands of a line, as the Phase 21 reader gives them. That reader stops on a line made of
+    separators alone (measured: the player once answered ';'): such a line holds no command."""
+    try:
+        return lire21(texte)
+    except IndexError:
+        return []
+
+
 def directions27(controles):
     """May this game be walked tile by tile with the keyboard? Yes, unless its controls are written and name no
     direction key: a game played with the mouse alone is never handed to the tile walker."""
@@ -520,7 +529,7 @@ class AgentPhase27(AgentPhase21):
             if coince and self.conseil is not None and raison not in ("none", "spent"):
                 self.conseils_ignores[raison] += 1
             mode, texte = "acteur", self._acteur(image, info, t, refus, cle)
-        ops = lire21(texte)
+        ops = lire27(texte)
         if mode == "acteur":
             if ops:
                 self.statistiques["macros_strictes"] += 1
@@ -746,7 +755,7 @@ class AgentPhase27(AgentPhase21):
             self._echec(boite["t"], "failure noted by the coach")
         if self.sur_ouverture and champs.get("STATE", "").lower().startswith("playing"):
             self.modele_joue = True
-        ops = [] if change else lire21("ACT: "+champs["ACT"]) if champs.get("ACT") else []
+        ops = [] if change else lire27("ACT: "+champs["ACT"]) if champs.get("ACT") else []
         self.conseil = {"t": boite["t"], "ops": ops, "cmd": ecrire21(ops), "cadre": boite["cadre"],
                         "reduit": boite["reduit"], "pris": False} if ops else None
         if self.pilotage is not None:
@@ -804,7 +813,7 @@ class AgentPhase27(AgentPhase21):
         self.statistiques["pas_pilote27"] += 1
         if commande == "":                                   # keep the current input
             return Action("skip", {}, {"phase21": "pilote: keep"})
-        ops = lire21(commande)
+        ops = lire27(commande)
         if self.bouclier is not None and ops:
             garde = self.bouclier.filtrer(ops, self.pilotage.suivi, t)
             if garde is not ops:
