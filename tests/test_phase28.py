@@ -488,6 +488,42 @@ def test_controleur_en_pause_rejoue_quand_le_jeu_bouge_et_lecture_de_menu_perime
         agent.fermer(0.)
 
 
+def test_find_cherche_dans_la_vue_des_couleurs_et_les_mesures_s_y_ajoutent():
+    from agent.vision_api28 import fusion28
+    mesures = ("THINGS measured in the game area (0-999 grid):\n  YOU: not identified (no thing has followed the "
+               "direction keys yet): s.player() is None; find the player by colour.\n  rgb(90, 90, 90): 2 thing(s), still\n"
+               "  changed in the last step: 20x20 at 100,100")
+    couleurs = "THINGS in the game area (colour: how many, what they do):\n  rgb(99, 203, 254): 1 thing(s), 1 moving"
+    texte = fusion28(mesures, couleurs)
+    assert "YOU: not identified" in texte and "changed in the last step" in texte and "rgb(90, 90, 90)" not in texte
+    assert texte.endswith("COLOURS that s.find() looks for (colour: how many, what they do):\n  rgb(99, 203, 254): 1 thing(s), 1 moving")
+    assert "no coloured thing is seen" in fusion28(mesures, "THINGS: nothing but background is seen in the game area.")
+    code = ("def control(s):\n    c = s.find((100, 200, 250), 40)\n    p = s.player()\n"
+            "    return 'find %d player %d moving %d' % (len(c), int(p is not None), len(s.moving()))")
+    bac = Bac28()
+    try:
+        assert bac.demarrer()
+        assert bac.echanger({"code": valider28(code), "place": "essai"}, delai=2.)[0]
+        mesure = [500, 500, 30, 30, 900, 120, 130, 140, 40., 0., 0, 0, 7, 1]          # as the hot lane sees it: greyish
+        etat = {"choses": [mesure], "moi": None, "t": 1., "couleurs": [[498, 502, 12, 12, 90, 99, 203, 254, 38., 0., 0]]}
+        ok, reponse = bac.echanger({"etat": etat, "lignes": 4000, "essai": True, "place": "essai"})
+        assert ok and reponse["cmd"] == "find 1 player 0 moving 1", reponse       # found by its colour on screen
+        del etat["couleurs"]                                                      # a state without the colour view
+        ok, reponse = bac.echanger({"etat": etat, "lignes": 4000, "essai": True, "place": "essai"})
+        assert ok and reponse["cmd"] == "find 0 player 0 moving 1", reponse
+    finally:
+        bac.fermer()
+    agent, faux, env = _pret(api=True)
+    try:
+        assert agent.pilotage.couleurs is not agent.pilotage.suivi
+        etat = agent.pilotage.etat_vu
+        assert "couleurs" in etat and all(len(c) == 11 for c in etat["couleurs"])
+        assert "COLOURS that s.find() looks for" in agent.pilotage.brief(1.)
+        assert "COLOURS list" in agent.pilotage.consigne(COACH27)
+    finally:
+        agent.fermer(0.)
+
+
 def test_lambda_accepte_dans_le_code_du_coach_sous_les_memes_controles():
     code = ("def control(s):\n    foes = sorted(s.moving(), key=lambda f: s.dist(f, (500, 500)))\n"
             "    seen = [1, 2]\n    seen.remove(1)\n    return 'hold ArrowLeft' if foes else ''")

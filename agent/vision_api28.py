@@ -721,14 +721,14 @@ Fast real-time games (shooters, dodging, racing / steering, paddle and ball, run
   s.player() -> the thing that moved as your direction keys were pressed, measured from your own inputs (THINGS says where it is: check it on the screenshot, a chaser can be taken for the player), else None: then find it by colour
   s.moving() -> the moving things, nearest to the player first (never the player, never text)
   s.salient() -> the still things that are rare on screen (pickups, exits, switches, targets), nearest first
-  s.find((r, g, b), tol=40) -> every thing of that colour, largest first
+  s.find((r, g, b), tol=40) -> every thing of that colour (the colours are listed under COLOURS)
   a thing has x, y (centre), w, h, area, rgb, vx, vy (speed per second on the grid), static (has not moved for 5 s), kind ('thing' or 'text')
   s.diff_zones() -> the zones that changed during the last step, largest first, each with x, y, w, h: what just appeared, moved or flashed
   s.hud_delta() -> {'score': change of the score read on the HUD over the last 3 s, 'lives': change of the lives, 'known': a counter is read}
   s.scroll -> (vx, vy) of the whole view when the camera moves
   s.echo(cmd) -> on a still screen (puzzles, boards): what this exact command did the last time it was played from this exact screen: 'none' (nothing: do not play it), 'moved', 'back' (it led to a screen already seen), 'new' (never played here), '' when the screen is not still
   s.nearest(things, x, y) or s.nearest(things, thing);  s.dist(a, b);  s.mem -> a dict kept between calls;  s.t -> seconds running;  s.log -> the last facts of this game's journal as [seconds, kind, text, value] rows;  math
-s.player() is None until your own direction keys have moved the player: a controller that waits for it without pressing a direction never gets it. Until then press the direction keys one after the other, as the example does, or find the player by colour. Take colours from THINGS (approximate: tol 30-60). No imports, no while loops; keep it short. CONTROLLER shows what the recent calls found and sent: fix a query that finds nothing. Example (keep away from the nearest moving thing, go to the nearest rare still thing, fire all the time):
+s.player() is None until your own direction keys have moved the player: a controller that waits for it without pressing a direction never gets it. Until then press the direction keys one after the other, as the example does, or find the player by colour. Take colours from the COLOURS list (approximate: tol 30-60). No imports, no while loops; keep it short. CONTROLLER shows what the recent calls found and sent: fix a query that finds nothing. Example (keep away from the nearest moving thing, go to the nearest rare still thing, fire all the time):
 def control(s):
     p = s.player()
     foes = s.moving()
@@ -746,7 +746,8 @@ def control(s):
 Plain Python only: no imports, no while, no classes, no type(), no isinstance(), no try; a version that uses them is refused and CONTROLLER tells you why. A new version is tested before it acts (replayed on the last five seconds, then five seconds beside the play) while the one already running keeps playing; every new version starts that test again, so say CODE: keep unless the code must change (keep also resumes a controller paused by a menu or a new screen). CODE: none stops it. Menus, idle / clicker and management games: CODE: none. A puzzle or a board whose moves are key presses may be explored by a controller that asks s.echo before each move.
 """
 _ATTRIBUTS28 = _ATTRIBUTS27 | frozenset(("player", "salient", "diff_zones", "hud_delta", "scroll", "echo", "area",
-                                         "kind", "same", "id", "remove", "reverse", "copy", "clear"))
+                                         "kind", "same", "id", "remove", "reverse", "copy", "clear", "rstrip", "lstrip",
+                                         "replace"))
 # lambda is accepted: its body goes through the same checks as any other line (names, attributes, texts), it
 # gives no reach of its own, and the coach writes sorted(..., key=lambda ...) by habit (measured over the
 # episodes of this phase: the refusals named Lambda before anything else, each one a coach turn lost)
@@ -834,6 +835,7 @@ class Zone:
 class Etat:
     def __init__(self, etat, mem, trace):
         self._choses = [Chose(d) for d in etat["choses"]]
+        self._couleurs = [Chose(d) for d in etat["couleurs"]] if etat.get("couleurs") is not None else self._choses
         self.me = self._choses[etat["moi"]] if etat.get("moi") is not None else None
         self.mem, self.t, self._trace, self.log = mem, etat["t"], trace, etat.get("journal") or []
         defile = etat.get("defile") or (0., 0.)
@@ -848,7 +850,7 @@ class Etat:
         return self.me
     def find(self, rgb, tol=40):
         r, g, b = rgb
-        trouve = [c for c in self._choses if max(abs(c.rgb[0]-r), abs(c.rgb[1]-g), abs(c.rgb[2]-b)) <= tol]
+        trouve = [c for c in self._couleurs if max(abs(c.rgb[0]-r), abs(c.rgb[1]-g), abs(c.rgb[2]-b)) <= tol]
         self._trace.append(["find", [int(r), int(g), int(b)], len(trouve)])
         return trouve
     def moving(self):
@@ -968,12 +970,30 @@ class Mesures28:
         return self.description
 
 
+def fusion28(mesures, couleurs):
+    """THINGS for the coach: what the hot lane measures (the player, the changed zones, the camera, the HUD),
+    then the colours s.find() looks for, as the colour view names them."""
+    lignes = [l for l in mesures.splitlines() if not l.startswith("  rgb(") and "nothing but background" not in l]
+    vues = [l for l in couleurs.splitlines()[1:] if l.strip()]
+    return "\n".join([*lignes, "COLOURS that s.find() looks for (colour: how many, what they do):",
+                      *(vues or ["  no coloured thing is seen in the game area."])])
+
+
 class Pilotage28(Pilotage27):
     """The life of the coach's controllers (replay, shadow, play, hand back: Phase 27's), on states measured
-    by the hot lane and with this phase's names allowed in the code."""
+    by the hot lane and with this phase's names allowed in the code.
+
+    s.find() keeps searching the colour view of Phase 27. The hot lane follows shapes that move, and gives
+    each the mean colour of its box: a small thing, a thing on a busy ground, comes out in a colour the
+    coach does not see on the screenshot, or not at all (measured with the model on the dodging bench
+    game: "s.find() with cyan colour fails to detect the player triangle", the controller working only
+    from the hundredth second of a hundred and twenty; the coach noting a query that finds nothing in
+    12 games of 38). The colour view is the one the Phase 27 controllers scored with; the measures are
+    added to it."""
 
     def __init__(self, bac=None, lire=None):
         super().__init__(bac or Bac28())
+        self.couleurs = self.suivi                           # Phase 27's colour view: what s.find() searches
         self.suivi = Mesures28()
         self.lire = lire                                     # t -> (state, description), given by the agent
 
@@ -983,6 +1003,12 @@ class Pilotage28(Pilotage27):
             etat, description = self.lire(t)
         except Exception as erreur:
             etat, description = {"choses": [], "moi": None, "t": 0.}, "THINGS: nothing is measured."
+            self.compte["erreurs_suivi"] += 1
+            self.note = f"tracker error: {type(erreur).__name__}"
+        try:
+            etat = {**etat, "couleurs": self.couleurs.voir(self.vue, t, commande, rupture)["choses"]}
+            description = fusion28(description, self.couleurs.decrire(t))
+        except Exception as erreur:
             self.compte["erreurs_suivi"] += 1
             self.note = f"tracker error: {type(erreur).__name__}"
         self.etat_vu = etat
