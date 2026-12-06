@@ -55,6 +55,8 @@ SONDE_JOUEUR_S28 = 15.           # ... this many seconds apart
 REBONDS28 = 3                    # returns to the opening layout in a row, each after ...
 REBOND_ENVOIS28 = 2              # ... this many commands of the model at most, and the start step stands back ...
 REPLI_S28 = 6.                   # ... for this long
+REPRISE_VIF28 = 5                # decisions in a row (one second) the game must move for a paused controller to
+                                 # play again without waiting for the coach
 CALME_SUR28 = 5                  # still decisions (one second) on an opening layout the coach read as play before
                                  # a start input is tried again
 BREF28 = ("ROUTINE CHECK: the game is going on as planned. Keep your thinking brief and focused, moving directly to "
@@ -75,7 +77,7 @@ class AgentPhase28(AgentPhase27):
             "marques_inconnues28", "marques_mortes28", "coach28_routines", "coach28_reduits", "coach28_reports",
             "coach28_moyens", "coach28_audits", "echo_vetos28", "echo_substitutions28", "sondes_etalon28",
             "sondes_joueur28", "codes_etiquetes28", "departs_evites28", "replis_depart28", "conseils_menu28",
-            "lectures_perimees28")})
+            "lectures_perimees28", "menus_perimes28", "reprises_pilote28")})
 
     # ---- a game ----
     def _nouvelle(self):
@@ -91,6 +93,7 @@ class AgentPhase28(AgentPhase27):
         self.famille = None                                  # the direction keys the controls name: arrows or WASD
         self.sondes_joueur, self.sonde_joueur_t = 0, -1e9
         self.sonde_fin = -1e9                                # game time until which a probe of the keys is running
+        self.vif28 = 0                                       # decisions in a row the screen has moved
         self.ouverture_jeu = ""                              # why the opening layout is the game's own: "coach", "patience"
         self.demande_sur = None                              # (time of the coach's request, the frame showed that layout)
         self.rebonds, self.envois_absent, self.repli_t = 0, 0, -1e9
@@ -287,8 +290,35 @@ class AgentPhase28(AgentPhase27):
         return any(len(q) >= 3 and q[0] == "player" and not q[2]
                    for trace, _ in list(self.pilotage.trace)[-3:] for q in trace)
 
+    def _reprendre_pilote(self, t, delta):
+        """A controller that the guard paused (a menu, a scene break, a screen that stopped moving) plays again
+        once the game has moved for a second, with no menu read by the coach. It used to wait for the
+        coach's next reply to say CODE: keep: some ten seconds of the fast player's half-second replies
+        after every game over, every new level, every pause of the game (over the episodes of this phase:
+        120 such pauses in the last eight events of 80 games, and the coach itself noting "controller is
+        paused" in 20 games of 38)."""
+        self.vif28 = self.vif28+1 if FIGE21 <= delta <= RUPTURE21 else 0
+        p = self.pilotage
+        if (p is None or p.joue or p.source is None or p.essai is not None or self.tour
+                or not str(getattr(p, "pause", "") or "").startswith("handed back")):
+            return
+        if self.vif28 < REPRISE_VIF28 or t-self.rupture_t < 1. or (self.etat_coach in MENU27 and t-self.etat_coach_t <= 20.):
+            return
+        p.joue, p.immobile, p.erreurs = True, 0, 0
+        p.compte["reprises"] += 1
+        p._evenement(t, "controller resumed: the game moves again")
+        self.statistiques["reprises_pilote28"] += 1
+
     def _conseiller(self, info, t, delta, refus, cle):
         self._percevoir28(info, t)
+        if self.etat_coach in MENU27 and self.rupture_t > self.etat_coach_t > -1e8:
+            # the coach read a menu or a game over, and the whole scene has changed since: that screen was
+            # left. Its reading held for twenty seconds whatever happened, and for as long the controller
+            # stayed handed back and a new version waited untested (a game restarted two seconds after its
+            # end was played by the fast player alone until the coach's next reply)
+            self.etat_coach_t = -1e9
+            self.statistiques["menus_perimes28"] += 1
+        self._reprendre_pilote(t, delta)
         if self.coach.boite is not None and self.coach.fil is not None and not self.coach.fil.is_alive():
             self.coach_fin_t, self.coach_duree = t, max(0., t-self.coach.boite["t"])
         super()._conseiller(info, t, delta, refus, cle)

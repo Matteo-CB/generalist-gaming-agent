@@ -447,6 +447,70 @@ def test_sonde_d_etalonnage_quand_une_touche_est_soupconnee_deux_fois_au_plus():
     assert ouverte.juger(causal) and ouverte.sonde(causal, 5.) == ""          # a table is open: its guesses get played
 
 
+def test_controleur_en_pause_rejoue_quand_le_jeu_bouge_et_lecture_de_menu_perimee_par_une_rupture():
+    agent, faux, env = _pret(pilotes=True)
+    try:
+        p = agent.pilotage
+        p.source, p.joue, p.essai, p.pause = "def control(s):\n    return ''", False, None, "handed back: the screen stopped moving"
+        agent.rupture_t, agent.etat_coach, agent.etat_coach_t, agent.vif28 = -1e9, "playing", 5., 0
+        for k in range(4):
+            agent._reprendre_pilote(10.+.2*k, .01)
+        assert not p.joue                                    # four moving decisions: not yet
+        agent._reprendre_pilote(10.8, .01)
+        assert p.joue and agent.statistiques["reprises_pilote28"] == 1 and "moves again" in p.dernier_evenement()
+        p.joue, agent.vif28 = False, 0
+        agent._reprendre_pilote(11., .0001)                  # a still screen counts for nothing
+        assert agent.vif28 == 0
+        agent.etat_coach, agent.etat_coach_t = "over", 11.   # a menu read by the coach: it stays paused
+        for k in range(8):
+            agent._reprendre_pilote(11.2+.2*k, .01)
+        assert not p.joue
+        agent.etat_coach_t = -1e9
+        p.pause = "stopped by the coach"                     # stopped by the coach, not by the guard: never
+        for k in range(8):
+            agent._reprendre_pilote(13.+.2*k, .01)
+        assert not p.joue and agent.statistiques["reprises_pilote28"] == 1
+        # a reading of a menu ends with the scene it was made on
+        obs = env.obs(20.)
+        agent.etat_coach, agent.etat_coach_t, agent.rupture_t = "over", 15., 14.
+        agent._demander_coach = lambda *a, **k: None         # (no new reading comes in during these three calls)
+        attendre_coach(agent)
+        agent.coach.boite = None
+        agent.etat_coach, agent.etat_coach_t, agent.rupture_t = "over", 15., 14.
+        agent._conseiller(obs.info, 20., .01, "", "cle")
+        assert agent.etat_coach_t == 15. and agent.statistiques["menus_perimes28"] == 0      # the break came before
+        agent.rupture_t = 16.
+        agent._conseiller(obs.info, 20.2, .01, "", "cle")
+        assert agent.etat_coach_t == -1e9 and agent.statistiques["menus_perimes28"] == 1
+        agent._conseiller(obs.info, 20.4, .01, "", "cle")
+        assert agent.statistiques["menus_perimes28"] == 1
+    finally:
+        agent.fermer(0.)
+
+
+def test_lambda_accepte_dans_le_code_du_coach_sous_les_memes_controles():
+    code = ("def control(s):\n    foes = sorted(s.moving(), key=lambda f: s.dist(f, (500, 500)))\n"
+            "    seen = [1, 2]\n    seen.remove(1)\n    return 'hold ArrowLeft' if foes else ''")
+    assert "lambda" in valider28(code)
+    with pytest.raises(ValueError, match="unknown name"):
+        valider28("def control(s):\n    return (lambda: open)()")
+    with pytest.raises(ValueError, match="unknown attribute"):
+        valider28("def control(s):\n    f = lambda x: x.__class__\n    return ''")
+    with pytest.raises(ValueError, match="not allowed: While"):
+        valider28("def control(s):\n    while True:\n        pass")
+    assert "no lambda" not in CONSIGNE28
+    bac = Bac28()
+    try:
+        assert bac.demarrer()
+        ok, reponse = bac.echanger({"code": code, "place": "essai"}, delai=2.)
+        assert ok, reponse
+        etat = {"choses": [[100, 100, 10, 10, 100, 250, 0, 0, 30., 0., 0, 0, 1, 1]], "moi": None, "t": 1.}
+        ok, reponse = bac.echanger({"etat": etat, "lignes": 4000, "essai": True, "place": "essai"})
+        assert ok and reponse["cmd"] == "hold ArrowLeft", reponse
+    finally:
+        bac.fermer()
+
+
 def test_touches_verifiees_des_que_le_joueur_est_nomme_et_sonde_protegee_du_controleur():
     etalon = Etalon28()
     causal = SimpleNamespace(avatar=3, rotation=False, preuves={}, W={}, n={}, jugement=SimpleNamespace(r2=.95))

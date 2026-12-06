@@ -743,10 +743,14 @@ def control(s):
     if goal and abs(goal.x-p.x) > 20:
         return 'hold ' + ('ArrowRight' if goal.x > p.x else 'ArrowLeft') + '+Space'
     return 'hold Space'
-Plain Python only: no imports, no while, no lambda, no classes, no type(), no try; a version that uses them is refused and CONTROLLER tells you why. A new version is tested before it acts (replayed on the last five seconds, then five seconds beside the play) while the one already running keeps playing; every new version starts that test again, so say CODE: keep unless the code must change (keep also resumes a controller paused by a menu or a new screen). CODE: none stops it. Menus, idle / clicker and management games: CODE: none. A puzzle or a board whose moves are key presses may be explored by a controller that asks s.echo before each move.
+Plain Python only: no imports, no while, no classes, no type(), no isinstance(), no try; a version that uses them is refused and CONTROLLER tells you why. A new version is tested before it acts (replayed on the last five seconds, then five seconds beside the play) while the one already running keeps playing; every new version starts that test again, so say CODE: keep unless the code must change (keep also resumes a controller paused by a menu or a new screen). CODE: none stops it. Menus, idle / clicker and management games: CODE: none. A puzzle or a board whose moves are key presses may be explored by a controller that asks s.echo before each move.
 """
 _ATTRIBUTS28 = _ATTRIBUTS27 | frozenset(("player", "salient", "diff_zones", "hud_delta", "scroll", "echo", "area",
-                                         "kind", "same", "id"))
+                                         "kind", "same", "id", "remove", "reverse", "copy", "clear"))
+# lambda is accepted: its body goes through the same checks as any other line (names, attributes, texts), it
+# gives no reach of its own, and the coach writes sorted(..., key=lambda ...) by habit (measured over the
+# episodes of this phase: the refusals named Lambda before anything else, each one a coach turn lost)
+_INTERDITS28 = tuple(genre for genre in _INTERDITS27 if genre is not ast.Lambda)
 
 
 def valider28(source):
@@ -770,7 +774,7 @@ def valider28(source):
         elif isinstance(noeud, ast.arg):
             definis.add(noeud.arg)
     for noeud in ast.walk(arbre):
-        if isinstance(noeud, _INTERDITS27):
+        if isinstance(noeud, _INTERDITS28):
             raise ValueError(f"not allowed: {type(noeud).__name__}")
         if isinstance(noeud, ast.Attribute) and noeud.attr not in _ATTRIBUTS28:
             raise ValueError(f"unknown attribute: {noeud.attr}")
