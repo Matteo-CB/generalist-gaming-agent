@@ -47,6 +47,11 @@ class Agent(Agent):
         if stats is not None and obs.info.get("remaining_s", 10) < 1.0:
             try:
                 stats["bilan28"] = self.bilan28() if hasattr(self, "bilan28") else self.bilan27()
+                stats["journal28"] = self.journal27.condense(obs.elapsed_s)[:6000]
+                pilote = getattr(self, "pilotage", None)
+                stats["pilote28"] = {"source": (pilote.source or "")[:3000], "evenements": list(pilote.evenements)[-12:],
+                                     "trace": [[q[:3] for q in t[:6]]+[c[:80]] for t, c in list(pilote.trace)[-6:]]
+                                     } if pilote is not None else None
             except Exception as erreur:
                 stats["bilan28"] = {"erreur": type(erreur).__name__}
         return a
@@ -55,13 +60,13 @@ class Agent(Agent):
 
 # This function is flattened into the offline bench. Nothing opens the GPU during generation.
 def campagne_kaggle28(revision, hashes, codes, moteur, sortie, origine, volet, graines):
-    """One engine start, then the two arms on every game of the part, turn about: the four public games for
+    """One engine start, then the arms on every game of the part, turn about: the four public games for
     ten minutes each (`public`), or the nine bench games for two minutes on each seed (`mcore`). The report
     is rewritten after every episode; an error is written into it and does not lose what was played."""
     import os
     import time
 
-    bras = ("27-final", "28-final")
+    bras = tuple(codes)
     rapport = {"revision": revision, "hashes": hashes, "volet": volet, "graines": list(graines), "moteur": moteur}
     chemin = Path(sortie)/f"phase28-banc-{volet}-rapport.json"
 
@@ -96,19 +101,19 @@ def campagne_kaggle28(revision, hashes, codes, moteur, sortie, origine, volet, g
     return rapport
 
 
-def preparer_banc28(source, destination, revision, volet, graines, *, slug=None):
-    """An offline, private Kaggle notebook that plays 27-final (as submitted) and 28-final side by side: the
-    same engine start, the same machine, the same games and seeds, the arms turn about. Built on the bench
-    notebook of Phases 20 and 22 (the SDK's own game loop and worker, the offline browser)."""
+def preparer_banc28(source, destination, revision, volet, graines, *, slug=None, bras=("27-final", "28-final")):
+    """An offline, private Kaggle notebook that plays 27-final (as submitted) and arms of this phase side by
+    side: the same engine start, the same machine, the same games and seeds, the arms turn about. Built on
+    the bench notebook of Phases 20 and 22 (the SDK's own game loop and worker, the offline browser)."""
     import ast
     import hashlib
     import inspect
 
-    if volet not in ("public", "mcore") or not graines:
-        raise ValueError("Unknown part or no seed")
+    if volet not in ("public", "mcore") or not graines or not bras or not set(bras) <= {REFERENCE28[0], "28-final", *BRAS28}:
+        raise ValueError("Unknown part or arm, or no seed")
     slug = slug or f"gga-phase28-banc-{volet}-{revision[:7]}"
-    codes = {REFERENCE28[0]: code_bras27(REFERENCE28[0]), "28-final": code_bras28("28-final")}
-    if hashlib.sha256(codes[REFERENCE28[0]].encode()).hexdigest() != REFERENCE28[1]:
+    codes = {b: code_bras27(b) if b == REFERENCE28[0] else code_bras28(b) for b in bras}
+    if REFERENCE28[0] in codes and hashlib.sha256(codes[REFERENCE28[0]].encode()).hexdigest() != REFERENCE28[1]:
         raise ValueError("The reference arm is not the one that was submitted")
     resultat = preparer_banc20(source, destination, revision, "inedits", codes, moteur=MOTEUR_A27, slug=slug)
     chemin = destination/(slug+".ipynb")
@@ -128,7 +133,7 @@ def preparer_banc28(source, destination, revision, volet, graines, *, slug=None)
     jeux["source"] = jeux["source"].replace("/kaggle/working/jeux_banc20", "/kaggle/working/jeux_banc22")
     nb["cells"].insert(-1, jeux)
     chemin.write_text(json.dumps(nb, ensure_ascii=False, indent=2)+"\n", encoding="utf8")
-    episodes = 2*(4 if volet == "public" else 9)*len(graines)
+    episodes = len(bras)*(4 if volet == "public" else 9)*len(graines)
     resultat.update(volet=volet, graines=list(graines), episodes=episodes, jeux_banc22=empreintes,
                     prevision_s=600+episodes*(660 if volet == "public" else 135))
     (destination/"empreintes.json").write_text(json.dumps(resultat, ensure_ascii=False, indent=2)+"\n", encoding="utf8")
@@ -153,10 +158,12 @@ if __name__ == "__main__":
     parser.add_argument("--banc", choices=("public", "mcore"), help="a side-by-side bench notebook instead")
     parser.add_argument("--graines", type=int, nargs="*", default=[40507, 40508])
     parser.add_argument("--slug")
+    parser.add_argument("--bras", nargs="*", default=["27-final", "28-final"])
     args = parser.parse_args()
     if args.banc:
         slug = args.slug or f"gga-phase28-banc-{args.banc}-{args.revision[:7]}"
-        bilan = preparer_banc28(args.source, args.destination/slug, args.revision, args.banc, args.graines, slug=slug)
+        bilan = preparer_banc28(args.source, args.destination/slug, args.revision, args.banc, args.graines, slug=slug,
+                                bras=tuple(args.bras))
         print({k: bilan[k] for k in ("volet", "graines", "episodes", "prevision_s", "bras")})
     else:
         print(preparer28(args.source, args.destination, args.revision))

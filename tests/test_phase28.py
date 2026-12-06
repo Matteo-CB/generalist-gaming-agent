@@ -1279,7 +1279,7 @@ def test_notebook_de_banc_kaggle_les_deux_bras_cote_a_cote(tmp_path):
 
     assert hashlib.sha256(code_bras27("27-final").encode()).hexdigest() == REFERENCE28[1]     # the arm that was submitted
     source = inspect.getsource(campagne_kaggle28)
-    assert 'bras = ("27-final", "28-final")' in source and "DUREES14.update({jeu: 600" in source
+    assert "bras = tuple(codes)" in source and "DUREES14.update({jeu: 600" in source
     assert "(jeu, graine, 120) for graine in graines for jeu in JEUX_CORE22" in source
     compile("class Agent:\n    pass\n"+INSTRUMENTATION28, "instrumentation28", "exec")
     with pytest.raises(ValueError):
@@ -1290,6 +1290,11 @@ def test_notebook_de_banc_kaggle_les_deux_bras_cote_a_cote(tmp_path):
         pytest.skip("the notebook template is on the team Drive")
     bilan = preparer_banc28(modele, tmp_path/"banc", "abcdef0", "mcore", (40507, 40508))
     assert bilan["episodes"] == 36 and set(bilan["bras"]) == {"27-final", "28-final"} and bilan["volet"] == "mcore"
+    trois = preparer_banc28(modele, tmp_path/"trois", "abcdef0", "public", (40507,), bras=("27-final", "28-core", "28-full"))
+    assert trois["episodes"] == 12 and list(trois["bras"]) == ["27-final", "28-core", "28-full"]
+    assert trois["bras"]["28-full"] == bilan["bras"]["28-final"] != trois["bras"]["28-core"]
+    with pytest.raises(ValueError):
+        preparer_banc28(modele, tmp_path/"autre", "abcdef0", "public", (40507,), bras=("27-final", "26b-final"))
     meta = json.loads((tmp_path/"banc"/"kernel-metadata.json").read_bytes())
     assert meta["is_private"] is True and meta["enable_internet"] is False and meta["machine_shape"] == "NvidiaRtxPro6000"
     nb = json.loads((tmp_path/"banc"/meta["code_file"]).read_bytes())
