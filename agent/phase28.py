@@ -30,10 +30,11 @@ from time import perf_counter
 import numpy as np
 from PIL import Image
 
-from agent.phase21 import FIGE21, cle21, ecrire21
+from agent.phase21 import FIGE21, RUPTURE21, cle21, ecrire21
 from agent.phase27 import (ACTEUR27, ACTEUR_JETONS27, COACH27, COACH_JETONS27, MENU27, TOUR_VIF27, VUE_AVANT27,
                            AgentPhase27, lire27)
 from agent.prolong27 import garde_coach27, image_diff27
+from agent.protocole import Action
 from agent.vision_api28 import (FAMILLES28, MARQUE_MORTE_S28, MARQUES_CALME28, SONDE_ETALON_MS28,
                                 Bac28, Echo28, Etalon28, Perception28, Pilotage28, etiqueter28, marquer28, marques28,
                                 resoudre28, texte_marques28)
@@ -89,6 +90,7 @@ class AgentPhase28(AgentPhase27):
         self.souris = True
         self.famille = None                                  # the direction keys the controls name: arrows or WASD
         self.sondes_joueur, self.sonde_joueur_t = 0, -1e9
+        self.sonde_fin = -1e9                                # game time until which a probe of the keys is running
         self.ouverture_jeu = ""                              # why the opening layout is the game's own: "coach", "patience"
         self.demande_sur = None                              # (time of the coach's request, the frame showed that layout)
         self.rebonds, self.envois_absent, self.repli_t = 0, 0, -1e9
@@ -248,6 +250,31 @@ class AgentPhase28(AgentPhase27):
         self.statistiques["sondes_joueur28"] += 1
         return "; ".join(f"hold {touche} {SONDE_ETALON_MS28}" for touche in FAMILLES28[self.famille])
 
+    def _sonde_touches(self, t):
+        """The probe of the keys that is due now (each key alone, to check them once the player is named or to
+        settle a suspicion), or ''."""
+        if not self.avec_etalon or self.perception is None:  # (a frozen screen is no reason to wait: keys that
+            return ""                                        # cancel each other freeze the player)
+        sonde = self.etalon.sonde(self.perception.causal, t, self.famille)
+        if sonde:
+            self.statistiques["sondes_etalon28"] += 1
+            self.sonde_fin = t+self.latence+.4*sonde.count("hold ")+.2
+        return sonde
+
+    def _piloter(self, t, delta, refus, largeur, hauteur, cle):
+        """A running controller, except while the keys are probed: a probe is each key alone, and a controller
+        that plays over it leaves nothing to read (measured with the model on the permuted-keys bench game:
+        three probes, a controller playing 451 decisions of 510, no key proven, no table). The probe of the
+        keys also takes its turn from the controller - with permuted keys the controller plays wrong until
+        the table is open, and with plain keys it costs 1.6 s once."""
+        if t < self.sonde_fin and not refus and delta <= RUPTURE21:
+            return Action("skip", {}, {"phase21": "engage"})
+        if self.pilotage.joue and not (self.etat_coach in MENU27 and t-self.etat_coach_t <= 20.):
+            sonde = self._sonde_touches(t)
+            if sonde:
+                return self._envoyer(lire27(sonde), "sonde", largeur, hauteur, t, cle)
+        return super()._piloter(t, delta, refus, largeur, hauteur, cle)
+
     def _conseiller(self, info, t, delta, refus, cle):
         self._percevoir28(info, t)
         if self.coach.boite is not None and self.coach.fil is not None and not self.coach.fil.is_alive():
@@ -319,14 +346,11 @@ class AgentPhase28(AgentPhase27):
             conseil["pris"] = True                           # its command plays now, whole (the next decisions wait
             self.statistiques["conseils_menu28"] += 1        # for its end), instead of one more guess of the player
             return conseil["cmd"]
-        if self.avec_etalon and self.perception is not None:
-            sonde = self.etalon.sonde(self.perception.causal, t)
-            if sonde:                                        # a key is suspected: each key alone, to settle it
-                self.statistiques["sondes_etalon28"] += 1
-                return sonde
-            sonde = self._sonde_joueur(t)
-            if sonde:
-                return sonde
+        sonde = self._sonde_touches(t) or (self._sonde_joueur(t) if self.avec_etalon and self.perception is not None
+                                            else "")
+        if sonde:
+            self.sonde_fin = max(self.sonde_fin, t+self.latence+.4*sonde.count("hold ")+.2)
+            return sonde
         texte = [self._brief(info), self._temps(info, t)]
         if self.notes:
             texte.append("NOTES from your coach:\n"+self.notes)

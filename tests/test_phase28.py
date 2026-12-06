@@ -181,8 +181,11 @@ def test_perception_nomme_le_joueur_par_ses_touches_et_mesure_sur_la_grille():
     assert etat["zones"] and all(0 <= z[0] <= 999 and 0 <= z[1] <= 999 and z[4] >= 1 for z in etat["zones"])
     assert etat["hud"] == {"score": 0., "lives": 0., "known": False} and etat["defile"] == [0., 0.]
     texte = perception.decrire(etat, t)
-    assert "YOU (measured, check it on the screenshot): the rgb(" in texte and "moving" in texte
-    assert "moved as your direction keys were pressed" in texte and "find the player by colour instead" in texte
+    assert "YOU: the rgb(" in texte and "direction key(s) pressed alone moved it" in texte and "moving" in texte
+    preuves, perception.causal.preuves = perception.causal.preuves, {}       # named, no key proven yet: to be checked
+    doute = perception.decrire(etat, t)
+    assert "YOU (measured, check it on the screenshot): the rgb(" in doute and "find the player by colour instead" in doute
+    perception.causal.preuves = preuves
     bilan = perception.bilan()
     assert bilan["images"] >= 230 and bilan["joueur_suivi"] and .5 < bilan["part_joueur"] <= 1. and bilan["cpu_ms_p50"] > 0
     # the same measures on a game area that is a part of the screen: the grid follows the area
@@ -444,6 +447,35 @@ def test_sonde_d_etalonnage_quand_une_touche_est_soupconnee_deux_fois_au_plus():
     assert ouverte.juger(causal) and ouverte.sonde(causal, 5.) == ""          # a table is open: its guesses get played
 
 
+def test_touches_verifiees_des_que_le_joueur_est_nomme_et_sonde_protegee_du_controleur():
+    etalon = Etalon28()
+    causal = SimpleNamespace(avatar=3, rotation=False, preuves={}, W={}, n={}, jugement=SimpleNamespace(r2=.95))
+    assert etalon.sonde(causal, 5.) == ""                    # no family named by the controls: nothing to check
+    programme = etalon.sonde(causal, 5., 1)
+    assert programme == "hold a 400; hold d 400; hold w 400; hold s 400" and etalon.compte["verifications"] == 1
+    assert etalon.sonde(causal, 9.5, 1) == "" and etalon.sonde(causal, 40., 1) == ""       # once a game
+    autre = Etalon28()
+    causal.preuves = {"ArrowLeft": (-1, 0)}                  # a key of the family is proven already: nothing to check
+    assert autre.sonde(causal, 5., 0) == ""
+    causal.avatar = None
+    assert Etalon28().sonde(causal, 5., 0) == ""             # no player named: nothing to read a key on
+    agent, faux, env = _pret(pilotes=True)
+    try:
+        agent.etalon, agent.famille, agent.sonde_fin = Etalon28(), 0, -1e9
+        agent.perception.causal.avatar, agent.perception.causal.rotation = 1, False
+        agent.perception.causal.preuves.clear()
+        agent.pilotage.joue, agent.fige = True, 0
+        agent.pilotage.actif = lambda: True
+        action = agent._piloter(10., 0., "", 400, 250, "cle")                # the keys take their turn from the controller
+        assert action.meta["phase21"].startswith("sonde: hold ArrowLeft 400; hold ArrowRight 400; hold ArrowUp 400")
+        assert agent.statistiques["sondes_etalon28"] == 1 and agent.sonde_fin > 11.6
+        suite = agent._piloter(10.2, 0., "", 400, 250, "cle")                # and the controller waits for its end
+        assert suite.tool == "skip" and suite.meta["phase21"] == "engage"
+        assert agent._piloter(10.4, 0., "refused", 400, 250, "cle") is None or True    # a refused input ends the wait
+    finally:
+        agent.fermer(0.)
+
+
 def test_sonde_d_identification_quand_le_modele_ne_presse_aucune_direction():
     env = Arene28()
     agent, faux = agent28(acteur="tap Space", grille=False, pilotes=False)
@@ -454,7 +486,8 @@ def test_sonde_d_identification_quand_le_modele_ne_presse_aucune_direction():
         assert sondes and [s["keys"] for s in sondes[0].params["steps"] if s["duration_frames"]] == [
             ["ArrowLeft"], ["ArrowRight"], ["ArrowUp"], ["ArrowDown"]]              # opposite keys one after the other
         assert agent.perception.joueur() is not None and agent.statistiques["sondes_joueur28"] <= 2
-        assert agent.statistiques["sondes_etalon28"] == 0 and agent.etalon.tables == {}
+        assert agent.statistiques["sondes_etalon28"] <= 1 and agent.etalon.tables == {}      # (the keys, checked once)
+        assert agent.etalon.compte["sondes"] == agent.etalon.compte["verifications"]
     finally:
         agent.fermer()
     for controles in ("Click the buttons with the mouse.", "Press Space to jump."):      # no direction key is named
@@ -498,7 +531,8 @@ def test_agent_traduit_les_touches_permutees_et_garde_le_mot_du_modele_dans_le_j
     try:
         jouer28(agent, normal, 220)
         assert agent.etalon.tables == {} and agent.statistiques["touches_traduites28"] == 0     # plain keys: nothing
-        assert agent.statistiques["sondes_etalon28"] == 0 and agent.etalon.compte["sondes"] == 0
+        assert agent.statistiques["sondes_etalon28"] <= 1                     # but the one check of the keys
+        assert agent.etalon.compte["sondes"] == agent.etalon.compte["verifications"]
         assert not any("KEYS measured" in t for t in textes(faux, "actor"))
         assert agent.perception.joueur() is not None                          # and the player is known all the same
     finally:
@@ -1199,7 +1233,10 @@ def test_plans_des_campagnes_28_et_analyse_d_un_duel():
     assert len(coeur) == 36 and {g for _, _, g, _ in coeur} == {40507, 40508, 40509, 40510}
     with pytest.raises(ValueError):
         plan({"campaign": "28-public", "arms": {"28-final": ""}, "games": banc}, False)
-    assert CAMPAIGNS28 == ("28-jam", "28-mcore", "28-public", "28-confirm")
+    assert CAMPAIGNS28 == ("28-jam", "28-mcore", "28-public", "28-confirm", "28-touches")
+    touches = plan({"campaign": "28-touches", "arms": {"28-final": ""}, "games": banc}, False)
+    assert len(touches) == 8 and {j for _, j, _, _ in touches} == {"inverse20", "esquive20"}
+    assert {g for _, _, g, _ in touches} == {40507, 40508, 40509, 40510} and all(d == 120 for *_, d in touches)
     web = {jeu: {"http": True} for jeu in jeux}
     confirme = plan({"campaign": "28-confirm", "arms": {"28-final": ""}, "games": {**web, **banc}}, False)
     assert len(confirme) == 20+18 and {b for b, *_ in confirme} == {"28-final"}

@@ -59,7 +59,7 @@ JAM_S27 = 180
 # duel, one confirmation job for the corrected 28-final: the twenty web games once (read against the duel's
 # 27-final episodes, same seed), then the nine bench games on the first two seeds (read against the Phase 27
 # run on the same seeds), under a single engine start.
-CAMPAIGNS28 = ("28-jam", "28-mcore", "28-public", "28-confirm")
+CAMPAIGNS28 = ("28-jam", "28-mcore", "28-public", "28-confirm", "28-touches")
 
 
 def digest(data):
@@ -627,6 +627,9 @@ def plan(manifest, smoke):
         arms = tuple(manifest["arms"])
         return [(arms[(n+k) % len(arms)], jeu, SEEDS[0], JAM_S27)
                 for n, jeu in enumerate(manifest["games"]) for k in range(len(arms))]
+    if campaign == "28-touches":                            # the two bench games whose gates the confirmation
+        return [("28-final", jeu, graine, SECONDS) for graine in (*SEEDS, 40509, 40510)     # missed, on the four
+                for jeu in ("inverse20", "esquive20")]                                      # seeds of Phase 27
     if campaign == "28-confirm":                            # the web games first: they are the ones that lost
         web = [jeu for jeu, spec in manifest["games"].items() if spec.get("http")]
         banc = [jeu for jeu, spec in manifest["games"].items() if not spec.get("http")]

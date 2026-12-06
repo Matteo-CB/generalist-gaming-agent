@@ -248,9 +248,14 @@ class Perception28:
         if etat["moi"] is not None:
             c = choses[etat["moi"]]
             extra = " (it turns and thrusts)" if self.causal.rotation else ""
-            lignes.append(f"  YOU (measured, check it on the screenshot): the rgb({c[5]}, {c[6]}, {c[7]}) thing at "
-                          f"{c[0]},{c[1]} moved as your direction keys were pressed{extra}. s.player() returns it; "
-                          "if that thing is not the player (a chaser, a label), find the player by colour instead.")
+            if self.causal.preuves:                          # keys pressed alone moved it, each its own way
+                lignes.append(f"  YOU: the rgb({c[5]}, {c[6]}, {c[7]}) thing at {c[0]},{c[1]}: {len(self.causal.preuves)} "
+                              f"direction key(s) pressed alone moved it{extra}. s.player() returns it.")
+            else:
+                lignes.append(f"  YOU (measured, check it on the screenshot): the rgb({c[5]}, {c[6]}, {c[7]}) thing at "
+                              f"{c[0]},{c[1]} moved as your direction keys were pressed{extra}. s.player() returns "
+                              "it; if that thing is not the player (a chaser, a label), find the player by colour "
+                              "instead.")
         else:
             lignes.append("  YOU: not identified (no thing has followed the direction keys yet): s.player() is None; "
                           "find the player by colour, or press and release different direction keys.")
@@ -314,6 +319,7 @@ class Etalon28:
         self.accords = {}                                    # translated key -> its last lone pushes, True = as proven
         self.vu_f = -1
         self.sondes, self.sonde_t, self.sonde_preuves = Counter(), -1e9, -1
+        self.verifiee = False                                # the keys were pressed alone once the player was named
         self.compte = Counter()
 
     def juger(self, causal):
@@ -388,19 +394,33 @@ class Etalon28:
                 for k in FAMILLES28[famille]:
                     self.accords.pop(k, None)
 
-    def sonde(self, causal, t):
-        """A program that presses each key of a family alone, or ''. It is due when the player is known and one
-        key of the family is suspected (a proof, or three pushes measured, name another direction) while no
-        table is open: the pushes of ordinary play mix keys, and the proofs then come too late in a short
-        game (measured: one proof in sixty seconds of mixed inputs). Only the keys not proven yet are pressed,
-        three times a game at most. A probe that proved no key is not tried again for thirty seconds:
-        measured on twenty web games with plain keys, a jump, gravity or a slope raised the suspicion in
-        eleven of the fourteen games whose player was known, the probe proved nothing and came back twice
-        within eight seconds - 4.8 s of blind input a game, and no table opened."""
+    def sonde(self, causal, t, famille=None):
+        """A program that presses each key of a family alone, or ''. Only the keys not proven yet are pressed,
+        three times a game at most, while no table is open.
+
+        It is due once as soon as the player is named, for the family the controls name (`famille`), when
+        no key of it is proven: the pushes of play mix keys and prove nothing (measured with the model on
+        the permuted-keys bench game: two keys held together that were opposite in truth cancelled, the
+        player stood still for eighty seconds of a hundred and twenty and the table opened at the eightieth;
+        on twenty web games, of twenty players named none had a proven key). 1.6 s, and the proofs it gives
+        also say whether the thing named is the player at all.
+
+        It is due again when one key is suspected (a proof, or three pushes measured, name another
+        direction). A probe that proved no key is not tried again for thirty seconds: on web games with
+        plain keys, a jump, gravity or a slope raised the suspicion in eleven of the fourteen games whose
+        player was known, the probe proved nothing and came back twice within eight seconds."""
         if causal.avatar is None or causal.rotation or t-self.sonde_t < SONDE_ETALON_S28:
             return ""
         if len(causal.preuves) <= self.sonde_preuves and t-self.sonde_t < SONDE_VAINE_S28:
             return ""
+        if (famille is not None and not self.verifiee and famille not in self.tables and famille not in self.retirees
+                and not any(k in causal.preuves for k in FAMILLES28[famille])):
+            self.verifiee = True
+            self.sondes[famille] += 1
+            self.sonde_t, self.sonde_preuves = t, len(causal.preuves)
+            self.compte["sondes"] += 1
+            self.compte["verifications"] += 1
+            return "; ".join(f"hold {touche} {SONDE_ETALON_MS28}" for touche in FAMILLES28[famille])
         for i, famille in enumerate(FAMILLES28):
             if i in self.tables or i in self.retirees or self.sondes[i] >= SONDES_ETALON28:
                 continue
