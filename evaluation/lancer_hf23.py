@@ -20,7 +20,8 @@ CAMPAGNES = {"23-cycle1":180, "23-cycle2":210, "24-smoke":25, "24-cycle1":210,
              "25-smoke":25, "25-cycle1":210, "25-cycle2":240, "25-public":25,
              "26-smoke":25, "26-cycle1":210, "26-cycle2":215, "26-public":25,
              "26b-smoke":25, "26b-cycle1":210, "26b-cycle2":220, "26b-public":25,
-             "27-micro":32, "27-jam":185, "27-mcore":95, "27-public":65}
+             "27-micro":32, "27-jam":185, "27-mcore":95, "27-public":65,
+             "28-jam":215, "28-mcore":95, "28-public":65}
 
 
 def reservation25(api, chemin, tarif):
@@ -46,7 +47,8 @@ def main():
     parser.add_argument("--cout-deja-reserve", type=float)
     parser.add_argument("--engine-profile", choices=("a20","a24","a27"), default="a20")
     parser.add_argument("--multi", action="store_true")
-    parser.add_argument("--openjam", type=Path, help="folder of jam games prepared by evaluation.openjam27")
+    parser.add_argument("--openjam", type=Path, help="folder of jam games prepared by evaluation.openjam27 or openjam28")
+    parser.add_argument("--minutes", type=int, help="shorter time limit than the campaign's own")
     args = parser.parse_args()
     if not os.environ.get("HF_TOKEN"):
         raise ValueError("HF_TOKEN absent de l'environnement")
@@ -63,7 +65,7 @@ def main():
         raise ValueError("Commit or move local changes before packaging")
     revision = lire_git("rev-parse","HEAD")
     phase = args.campagne.split("-",1)[0]
-    profil = f"-{args.engine_profile}" if phase in {"24","25","26","26b","27"} else ""
+    profil = f"-{args.engine_profile}" if phase in {"24","25","26","26b","27","28"} else ""
     run = f"{args.campagne}{profil}-{revision[:7]}"
     work = args.dossier.resolve()
     if work.is_relative_to(root):
@@ -84,8 +86,12 @@ def main():
         raise ValueError("Unexpected HF Jobs billing unit")
     tarif = materiel.unit_cost_usd
     minutes = CAMPAGNES[args.campagne]
+    if args.minutes is not None:
+        if not 10 <= args.minutes <= minutes:
+            raise ValueError("--minutes can only shorten a campaign")
+        minutes = args.minutes
     timeout = f"{minutes}m"
-    exposition = args.campagne in {"24-public","25-public","26-public","26b-public","27-public"}
+    exposition = args.campagne in {"24-public","25-public","26-public","26b-public","27-public","28-public"}
     reserve = (tarif + (.01/60 if exposition else 0.)) * minutes
     if phase=="24":
         plafond=28.
@@ -102,6 +108,9 @@ def main():
     elif phase=="27":
         plafond=18.
         reservees=sum(reservation25(api,p,tarif) for p in work.glob("launch-27-*.json"))
+    elif phase=="28":
+        plafond=16.
+        reservees=sum(reservation25(api,p,tarif) for p in work.glob("launch-28-*.json"))
     else:
         plafond=25.
         if args.cout_deja_reserve is None:

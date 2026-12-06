@@ -1,0 +1,1084 @@
+"""Phase 28: the measured API of the controllers, the keys measured and translated, the marks on panels, the
+coach's routing and spacing, the transition model of still screens.
+
+The small games below are drawn by this file; none borrows a colour, a size or a rule from the bench, from
+the public games or from any game of a test set.
+"""
+import io
+import json
+import re
+from collections import Counter
+from time import perf_counter
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from agent.controle26 import AXES26, Causal26, Chronologie26
+from agent.phase21 import ecrire21, lire21
+from agent.phase27 import COACH27, Client27
+from agent.phase28 import BREF28, CHARGE28, ROUTINE_COTE28, ROUTINE_NATIF28, SOURIS28, AgentPhase28
+from agent.prolong27 import F_SCORE27
+from agent.vision26 import COLS26, ROWS26
+from agent.vision_api28 import (CONSIGNE28, ECHO_JOKER28, ECHO_STERILE28, ETALON_ACCORD28, ETALON_MIN28, MARQUES_MAX28,
+                                Bac28, Echo28, Etalon28, Perception28, Pilotage28, marquer28, marques28, resoudre28,
+                                texte_marques28, valider28)
+from tests.test_phase26a import _monde
+from tests.test_phase26b import jpeg
+from tests.test_phase27 import COACH_JOUE, Arene27, attendre_coach, serveur27
+
+INVERSE = {"ArrowLeft": "ArrowRight", "ArrowRight": "ArrowLeft", "ArrowUp": "ArrowDown", "ArrowDown": "ArrowUp"}
+TOUR = {"ArrowLeft": "ArrowUp", "ArrowUp": "ArrowRight", "ArrowRight": "ArrowDown", "ArrowDown": "ArrowLeft"}
+
+
+# ---- a small real-time game seen frame by frame, and a panel of buttons ----
+
+class Arene28(Arene27):
+    """Arene27 seen as the harness shows a game: four distinct frames per decision, and the frame the last
+    input took effect at. `carte` says what each arrow key does (a permutation of the keys)."""
+
+    def __init__(self, carte=None, **options):
+        self.carte = dict(carte or {})
+        options.setdefault("vitesse", 12.)
+        options.setdefault("rouges", ((20, 20), (290, 60)))
+        options.setdefault("chute", 3.)
+        super().__init__(**options)
+        self.frame = 0
+        self.tampon = [jpeg(self.image(), 95)]*4
+
+    def _image(self, touches):
+        super()._image(tuple(self.carte.get(k, k) for k in touches))
+        self.frame += 1
+        self.tampon = (self.tampon+[jpeg(self.image(), 95)])[-4:]
+
+    def obs(self, t, retour=None):
+        o = super().obs(t, retour)
+        o.image = self.tampon[-1]
+        o.frames = [(round(t-.05*(3-k), 2), data) for k, data in enumerate(self.tampon)]
+        o.frame = int(round(t*20))
+        return o
+
+    def appliquer(self, action):
+        debut = self.frame
+        super().appliquer(action)
+        return {"ok": True, "frame": debut}
+
+
+class Panneau28:
+    """400x250, a game of the mouse: three buttons; a click on one switches the lamp beside it on or off."""
+    BOUTONS = ((60, 40, 180, 70), (60, 110, 180, 140), (220, 180, 340, 210))
+    COULEURS = ((70, 90, 200), (200, 90, 70), (60, 170, 90))
+
+    def __init__(self, controles="Click the buttons with the mouse."):
+        self.controles, self.clics, self.lampes = controles, [], [0, 0, 0]
+
+    def image(self):
+        img = np.empty((250, 400, 3), np.uint8)
+        img[:] = (24, 26, 34)
+        for k, ((x0, y0, x1, y1), couleur) in enumerate(zip(self.BOUTONS, self.COULEURS)):
+            img[y0:y1, x0:x1] = couleur
+            if self.lampes[k]:
+                img[y0:y1, x1+10:x1+50] = (250, 240, 120)
+        return img
+
+    def obs(self, t, retour=None):
+        data = jpeg(self.image(), 95)
+        return SimpleNamespace(image=data, elapsed_s=t, program_left_s=0., held={"keys": [], "buttons": []},
+                               last_action=retour or {"ok": True}, frames=[(round(t-.05*k, 2), data) for k in (3, 2, 1, 0)],
+                               frame=int(round(t*20)),
+                               info={"width": 400, "height": 250, "fps": 20, "grid_frames": 4, "remaining_s": max(0., 600.-t),
+                                     "controls": self.controles, "description": "Light the lamps."})
+
+    def appliquer(self, action):
+        points = []
+        if action.tool == "click":
+            points = [(action.params["x"], action.params["y"])]
+        elif action.tool == "sequence":
+            points = [(s["x"], s["y"]) for s in action.params["steps"] if s.get("buttons") and "x" in s]
+        for x, y in points:
+            self.clics.append((x, y))
+            for k, (x0, y0, x1, y1) in enumerate(self.BOUTONS):
+                if x0 <= x < x1 and y0 <= y < y1:
+                    self.lampes[k] ^= 1
+        return {"ok": True}
+
+
+def jouer28(agent, env, ticks, t0=0., retour=None):
+    actions = []
+    for k in range(ticks):
+        action = agent.step(env.obs(round(t0+.2*k, 2), retour), [])
+        actions.append(action)
+        retour = env.appliquer(action)
+    return actions, retour
+
+
+def agent28(**options):
+    ouvrir = serveur27(**{k: options.pop(k) for k in ("acteur", "coach", "pensee") if k in options})
+    options.setdefault("grille", None)
+    grille = options.pop("grille")
+    agent = AgentPhase28(Client27(ouvrir=ouvrir), **options)
+    if grille is not None:
+        agent.avec_grille = grille
+    return agent, ouvrir.faux
+
+
+def tourner(commandes):
+    """A fake player that plays the given commands in turn."""
+    compte = [0]
+
+    def acteur(corps):
+        compte[0] += 1
+        return commandes[(compte[0]-1) % len(commandes)]
+    return acteur
+
+
+def textes(faux, role):
+    return [c["messages"][-1]["content"][-1]["text"] for c, r in zip(faux.corps, faux.roles) if r == role]
+
+
+def images(corps):
+    tailles = []
+    for partie in corps["messages"][-1]["content"]:
+        if partie["type"] != "text":
+            import base64
+            data = base64.b64decode(partie["image_url"]["url"].split(",", 1)[1])
+            tailles.append(Image.open(io.BytesIO(data)).size)
+    return tailles
+
+
+def piloter28(env, perception, commandes, pas):
+    """Feed a perception with `pas` decisions of an arena played by scripted commands."""
+    retour = None
+    for k in range(pas):
+        t = round(.2*k, 2)
+        perception.voir(env.obs(t, retour), t)
+        env.vu = (env.x, env.y)                              # where the player was on the last frame seen
+        ops = lire21(commandes[(k//4) % len(commandes)])
+        from agent.phase21 import compiler21
+        action, _, _ = compiler21(ops, env.l, env.h)
+        perception.envoyer(action)
+        retour = env.appliquer(action)
+    return round(.2*(pas-1), 2)
+
+
+# ---- the perception: every frame, the player proven by the keys, plain data on the agent's grid ----
+
+def test_perception_nomme_le_joueur_par_ses_touches_et_mesure_sur_la_grille():
+    env = Arene28()
+    perception = Perception28(env.l, env.h)
+    t = piloter28(env, perception, ["hold ArrowRight 400", "hold ArrowLeft 400", "hold ArrowUp 400", "hold ArrowDown 400"], 60)
+    assert perception.joueur() is not None and perception.avatar_t is not None and perception.avatar_t < 8.
+    etat = perception.etat(None, t)
+    moi = etat["choses"][etat["moi"]]
+    assert etat["moi"] == 0 and moi[5] > 200 and moi[6] > 200                 # the white square comes first
+    assert abs(moi[0]-(env.vu[0]+5)*999/319) < 25 and abs(moi[1]-(env.vu[1]+5)*999/199) < 35    # where it is, on the grid
+    rouges = [c for c in etat["choses"] if c[5] > 180 and c[6] < 110]
+    assert rouges and all(c[9] > 20 and not c[10] and not c[11] for c in rouges)    # falling, not static, not text
+    assert all(len(c) == 14 and all(isinstance(v, (int, float)) for v in c) for c in etat["choses"])
+    json.dumps(etat)                                                          # plain data for another interpreter
+    assert etat["zones"] and all(0 <= z[0] <= 999 and 0 <= z[1] <= 999 and z[4] >= 1 for z in etat["zones"])
+    assert etat["hud"] == {"score": 0., "lives": 0., "known": False} and etat["defile"] == [0., 0.]
+    texte = perception.decrire(etat, t)
+    assert "YOU: the rgb(" in texte and "your direction keys move it" in texte and "moving" in texte
+    bilan = perception.bilan()
+    assert bilan["images"] >= 230 and bilan["joueur_suivi"] and .5 < bilan["part_joueur"] <= 1. and bilan["cpu_ms_p50"] > 0
+    # the same measures on a game area that is a part of the screen: the grid follows the area
+    demi = perception.etat((0, 0, env.l//2, env.h), t)
+    assert demi["moi"] is None or abs(demi["choses"][demi["moi"]][0]-(env.vu[0]+5)*999/(env.l//2-1)) < 50
+
+
+def test_perception_sans_touche_ne_nomme_personne_et_reprise_apres_un_autre_agent():
+    env = Arene28()
+    perception = Perception28(env.l, env.h)
+    t = piloter28(env, perception, ["wait 200"], 30)
+    etat = perception.etat(None, t)
+    assert perception.joueur() is None and etat["moi"] is None and "YOU: not identified" in perception.decrire(etat, t)
+    perception.reprendre()
+    assert perception.frame_vue is None and perception.chrono.attente is None and perception.vision.avatar is None
+
+
+def test_cout_de_l_api_sous_deux_millisecondes_par_decision():
+    env = Arene28(rouges=tuple((20+24*k, 10+6*k) for k in range(11)))
+    perception = Perception28(env.l, env.h)
+    t = piloter28(env, perception, ["hold ArrowRight 400", "hold ArrowLeft 400"], 30)
+    durees = []
+    for _ in range(200):
+        debut = perf_counter()
+        etat = perception.etat(None, t, {"tap arrowup": "none"})
+        perception.decrire(etat, t)
+        durees.append((perf_counter()-debut)*1000)
+    assert sorted(durees)[len(durees)//2] < 2., sorted(durees)[len(durees)//2]
+    assert len(etat["choses"]) >= 10 and etat["echo"] == {"tap arrowup": "none"} and etat["echo_actif"]
+
+
+# ---- the sandbox with the measured API ----
+
+API = '''def control(s):
+    p = s.player()
+    foes = s.moving()
+    rare = s.salient()
+    zones = s.diff_zones()
+    hud = s.hud_delta()
+    if s.echo('tap  ArrowUp') == 'none' and s.echo('tap ArrowLeft') == 'new':
+        s.mem['echo'] = 1
+    if not p:
+        return 'hold Space'
+    if hud['lives'] < 0:
+        return 'wait 100'
+    f = foes[0]
+    side = 'ArrowLeft' if f.x > p.x else 'ArrowRight'
+    return f'hold {side} {int(f.area)} {len(rare)} {len(zones)} {int(s.scroll[0])} {f.kind} {rare[0].same} {s.mem.get("echo", 0)}'
+'''
+
+
+def test_bac28_donne_player_moving_salient_zones_hud_et_echo():
+    bac = Bac28()
+    try:
+        choses = [[500, 800, 30, 50, 100, 240, 240, 232, 0., 0., 0, 0, 7, 1],        # the player
+                  [900, 300, 30, 50, 400, 220, 50, 60, 0., 60., 0, 0, 8, 5],         # far, moving
+                  [520, 700, 30, 50, 300, 220, 50, 60, -40., 0., 0, 0, 9, 5],        # near, moving
+                  [100, 100, 20, 20, 90, 60, 200, 80, 0., 0., 1, 0, 10, 1],          # still and alone of its kind
+                  [300, 100, 20, 20, 90, 90, 90, 90, 0., 0., 1, 0, 11, 9],           # still, nine like it
+                  [500, 20, 200, 20, 80, 250, 250, 250, 0., 0., 1, 1, 12, 1]]        # text
+        etat = {"choses": choses, "moi": 0, "t": 1., "defile": [12., 0.], "zones": [[510, 690, 60, 80, 6]],
+                "hud": {"score": 10., "lives": 0., "known": True}, "echo": {"tap arrowup": "none"}, "echo_actif": True}
+        assert bac.echanger({"code": valider28(API)}, delai=5.) == (True, {"ok": True})
+        ok, reponse = bac.echanger({"etat": etat, "lignes": 20000}, delai=2.)
+        assert ok, reponse
+        assert reponse["cmd"] == "hold ArrowLeft 300 1 1 12 thing 1 1"       # the nearest mover, one rare still thing
+        assert [q[0] for q in reponse["trace"]][:4] == ["player", "moving", "salient", "diff_zones"]
+        ok, reponse = bac.echanger({"etat": dict(etat, moi=None), "lignes": 20000}, delai=2.)
+        assert ok and reponse["cmd"] == "hold Space"                          # no player proven: s.player() is None
+        ok, reponse = bac.echanger({"etat": dict(etat, hud={"score": 0., "lives": -1., "known": True}), "lignes": 20000}, delai=2.)
+        assert ok and reponse["cmd"] == "wait 100"
+        ancien = "def control(s):\n    p = s.me\n    r = s.find((220, 50, 60), tol=50)\n    return 'tap Space' if p and r else ''"
+        assert bac.echanger({"code": valider28(ancien)}, delai=5.)[0]         # a Phase 27 controller still runs
+        assert bac.echanger({"etat": etat, "lignes": 20000}, delai=2.)[1]["cmd"] == "tap Space"
+        sans = "def control(s):\n    return 'tap Space' if s.echo('tap ArrowUp') == '' else 'wait 100'"
+        assert bac.echanger({"code": valider28(sans)}, delai=5.)[0]
+        vif = {"choses": [], "moi": None, "t": 0.}                            # a live screen: echo answers ''
+        assert bac.echanger({"etat": vif, "lignes": 20000}, delai=2.)[1]["cmd"] == "tap Space"
+    finally:
+        bac.fermer()
+
+
+def test_valider28_admet_les_mesures_de_la_phase_et_refuse_le_reste():
+    assert "s.player()" in valider28(API)
+    for source, raison in (("import os\ndef control(s):\n    return ''", "not allowed"),
+                           ("def control(s):\n    return s.nope", "unknown attribute: nope"),
+                           ("def control(s):\n    while True:\n        pass", "not allowed"),
+                           ("def control(s):\n    return open('x')", "unknown name: open"),
+                           ("x = 1\ndef control(s):\n    return ''", "define only functions"),
+                           ("def control(s):\n    return '__class__'", "forbidden text")):
+        with pytest.raises(ValueError, match=re.escape(raison)):
+            valider28(source)
+    assert "s.player()" in CONSIGNE28 and "s.diff_zones()" in CONSIGNE28 and "s.hud_delta()" in CONSIGNE28
+    assert "s.salient()" in CONSIGNE28 and "s.moving()" in CONSIGNE28 and "s.echo(cmd)" in CONSIGNE28
+    exemple = CONSIGNE28.split("fire all the time):\n")[1].split("Plain Python only")[0]
+    assert "def control(s)" in valider28(exemple)                             # the example given to the coach is valid
+
+
+CONTROLE28 = '''def control(s):
+    p = s.player()
+    if not p:
+        return 'hold ArrowRight 200'
+    foes = s.moving()
+    if foes and s.dist(p, foes[0]) < 400:
+        return 'hold ArrowLeft 200' if foes[0].x > p.x else 'hold ArrowRight 200'
+    return 'hold ArrowLeft 200' if p.x > 500 else 'hold ArrowRight 200'
+'''
+
+
+def test_agent_complet_le_controleur_du_coach_joue_sur_les_mesures():
+    code = COACH_JOUE+"\nCODE:\n```python\n"+CONTROLE28+"```\n"
+    env = Arene28(rouges=((150, 0), (60, -80)), chute=4.)
+    agent, faux = agent28(coach=code, acteur=tourner(["hold ArrowRight 400", "hold ArrowLeft 400", "hold ArrowUp 300",
+                                                       "hold ArrowDown 300"]), api=True, echo=True, grille=False)
+    try:
+        _, retour = jouer28(agent, env, 2)
+        attendre_coach(agent)
+        actions, _ = jouer28(agent, env, 90, t0=.4, retour=retour)
+        attendre_coach(agent)
+        stats = agent.statistiques
+        assert isinstance(agent.pilotage, Pilotage28) and isinstance(agent.pilotage.bac, Bac28)
+        assert stats["pilotes_recus27"] >= 1 and stats["pilotes_lances27"] == 1 and stats["pas_pilote27"] >= 5
+        assert any(a.meta.get("phase21", "").startswith("pilote: hold Arrow") for a in actions)
+        assert stats["perceptions28"] >= 90 and stats["erreurs_perception28"] == 0
+        systeme = [c for c, r in zip(faux.corps, faux.roles) if r == "coach"][0]["messages"][0]["content"]
+        assert "s.player()" in systeme and "a puzzle of key presses" in systeme and "s.me ->" not in systeme
+        texte = textes(faux, "coach")[-1]
+        assert "THINGS measured in the game area" in texte and "CONTROLLER:" in texte
+        bilan = agent.bilan28()
+        assert bilan["pilotage"]["compte"]["appels"] >= 40 and bilan["phase28"]["api"] is True
+        assert bilan["phase28"]["perception"]["joueur_t"] is not None and bilan["phase28"]["perception"]["images"] >= 300
+        assert bilan["pilotage"]["joueur_suivi"] in (True, False) and "player" in str(agent.pilotage.trace)
+    finally:
+        agent.fermer()
+    assert COACH27.count("CODE") == 0
+
+
+def test_bras_core_garde_les_controleurs_de_la_phase_27():
+    from agent.codepolicy27 import Pilotage27
+    agent, _ = agent28()
+    try:
+        assert type(agent.pilotage) is Pilotage27 and agent.bac28 is None and agent.echo is None and not agent.api
+        assert agent.avec_etalon and agent.avec_marques and agent.routage and agent.bouclier is None
+    finally:
+        agent.fermer()
+
+
+# ---- keys that do not do what their names say ----
+
+def test_etalon_ne_traduit_jamais_sur_une_seule_touche_prouvee_ailleurs():
+    etalon = Etalon28()
+    causal = SimpleNamespace(preuves={"ArrowRight": (-1, 0)}, rotation=False, jugement=SimpleNamespace(r2=.97))
+    assert not etalon.juger(causal) and etalon.tables == {} and etalon.physique("ArrowRight") == "ArrowRight"
+    causal.preuves = {"ArrowRight": (-1, 0), "ArrowLeft": (-1, 0)}            # two keys the same way: a drift
+    assert not etalon.juger(causal) and etalon.tables == {} and etalon.texte() == ""
+    causal.preuves = {"ArrowRight": (-1, 0), "ArrowLeft": (1, 0)}             # two keys, each its own way
+    causal.jugement = SimpleNamespace(r2=.6)
+    assert not etalon.juger(causal) and etalon.tables == {}                  # not while the keys explain so little
+    causal.jugement, causal.rotation = SimpleNamespace(r2=.97), True
+    assert not etalon.juger(causal) and etalon.tables == {}                  # never on a ship that turns
+    assert ETALON_MIN28 == 2
+    causal.rotation = False
+    assert etalon.juger(causal) and etalon.tables               # open on two proofs ...
+    causal.rotation = True
+    assert not etalon.juger(causal) and etalon.tables and not etalon.retirees      # ... and not closed by the turning test
+
+
+def test_etalon_traduit_une_inversion_et_une_permutation_prouvees_par_la_matrice_causale():
+    causal, _ = _monde({"ArrowLeft": (1, 0), "ArrowRight": (-1, 0), "ArrowUp": (0, 1), "ArrowDown": (0, -1)})
+    etalon = Etalon28()
+    assert etalon.juger(causal) and etalon.compte["familles"] == 1
+    assert [etalon.physique(k) for k in ("ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown")] == [
+        "ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"]
+    assert etalon.physique("a") == "a" and etalon.physique("Space") == "Space"       # the other family is untouched
+    assert etalon.traduire(("ArrowLeft", "Space")) == ("ArrowRight", "Space") and etalon.compte["traductions"] == 1
+    assert "ArrowLeft moves the player RIGHT" in etalon.texte() and "corrected for you" in etalon.texte()
+    tour, _ = _monde({"ArrowLeft": (0, -1), "ArrowUp": (1, 0), "ArrowRight": (0, 1), "ArrowDown": (-1, 0)})
+    etalon2 = Etalon28()
+    assert etalon2.juger(tour)
+    assert etalon2.physique("ArrowUp") == "ArrowLeft" and etalon2.physique("ArrowRight") == "ArrowUp"
+    assert etalon2.physique("ArrowDown") == "ArrowRight" and etalon2.physique("ArrowLeft") == "ArrowDown"
+    assert not etalon2.juger(tour)                                            # nothing new: the table stays
+
+
+def test_etalon_devine_les_touches_pas_encore_prouvees_sans_en_doubler_aucune():
+    etalon = Etalon28()
+    causal = SimpleNamespace(preuves={"ArrowLeft": (1, 0), "ArrowUp": (-1, 0)}, rotation=False,
+                             jugement=SimpleNamespace(r2=.95))
+    assert etalon.juger(causal)
+    physiques = [etalon.physique(k) for k in ("ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown")]
+    assert physiques[0] == "ArrowUp" and physiques[1] == "ArrowLeft"          # the two proven ways
+    assert physiques[3] == "ArrowDown" and physiques[2] == "ArrowRight"       # down keeps its own key, up takes the key left
+    assert sorted(physiques) == sorted(AXES26)[:4] or len(set(physiques)) == 4       # a permutation: no key twice
+    assert "ArrowDown" not in etalon.texte() and "ArrowRight" not in etalon.texte()  # only what is proven is told
+    causal.preuves = {**causal.preuves, "ArrowRight": (0, 1)}                 # a third proof settles the fourth key
+    assert etalon.juger(causal)
+    assert etalon.physique("ArrowDown") == "ArrowRight" and etalon.physique("ArrowUp") == "ArrowDown"
+
+
+def test_aucune_traduction_sur_camera_gravite_derive_ni_touches_normales():
+    for options in ({}, {"camera": True}, {"gravite": .8}, {"objets": 4}):
+        causal, _ = _monde(AXES26, **options)
+        etalon = Etalon28()
+        assert not etalon.juger(causal) and etalon.tables == {} and etalon.texte() == "", options
+        assert all(etalon.physique(k) == k for k in AXES26), options
+
+
+def test_etalon_retire_une_famille_que_les_poussees_suivantes_dementent():
+    chrono = Chronologie26()
+    causal = Causal26(1, chrono)
+    causal.preuves = {"ArrowLeft": (1, 0), "ArrowRight": (-1, 0)}
+    causal.jugement, causal.avatar = SimpleNamespace(r2=.95), 1
+    etalon = Etalon28()
+    assert etalon.juger(causal) and etalon.physique("ArrowLeft") == "ArrowRight"
+    lignes = causal.echantillons.setdefault(1, [])
+    for f in range(-3, ETALON_ACCORD28):                                      # ArrowLeft pushed alone: it goes LEFT after all
+        chrono.etats[f-causal.delai] = frozenset({"ArrowLeft"})
+    for f in range(ETALON_ACCORD28):
+        lignes.append((f, f+1, -3., 0., False))
+    etalon.surveiller(causal, chrono)
+    assert etalon.tables == {} and etalon.retirees == {0} and etalon.compte["retrait_dementi"] == 1
+    assert etalon.physique("ArrowLeft") == "ArrowLeft" and not etalon.juger(causal)       # withdrawn for the game
+    confirme = Etalon28()
+    assert confirme.juger(causal)
+    confirme.vu_f = -1
+    causal.echantillons[1] = [(f, f+1, 3., 0., False) for f in range(ETALON_ACCORD28)]    # it goes RIGHT, as proven
+    confirme.surveiller(causal, chrono)
+    assert confirme.tables and not confirme.retirees
+
+
+def test_sonde_d_etalonnage_quand_une_touche_est_soupconnee_deux_fois_au_plus():
+    etalon = Etalon28()
+    causal = SimpleNamespace(avatar=3, rotation=False, preuves={}, W={}, n={}, jugement=SimpleNamespace(r2=.95))
+    assert etalon.sonde(causal, 5.) == ""                    # nothing is suspected
+    causal.W, causal.n = {"ArrowRight": (3., 0.), "ArrowUp": (0., -3.)}, {"ArrowRight": 9, "ArrowUp": 9}
+    assert etalon.sonde(causal, 5.) == ""                    # keys measured to do what they say
+    causal.W["ArrowUp"], causal.n["ArrowUp"] = (-3., 0.), 2
+    assert etalon.sonde(causal, 5.) == ""                    # two pushes are not a measure
+    causal.n["ArrowUp"] = 4
+    programme = etalon.sonde(causal, 5.)
+    assert programme == "hold ArrowLeft 400; hold ArrowRight 400; hold ArrowUp 400; hold ArrowDown 400"
+    assert [o.touches for o in lire21(programme)] == [("ArrowLeft",), ("ArrowRight",), ("ArrowUp",), ("ArrowDown",)]
+    assert etalon.sonde(causal, 7.) == "" and etalon.sonde(causal, 9.1) == programme      # four seconds apart
+    causal.preuves = {"ArrowLeft": (-1, 0), "ArrowUp": (-1, 0)}       # two proofs since: the others are pressed
+    assert etalon.sonde(causal, 14.) == "hold ArrowRight 400; hold ArrowDown 400"
+    assert etalon.sonde(causal, 20.) == "" and etalon.compte["sondes"] == 3             # three times a game at most
+    causal.preuves = {}
+    autre = Etalon28()
+    causal.preuves = {"d": (-1, 0)}                          # one proof in the other family: that family is probed
+    causal.W, causal.n = {}, {}
+    assert autre.sonde(causal, 5.) == "hold a 400; hold w 400; hold s 400"
+    causal.avatar = None
+    assert Etalon28().sonde(causal, 5.) == ""                # no player: nothing to measure a key on
+    causal.avatar, causal.rotation = 3, True
+    assert Etalon28().sonde(causal, 5.) == ""
+    ouverte = Etalon28()
+    causal.rotation, causal.preuves = False, {"ArrowLeft": (1, 0), "ArrowRight": (-1, 0)}
+    assert ouverte.juger(causal) and ouverte.sonde(causal, 5.) == ""          # a table is open: its guesses get played
+
+
+def test_sonde_d_identification_quand_le_modele_ne_presse_aucune_direction():
+    env = Arene28()
+    agent, faux = agent28(acteur="tap Space", grille=False, pilotes=False)
+    try:
+        actions, _ = jouer28(agent, env, 60)
+        assert agent.famille == 0 and agent.statistiques["sondes_joueur28"] >= 1      # "Arrow keys move."
+        sondes = [a for a in actions if a.meta.get("phase21", "").startswith("acteur: hold ArrowLeft 400; hold ArrowRight 400")]
+        assert sondes and [s["keys"] for s in sondes[0].params["steps"] if s["duration_frames"]] == [
+            ["ArrowLeft"], ["ArrowRight"], ["ArrowUp"], ["ArrowDown"]]              # opposite keys one after the other
+        assert agent.perception.joueur() is not None and agent.statistiques["sondes_joueur28"] <= 2
+        assert agent.statistiques["sondes_etalon28"] == 0 and agent.etalon.tables == {}
+    finally:
+        agent.fermer()
+    for controles in ("Click the buttons with the mouse.", "Press Space to jump."):      # no direction key is named
+        env = Panneau28(controles=controles)
+        agent, faux = agent28(acteur="tap Space", grille=False, pilotes=False)
+        try:
+            jouer28(agent, env, 40)
+            assert agent.famille is None and agent.statistiques["sondes_joueur28"] == 0
+        finally:
+            agent.fermer()
+    env = Arene28()                                          # the coach has not said the game is in play: no probe
+    agent, faux = agent28(acteur="tap Space", grille=False, pilotes=False, coach=COACH_JOUE.replace("STATE: playing", "STATE: menu"))
+    try:
+        jouer28(agent, env, 40)
+        assert agent.statistiques["sondes_joueur28"] == 0
+    finally:
+        agent.fermer()
+
+
+def test_agent_traduit_les_touches_permutees_et_garde_le_mot_du_modele_dans_le_journal():
+    suite = ["hold ArrowRight 400", "hold ArrowLeft 400", "hold ArrowUp 300", "hold ArrowDown 300", "hold ArrowLeft 400",
+             "hold ArrowRight 400", "hold ArrowDown 300", "hold ArrowUp 300"]
+    env = Arene28(carte=INVERSE)
+    agent, faux = agent28(acteur=tourner(suite), grille=False, pilotes=False)
+    try:
+        actions, _ = jouer28(agent, env, 220)
+        assert agent.etalon.tables and agent.statistiques["touches_traduites28"] >= 3, agent.bilan28()["phase28"]
+        traduites = [a for a in actions if "phase28" in a.meta]
+        logique = lire21(traduites[-1].meta["phase21"].split(": ", 1)[1])[0].touches[0]
+        physique = traduites[-1].params["steps"][0]["keys"][0]
+        assert physique == INVERSE[logique]                                   # the key that really goes that way
+        assert traduites[-1].meta["phase28"].startswith("keys: hold "+physique)
+        assert any("KEYS measured in this game" in t and "corrected for you" in t for t in textes(faux, "actor"))
+        assert agent.journal[-1]["cmd"].startswith("hold Arrow") and INVERSE[logique] not in traduites[-1].meta["phase21"]
+        bilan = agent.bilan28()["phase28"]
+        assert bilan["etalon"]["familles"] == 1 and not bilan["etalon"]["retirees"]
+    finally:
+        agent.fermer()
+    normal = Arene28()
+    agent, faux = agent28(acteur=tourner(suite), grille=False, pilotes=False)
+    try:
+        jouer28(agent, normal, 220)
+        assert agent.etalon.tables == {} and agent.statistiques["touches_traduites28"] == 0     # plain keys: nothing
+        assert agent.statistiques["sondes_etalon28"] == 0 and agent.etalon.compte["sondes"] == 0
+        assert not any("KEYS measured" in t for t in textes(faux, "actor"))
+        assert agent.perception.joueur() is not None                          # and the player is known all the same
+    finally:
+        agent.fermer()
+
+
+# ---- marks on a panel ----
+
+def test_resoudre28_remplace_les_marques_par_leur_centre_et_ecarte_les_inconnues():
+    marques = {1: {"xy": (120, 300), "boite": (80, 280, 160, 320), "signature": "a"},
+               3: {"xy": (717, 455), "boite": (690, 440, 744, 470), "signature": "b"}}
+    texte, nommees, inconnues = resoudre28("click #3; clicks [1] 5; move #1; click 10 20; rclick [#3]", marques)
+    assert texte == "click 717 455; clicks 120 300 5; move 120 300; click 10 20; rclick 717 455"
+    assert nommees == ["b", "a", "a", "b"] and inconnues == 0
+    assert ecrire21(lire21(texte)) == "click 717 455; clicks 120 300 5; move 120 300; click 10 20; rclick 717 455"
+    texte, nommees, inconnues = resoudre28("click #7; tap Enter", marques)
+    assert inconnues == 1 and nommees == [] and ecrire21(lire21(texte)) == "wait 0; tap Enter"
+    assert resoudre28("ACT: click #1\nPLAN: buy with click #3", marques)[0] == "ACT: click 120 300\nPLAN: buy with click 717 455"
+    assert resoudre28("hold ArrowLeft 300", marques) == ("hold ArrowLeft 300", [], 0) and resoudre28(None, {})[0] == ""
+    assert "click #k" in texte_marques28(marques) and "[3] at 717,455" in texte_marques28(marques)
+
+
+def test_marques_d_un_panneau_a_la_souris_cliquees_par_leur_numero_au_pixel():
+    env = Panneau28()
+    agent, faux = agent28(acteur="click #2", pilotes=False, grille=False)
+    try:
+        actions, _ = jouer28(agent, env, 16)
+        acteur = [(c, t) for c, r, t in zip(faux.corps, faux.roles, [c["messages"][-1]["content"][-1]["text"] for c in faux.corps])
+                  if r == "actor"]
+        assert acteur and all("MARKS:" in t and "click #k" in t for _, t in acteur[1:])
+        assert agent.statistiques["marques_montrees28"] >= 5 and agent.statistiques["clics_marques28"] >= 3
+        x0, y0, x1, y1 = Panneau28.BOUTONS[1]
+        visees = [c for c in env.clics if x0 <= c[0] < x1 and y0 <= c[1] < y1]
+        assert visees and all(abs(x-(x0+x1)/2) <= 4 and abs(y-(y0+y1)/2) <= 4 for x, y in visees)    # its exact centre
+        assert agent.statistiques["marques_inconnues28"] == 0 and agent.souris
+        marques = agent._marques_dues(3.)
+        vue = agent.cadre.vue(Image.open(io.BytesIO(env.obs(3.).image)).convert("RGB"))
+        assert marquer28(vue, marques).size == vue.size and marquer28(vue, {}) is vue
+        assert (np.asarray(marquer28(vue, marques)) != np.asarray(vue)).any()
+    finally:
+        agent.fermer()
+
+
+def test_marques_seulement_sur_des_rangees_de_boites_semblables():
+    from agent.vision26 import Vision26
+
+    def ecran(boites):
+        image = np.empty((250, 400, 3), np.uint8)
+        image[:] = (24, 26, 34)
+        for (x0, y0, x1, y1), couleur in boites:
+            image[y0:y1, x0:x1] = couleur
+        return image
+
+    def marques(boites, mortes=()):
+        vision = Vision26(1600, 1000)
+        for i in range(5):
+            vision.voir(ecran(boites), i*.05)
+        return marques28(vision, None, mortes)
+
+    bleu, rouge, vert = (70, 90, 200), (200, 90, 70), (60, 170, 90)
+    colonne = [((60, 40, 180, 70), bleu), ((60, 110, 180, 140), rouge), ((60, 180, 180, 210), vert)]
+    vues = marques(colonne)
+    assert sorted(vues) == [1, 2, 3] and [m["xy"][1] for m in vues.values()] == sorted(m["xy"][1] for m in vues.values())
+    assert all(abs(m["xy"][0]-120*999/399) <= 6 for m in vues.values())      # the centres of the three buttons
+    seule = [((60, 40, 180, 70), bleu), ((230, 120, 250, 220), rouge), ((300, 20, 380, 100), vert)]
+    assert marques(seule) == {}                               # still things of different shapes: no row, no tag
+    rangee = [((40, 100, 100, 130), bleu), ((130, 100, 190, 130), rouge), ((300, 20, 380, 100), vert)]
+    assert sorted(marques(rangee)) == [1, 2]                  # two like boxes in a row; the third stands alone
+    morte = next(iter(vues.values()))["signature"]
+    restantes = marques(colonne, {morte})
+    assert len(restantes) == 2 and morte not in {m["signature"] for m in restantes.values()}     # the row stays a row
+    grand = [((0, 0, 400, 60), bleu), ((0, 190, 400, 250), rouge)]
+    assert marques(grand) == {} and MARQUES_MAX28 == 10       # bars across the screen are scenery, not buttons
+
+
+def test_marque_inconnue_ecartee_et_marque_sans_effet_laissee_de_cote():
+    env = Panneau28()
+    env.BOUTONS = Panneau28.BOUTONS[:2]+((220, 180, 340, 210),)
+    agent, faux = agent28(acteur="click #9", pilotes=False, grille=False)
+    try:
+        jouer28(agent, env, 12)
+        assert agent.statistiques["marques_inconnues28"] >= 2 and env.lampes == [0, 0, 0]     # a mark that is not shown:
+        assert all(not (x0 <= x < x1 and y0 <= y < y1) for x, y in env.clics for x0, y0, x1, y1 in env.BOUTONS)   # no button clicked
+    finally:
+        agent.fermer()
+
+    class Mort(Panneau28):
+        def appliquer(self, action):                                          # buttons that do nothing
+            if action.tool == "click":
+                self.clics.append((action.params["x"], action.params["y"]))
+            return {"ok": True}
+
+    env = Mort()
+    agent, faux = agent28(acteur="click #1", pilotes=False, grille=False)
+    try:
+        jouer28(agent, env, 30)
+        assert agent.statistiques["marques_mortes28"] >= 1 and len(agent.marques_mortes) >= 1
+        montrees = agent._marques_dues(6.)
+        assert all(m["signature"] not in agent.marques_mortes for m in montrees.values())
+    finally:
+        agent.fermer()
+
+
+def test_aucune_marque_sur_un_jeu_au_clavier_ni_quand_un_joueur_est_pilote():
+    assert SOURIS28.search("Click the START button, then use the arrow keys") and SOURIS28.search("Mouse: move, press")
+    assert SOURIS28.search("Tap to jump") and SOURIS28.search("drag the shape onto the grid")
+    for clavier in ("The arrow keys steer the orb; X gives a short dash. Touching a spike costs a life.",
+                    "W, A, S, D move one cell. Press Space to start.", "Use the cursor keys and Enter."):
+        assert not SOURIS28.search(clavier), clavier
+    env = Panneau28(controles="The arrow keys move; press Space.")
+    agent, faux = agent28(acteur="tap Space", pilotes=False, grille=False)
+    try:
+        jouer28(agent, env, 10)
+        assert not agent.souris and agent.statistiques["marques_montrees28"] == 0
+        assert not any("MARKS:" in t for t in textes(faux, "actor"))
+    finally:
+        agent.fermer()
+    env = Arene28()
+    agent, faux = agent28(acteur=tourner(["hold ArrowRight 400", "hold ArrowLeft 400", "hold ArrowUp 300", "hold ArrowDown 300"]),
+                          pilotes=False, grille=False)
+    try:
+        jouer28(agent, env, 80)
+        agent.souris = True                                                   # even on a game of the mouse:
+        assert agent.perception.joueur() is not None and agent._marques_dues(16.) == {}      # a player is steered by keys
+    finally:
+        agent.fermer()
+
+
+# ---- the coach: brief on routine turns, spaced while the player plays ----
+
+def _pret(env=None, **options):
+    env = env or Arene28()
+    agent, faux = agent28(acteur="hold ArrowRight 300", grille=False, **options)
+    _, retour = jouer28(agent, env, 3)
+    attendre_coach(agent)
+    jouer28(agent, env, 2, t0=.6, retour=retour)
+    agent.fige = 0                                           # (one small square on a dark field: under the loop's
+    return agent, faux, env                                  # own threshold of a moving screen)
+
+
+def test_tour_de_routine_bref_sur_petites_images_sans_changer_le_champ_d_effort():
+    agent, faux, env = _pret(pilotes=False)
+    try:
+        info = env.obs(40.).info
+        agent.conversation.tours = 5
+        agent.journal27.ajouter(20., F_SCORE27, "10", 10.)
+        agent.journal27.ajouter(30., F_SCORE27, "30", 30.)                    # the score is rising
+        agent.coach_t, agent.coach_fin_t, agent.coach_duree = 20., 25., 2.
+        assert agent._routine(40., "", False, False)
+        agent._demander_coach(info, 40., "", "cle", False)
+        attendre_coach(agent)
+        corps = [c for c, r in zip(faux.corps, faux.roles) if r == "coach"][-1]
+        assert BREF28 in corps["messages"][-1]["content"][-1]["text"] and not ROUTINE_NATIF28
+        assert corps["chat_template_kwargs"]["reasoning_effort"] == "medium"     # the prompt's head does not change:
+        assert corps["chat_template_kwargs"]["enable_thinking"] is True           # the conversation stays cached
+        assert max(max(t) for t in images(corps)) == ROUTINE_COTE28 == 512
+        assert agent.statistiques["coach28_routines"] == 1 and agent.statistiques["coach28_reduits"] == 1
+        # the same turn when the score has stopped rising, when the screen is stuck, when a run just ended
+        assert not agent._routine(80., "", False, False)                      # no rise for 30 s
+        agent.fige = 3
+        assert not agent._routine(40., "", False, False)
+        agent.fige, agent.rupture_t = 0, 39.
+        agent.coach_t = 30.
+        assert not agent._routine(40., "", False, False)
+        agent.rupture_t = -1e9
+        assert not agent._routine(40., "refused", False, False) and not agent._routine(40., "", True, False)
+        agent.conversation.tours = 2
+        assert not agent._routine(40., "", False, False)                      # the game is still being understood
+        agent.conversation.tours, agent.coach_fin_t = 5, None
+        agent._demander_coach(info, 80., "", "cle", False)                    # not routine: full pictures, no brief
+        attendre_coach(agent)
+        corps = [c for c, r in zip(faux.corps, faux.roles) if r == "coach"][-1]
+        assert BREF28 not in corps["messages"][-1]["content"][-1]["text"]
+        assert max(max(t) for t in images(corps)) > ROUTINE_COTE28 and agent.statistiques["coach28_moyens"] >= 1
+        agent.coach_fin_t = None
+        agent._demander_coach(info, 150., "", "cle", True)                    # an audit: the template's own xhigh
+        attendre_coach(agent)
+        corps = [c for c, r in zip(faux.corps, faux.roles) if r == "coach"][-1]
+        assert corps["chat_template_kwargs"]["reasoning_effort"] == "xhigh" and "AUDIT:" in corps["messages"][-1]["content"][-1]["text"]
+        assert agent.statistiques["coach28_audits"] == 1
+    finally:
+        agent.fermer()
+
+
+def test_controleur_a_ecrire_ou_a_reparer_jamais_en_routine_et_a_l_effort_moyen():
+    agent, faux, env = _pret(pilotes=True, api=True)
+    try:
+        info = env.obs(40.).info
+        agent.conversation.tours = 5
+        agent.journal27.ajouter(20., F_SCORE27, "10", 10.)
+        agent.journal27.ajouter(30., F_SCORE27, "30", 30.)
+        agent.coach_t = 20.
+        assert agent._routine(40., "", False, False)
+        agent.pilotage.note = "dropped: timeout"                              # its last code did not make it
+        assert agent.pilotage.veut_code() and not agent._routine(40., "", False, False)
+        agent._demander_coach(info, 40., "", "cle", False)
+        attendre_coach(agent)
+        corps = [c for c, r in zip(faux.corps, faux.roles) if r == "coach"][-1]
+        assert corps["chat_template_kwargs"]["reasoning_effort"] == "medium"     # Phase 27 asked xhigh here
+        assert "Your last CODE did not make it" in corps["messages"][-1]["content"][-1]["text"]
+    finally:
+        agent.fermer()
+
+
+def test_coach_espace_selon_son_dernier_appel_tant_que_l_acteur_joue():
+    agent, faux, env = _pret(pilotes=False)
+    try:
+        info = env.obs(15.).info
+        agent.conversation.tours = 2
+        agent.coach_fin_t, agent.coach_duree = 10., 8.
+        assert agent._espacer(15.) and agent._espacer(17.9) and not agent._espacer(18.1) and CHARGE28 == 1.
+        appels = len(faux.corps)
+        fil = agent.coach.fil
+        agent._demander_coach(info, 15., "", "cle", False)
+        agent._demander_coach(info, 15.2, "", "cle", False)
+        assert agent.coach.fil is fil and len(faux.corps) == appels and agent.statistiques["coach28_reports"] == 1
+        agent.coach_duree = 40.
+        assert agent._espacer(21.9) and not agent._espacer(22.1)              # never longer than 12 s
+        agent.coach_duree = 8.
+        for champ, valeur in (("fige", 3), ("tour", True), ("rupture_t", 14.5)):
+            ancien = getattr(agent, champ)
+            setattr(agent, champ, valeur)
+            assert not agent._espacer(15.), champ                             # stuck, turns, a new screen: at once
+            setattr(agent, champ, ancien)
+        agent.etat_coach, agent.etat_coach_t = "menu", 10.
+        assert not agent._espacer(15.)
+        agent.etat_coach = "playing"
+        agent._demander_coach(info, 15.4, "", "cle", True)                    # an audit is never put off
+        attendre_coach(agent)
+        assert len(faux.corps) == appels+1
+        agent.routage = False
+        assert not agent._espacer(15.)
+    finally:
+        agent.fermer()
+
+
+def test_fin_d_appel_du_coach_mesuree_a_la_reception():
+    env = Arene28()
+    agent, faux = agent28(acteur="hold ArrowRight 300", grille=False, pilotes=False)
+    try:
+        assert agent.coach_fin_t is None
+        _, retour = jouer28(agent, env, 1)
+        attendre_coach(agent)
+        assert agent.coach_fin_t is None                     # the reply is there, not yet received
+        jouer28(agent, env, 2, t0=.2, retour=retour)
+        assert agent.coach_fin_t == .2 and 0. <= agent.coach_duree <= .21      # measured in game time, at reception
+    finally:
+        agent.fermer()
+
+
+# ---- the transition model of still screens ----
+
+def _ecran(valeurs=()):
+    gris = np.full((250, 400), 40, np.uint8)
+    for (r, c), v in dict(valeurs).items():
+        gris[r*10:(r+1)*10, c*10:(c+1)*10] = v
+    return gris
+
+
+def _vue(gris, change=()):
+    cellules = np.zeros((ROWS26, COLS26), bool)
+    for r, c in change:
+        cellules[r, c] = True
+    return SimpleNamespace(cellules=cellules, rupture=False,
+                           vision=SimpleNamespace(gris=gris, mapper=SimpleNamespace(roi_analyse=lambda: (0, 0, 400, 250))))
+
+
+class Fil28:
+    """An observation every 12 frames; a command sent at one takes effect at the next (the harness says so) and
+    its result shows at the one after."""
+
+    def __init__(self, echo, gris):
+        self.echo, self.frame, self.gris, self.attente = echo, 0, gris, None
+        self.voir()
+        self.voir()
+
+    def voir(self, change=()):
+        effet = self.frame if self.attente else None
+        self.echo.voir(_vue(self.gris, change), self.frame, effet)
+        self.attente = False
+        self.frame += 12
+
+    def jouer(self, commande, apres=None):
+        """Send a command at this observation; `apres`: the screen once it has played."""
+        self.echo.jouer(commande, 3)
+        self.attente = True
+        self.voir()                                          # it takes effect now: this picture does not show it
+        if apres is not None:
+            self.gris = apres
+
+
+def test_echo_juge_chaque_commande_sur_la_difference_reelle():
+    echo = Echo28()
+    a, b = _ecran(), _ecran({(5, 5): 200})
+    fil = Fil28(echo, a)
+    assert echo.etat is not None and echo.verdicts() == {} and echo.texte() == ""
+    for fois in (1, 2):
+        fil.jouer("tap ArrowLeft")
+        assert not echo.sterile("tap ArrowLeft")             # in flight: its result is not seen yet
+        fil.voir()
+        assert echo.verdicts() == {"tap arrowleft": "none"}
+        assert echo.sterile("tap ArrowLeft") == (fois >= ECHO_STERILE28)      # refused only when verified twice
+    fil.jouer("tap ArrowUp", apres=b)                        # the screen really changes
+    assert not echo.sterile("tap ArrowLeft")                 # something that may change the screen is on its way
+    fil.voir()
+    assert echo.verdicts() == {} and not echo.sterile("tap ArrowLeft")       # another screen: nothing is known here
+    fil.jouer("tap ArrowDown", apres=a)
+    fil.voir()
+    assert echo.verdicts() == {"tap arrowleft": "none", "tap arrowup": "moved"}
+    assert echo.sterile("tap ArrowLeft") and echo.essayee("tap ArrowUp") and not echo.essayee("tap ArrowRight")
+    assert "tap arrowleft -> nothing" in echo.texte() and "seen 2 times" in echo.texte()
+    fil.jouer("tap ArrowUp", apres=b)
+    fil.voir()
+    assert echo.verdicts() == {"tap arrowdown": "back"}       # from b, down led back to a screen seen before
+    assert echo.transitions[(echo._signature(a, (0, 0, 400, 250)), "tap arrowup")][0] == "back"
+    bilan = echo.bilan()
+    assert bilan["etats"] == 2 and bilan["verdicts_none"] == 2 and bilan["verdicts_back"] == 2 and bilan["verdicts_moved"] == 1
+
+
+def test_echo_ne_juge_pas_ce_qu_il_ne_peut_pas_attribuer():
+    echo = Echo28()
+    a, b = _ecran(), _ecran({(5, 5): 200})
+    Fil28(echo, a)                                           # observations at frames 0 and 12
+    echo.jouer("tap ArrowUp", 3)
+    echo.voir(_vue(a), 24, 24)                               # it takes effect at frame 24
+    echo.jouer("tap ArrowLeft", 3)
+    echo.voir(_vue(b, [(5, 5)]), 36, 36)                     # the screen still moves when the next one takes effect
+    echo.voir(_vue(b), 48)
+    echo.voir(_vue(b), 60)
+    assert echo.compte["non_juges"] == 2 and echo.transitions == {}          # neither can be told from the other
+    sans = Echo28()                                          # a harness that does not say when an input took effect:
+    sans.voir(_vue(a), 0)                                    # the observation after the send is taken for it
+    sans.jouer("tap ArrowLeft", 3)
+    sans.voir(_vue(a), 12)
+    sans.voir(_vue(a), 24)
+    assert sans.verdicts() == {"tap arrowleft": "none"}
+
+
+def test_echo_laisse_les_cellules_animees_hors_des_signatures():
+    echo = Echo28()
+    a = _ecran()
+    fil = Fil28(echo, a)
+    for k in range(4):                                       # a clock ticks with no input at all
+        fil.frame += 60
+        fil.gris = _ecran({(0, 39): 60+20*k})
+        fil.voir(change=[(0, 39)])
+    assert echo.jokers[0, 39] and echo.jokers.sum() == 1 and echo.bilan()["jokers"] == 1
+    fil.gris = _ecran({(0, 39): 250})
+    fil.voir()
+    avant = echo.etat
+    fil.jouer("click 500 500", apres=_ecran({(0, 39): 10}))  # only the clock moved
+    fil.voir(change=[(0, 39)])
+    assert echo.etat == avant and echo.verdicts() == {"click 500 500": "none"}       # the joker matches any value
+    seul = Echo28()                                          # one late effect of a move is not an animation:
+    fil = Fil28(seul, a)                                     # the cell stays in the signatures
+    fil.frame += 60
+    fil.gris = _ecran({(7, 7): 200})
+    fil.voir(change=[(7, 7)])
+    assert not seul.jokers.any()
+
+
+def test_echo_reste_vide_sur_un_ecran_vif():
+    echo = Echo28()
+    rng = np.random.default_rng(3)
+    for k in range(12):
+        cellules = rng.random((ROWS26, COLS26)) < .5                          # half the screen moves by itself
+        echo.voir(SimpleNamespace(cellules=cellules, rupture=False, vision=SimpleNamespace(
+            gris=rng.integers(0, 255, (250, 400), dtype=np.uint8), mapper=SimpleNamespace(roi_analyse=lambda: (0, 0, 400, 250)))),
+            100*k)
+    assert echo.etat is None and echo.transitions == {} and not echo.jokers.any() and echo.vif
+    assert echo.verdicts() == {} and not echo.sterile("hold ArrowRight 400") and ECHO_JOKER28 == .15
+    assert echo.bilan()["ecrans_vifs"] == 1
+
+
+class Cases28:
+    """400x250, a still screen: a cursor on a row of five cells, the middle one first. ArrowRight and ArrowLeft
+    move it, the other keys do nothing, and the walls stop it."""
+
+    def __init__(self, case=2):
+        self.case, self.joues = case, []
+
+    def image(self):
+        img = np.empty((250, 400, 3), np.uint8)
+        img[:] = (30, 30, 40)
+        for k in range(5):
+            img[100:150, 40+64*k:90+64*k] = (90, 90, 110)
+        img[110:140, 50+64*self.case:80+64*self.case] = (250, 220, 90)
+        return img
+
+    def obs(self, t, retour=None):
+        data = jpeg(self.image(), 95)
+        return SimpleNamespace(image=data, elapsed_s=t, program_left_s=0., held={"keys": [], "buttons": []},
+                               last_action=retour or {"ok": True}, frames=[(round(t-.05*k, 2), data) for k in (3, 2, 1, 0)],
+                               frame=int(round(t*20)),
+                               info={"width": 400, "height": 250, "fps": 20, "grid_frames": 4, "remaining_s": max(0., 600.-t),
+                                     "controls": "The Left and Right keys move the cursor.", "description": "Reach the last cell."})
+
+    def appliquer(self, action):
+        touches = []
+        if action.tool == "press_key":
+            touches = [action.params["key"]]
+        elif action.tool == "sequence":
+            touches = [s["keys"][0] for s in action.params["steps"] if s.get("keys") and s["duration_frames"]][:1]
+        for touche in touches:
+            self.joues.append(touche)
+            self.case = max(0, min(4, self.case+(touche == "ArrowRight")-(touche == "ArrowLeft")))
+        return {"ok": True}
+
+
+def test_agent_ne_rejoue_pas_une_commande_verifiee_sterile_sur_cet_ecran():
+    env = Cases28()
+    agent, faux = agent28(acteur="tap ArrowUp", pilotes=False, echo=True, grille=False)
+    try:
+        jouer28(agent, env, 60)
+        stats = agent.statistiques
+        assert agent.echo.bilan()["verdicts_none"] >= 2 and stats["echo_vetos28"] >= 1, agent.echo.bilan()
+        assert any("TRANSITIONS verified from this exact screen" in t and "tap arrowup -> nothing" in t
+                   for t in textes(faux, "actor"))
+        assert agent.bilan28()["phase28"]["echo"]["etats"] >= 1
+    finally:
+        agent.fermer()
+    sans = Cases28()
+    agent, _ = agent28(acteur="tap ArrowUp", pilotes=False, echo=False, grille=False)
+    try:
+        jouer28(agent, sans, 60)
+        assert agent.echo is None and agent.statistiques["echo_vetos28"] == 0
+        assert sans.joues.count("ArrowUp") > env.joues.count("ArrowUp")      # without the model it is replayed more
+    finally:
+        agent.fermer()
+
+
+def test_un_coup_qui_a_marche_ailleurs_remplace_le_coup_sterile():
+    env = Cases28()
+    suite = ["tap ArrowRight"]+["tap ArrowLeft"]*60
+    agent, _ = agent28(acteur=tourner(suite), pilotes=False, echo=True, grille=False)
+    try:
+        jouer28(agent, env, 110)
+        assert agent.statistiques["echo_vetos28"] >= 1 and agent.statistiques["echo_substitutions28"] >= 1
+        assert env.joues.count("ArrowRight") >= 2                             # against the left wall, the move that worked
+    finally:                                                                  # elsewhere was played instead
+        agent.fermer()
+
+
+# ---- what is assembled, what is frozen, what the campaigns play ----
+
+def test_source_assemblee_des_bras_28_sans_doublon_et_reference_27_final_intacte():
+    import ast
+    import hashlib
+    from notebooks.generer_phase27 import MOTEUR_A27, code_bras27
+    from notebooks.generer_phase28 import BRAS28, FINAL28, MODULES28, code_bras28
+
+    sources = {bras: code_bras28(bras) for bras in (*BRAS28, "28-final")}
+    assert sources["28-final"] == sources[FINAL28] and sources["28-core"] != sources["28-full"]
+    assert "api=False, echo=False" in sources["28-core"] and "api=True, echo=True" in sources["28-full"]
+    assert MODULES28 == ("vision_api28.py", "phase28.py") and FINAL28 in BRAS28
+    for source in sources.values():
+        arbre = ast.parse(source)
+        assert not any(isinstance(n, ast.ImportFrom) and (n.module or "").startswith(("agent", "notebooks", "evaluation"))
+                       for n in ast.walk(arbre))
+        noms = Counter(n.name for n in arbre.body if isinstance(n, (ast.FunctionDef, ast.ClassDef)))
+        assert {k for k, v in noms.items() if v > 1} == set()
+        assert source.count("class AgentPhase28(AgentPhase27)") == 1 and source.count("class AgentPhase27(AgentPhase21)") == 1
+        assert "class Agent(AgentPhase28)" in source and "class Agent(AgentPhase27)" not in source
+        espace = {}
+        exec(compile(source, "phase28-agent.py", "exec"), espace)
+        agent = espace["Agent"](espace["Client27"](ouvrir=serveur27()))
+        assert agent.pilotes and agent.bouclier is None and hasattr(agent, "bilan28")
+        agent.fermer()
+    # the duel's reference is the source that was submitted for Phase 27, to the byte
+    assert hashlib.sha256(code_bras27("27-final").encode()).hexdigest() == (
+        "38b273c5f95a9d6157cf3d7a4db308e04c096fb1a346d54fbc39e680f2d791e4")
+    assert MOTEUR_A27["remplacer"]["--context-length"] == ["65536"]
+
+
+def test_fichiers_des_phases_precedentes_non_touches_par_la_phase_28():
+    import subprocess
+    from pathlib import Path
+    racine = Path(__file__).resolve().parents[1]
+    figes = ["agent/phase10.py", "agent/phase11.py", "agent/phase14b.py", "evaluation/score_public_phase13.py",
+             "evaluation/phase14_banc.py", *(f"agent/phase{n}.py" for n in (21, 22, 23, 24, 25, 26, 27)), "agent/phase26b.py",
+             "agent/grille26.py", "agent/repl26.py", "agent/vision26.py", "agent/controle26.py", "agent/hud_ocr26.py",
+             "agent/final23.py", "agent/final24.py", "agent/perception25.py", "agent/memoire25.py",
+             "agent/codepolicy27.py", "agent/prolong27.py", "agent/reflex27.py", "notebooks/generer_phase27.py",
+             "evaluation/openjam27.py"]
+    try:
+        sortie = subprocess.run(["git", "diff", "--name-only", "3539d44", "--", *figes], cwd=racine, capture_output=True,
+                                text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        pytest.skip("git is not available here")
+    if sortie.returncode:
+        pytest.skip("the reference revision is not in this checkout")
+    assert sortie.stdout.split() == []
+
+
+def test_aucune_regle_propre_a_un_jeu_dans_les_modules_de_la_phase_28():
+    from pathlib import Path
+    from evaluation.banc_elargi22 import JEUX_CORE22
+    from evaluation.openjam27 import ECHANTILLON27
+    from evaluation.openjam28 import ECHANTILLON28
+    racine = Path(__file__).resolve().parents[1]
+    texte = "".join((racine/"agent"/nom).read_text(encoding="utf-8") for nom in ("phase28.py", "vision_api28.py")).lower()
+    interdits = {*JEUX_CORE22, *ECHANTILLON27, *ECHANTILLON28, "asteroid_capitalist", "blarglike", "cavebots", "off_line"}
+    assert not [nom for nom in interdits if nom.lower() in texte or nom.lower().replace("_", " ") in texte]
+    assert "todo" not in texte and "placeholder" not in texte and "notimplemented" not in texte
+
+
+# ---- the bench of twenty games and the campaigns ----
+
+def test_banc_de_vingt_jeux_note_sans_plafond():
+    from evaluation.openjam27 import ECHANTILLON27
+    from evaluation.openjam28 import CALIBRATION28, ECHANTILLON28, notation28, score28
+
+    assert len(ECHANTILLON28) == len(set(ECHANTILLON28)) == 20 and set(CALIBRATION28) == set(ECHANTILLON28)
+    plafonnes = {"pulse", "gauntlet_13c", "cat_out", "backspace_figadore", "radius_raid", "starship_toggle", "roads",
+                 "rainbow_dash", "stay_off_the_line"}          # where 27-full reached the test set's ceiling
+    assert not plafonnes & set(ECHANTILLON28) and "falling_down" not in ECHANTILLON28 and "off_line" not in ECHANTILLON28
+    assert set(ECHANTILLON28) & set(ECHANTILLON27) == {"far_from_ground_control", "terraform", "glitched_15",
+                                                       "rainbow_right_there", "unicorn_castle_defense"}
+    assert all(repos >= 0. and hasard >= 0. for repos, hasard in CALIBRATION28.values())
+    terre = notation28("terraform", {"reference": 83., "idle": 0.})          # random input did better here than there
+    assert terre == {"reference": 89., "idle": 0., "source": "random input, 180 s, best of two seeds"}
+    assert notation28("bridge_the_gap", {"reference": 3., "idle": 0.})["source"] == "test set reference"
+    assert notation28("nine_lives", None) is None and notation28("theos_escape", None) is None    # nothing ever scored
+    seul = notation28("rainbow_right_there", None)           # a game that scores by itself: twice what idle gets
+    assert seul["reference"] == 2*seul["idle"] > 0 and "by itself" in seul["source"]
+    assert sum(notation28(j, None) is not None or CALIBRATION28[j] == (0., 0.) for j in ECHANTILLON28) == 20
+    assert score28(89., terre) == (.5, 1.) and score28(267., terre) == (.75, 3.) and score28(0., terre) == (0., 0.)
+    assert .98 < score28(8900., terre)[0] < 1.                                # no ceiling to reach
+    assert score28(None, terre) == (None, None) and score28(5., None) == (None, None)
+    sous = notation28("hyperspace", {"reference": 16., "idle": 7.})
+    assert score28(sous["idle"]-1., sous)[0] == 0. and score28(sous["idle"]-1., sous)[1] < 0.    # under idle: 0, ratio kept
+
+
+def test_plans_des_campagnes_28_et_analyse_d_un_duel():
+    import json
+    from evaluation.analyse_phase28 import analyser
+    from evaluation.bench_hf_rtx6000 import CAMPAIGNS28, JAM_S27, plan
+    from evaluation.openjam28 import ECHANTILLON28
+
+    jeux = {jeu: {} for jeu in ECHANTILLON28}
+    bras = ("27-final", "28-core", "28-full")
+    duel = plan({"campaign": "28-jam", "arms": {b: "" for b in bras}, "games": jeux}, False)
+    assert len(duel) == 60 and all(d == JAM_S27 == 180 for *_, d in duel)
+    assert {(b, j) for b, j, _, _ in duel} == {(b, j) for b in bras for j in jeux}
+    assert [duel[3*n][0] for n in range(4)] == ["27-final", "28-core", "28-full", "27-final"]   # the first arm turns
+    banc = {j: {} for j in ("esquive20", "donjon20", "caisses20", "menus20", "tir20", "inverse20", "plateforme22",
+                            "salles22", "atelier22")}
+    coeur = plan({"campaign": "28-mcore", "arms": {"28-final": ""}, "games": banc}, False)
+    assert len(coeur) == 36 and {g for _, _, g, _ in coeur} == {40507, 40508, 40509, 40510}
+    with pytest.raises(ValueError):
+        plan({"campaign": "28-public", "arms": {"28-final": ""}, "games": banc}, False)
+    assert CAMPAIGNS28 == ("28-jam", "28-mcore", "28-public")
+
+
+def test_analyse_d_un_duel_trois_lectures_et_ecarts_apparies(tmp_path):
+    import json
+    from evaluation.analyse_phase28 import analyser, genre_tour
+
+    stats = {"statistiques": {"pas_pilote27": 10, "pas_delegue27": 0}, "pilotage": {"compte": {}, "joueur_suivi": False}}
+    plein = {**stats, "phase28": {"perception": {"joueur_t": 4.2, "joueur_suivi": True, "part_joueur": .8, "cpu_ms_p50": 3.,
+                                                 "cpu_ms_p95": 6.}, "etalon": {}, "echo": {"etats": 2}}}
+    episodes = []
+    for jeu, bruts in (("a", (10., 20., 40.)), ("b", (0., 0., 3.)), ("c", (5., 5., None))):
+        for bras, brut in zip(("27-final", "28-core", "28-full"), bruts):
+            episodes.append({"bras": bras, "jeu": jeu, "graine": 1, "decisions": 100, "refus_sdk": 0, "exceptions": 0,
+                             "score_local": {"raw": brut}, "stats": plein if bras.startswith("28") else stats})
+    (tmp_path/"duel.json").write_text(json.dumps({"revision": "x", "episodes": episodes}), encoding="utf-8")
+    (tmp_path/"jeux.json").write_text(json.dumps({
+        "a": {"genre": "Action", "scoring": {"reference": 20., "idle": 0.}, "scoring28": {"reference": 20., "idle": 0.}},
+        "b": {"genre": "Puzzle", "scoring": None, "scoring28": None},
+        "c": {"genre": "Puzzle", "scoring": None, "scoring28": {"reference": 5., "idle": 0.}}}), encoding="utf-8")
+    a = analyser(tmp_path)
+    assert a["reference"] == "27-final" and a["par_jeu"]["a"]["28-full"]["score28"] == pytest.approx(2/3)
+    assert a["par_jeu"]["a"]["28-full"]["score_jeu_de_test"] == 1. and a["par_jeu"]["a"]["27-final"]["part"] == .25
+    assert a["par_jeu"]["b"]["28-full"] == {"brut": 3., "score28": None, "rapport": None, "score_jeu_de_test": None, "part": 1.}
+    assert a["par_jeu"]["c"]["28-full"]["part"] is None           # a game one arm has no number for is not compared
+    assert a["resume"]["28-full"]["jeux"] == {"score28": 1, "score_jeu_de_test": 1, "part": 2}
+    assert a["duels"]["28-full vs 27-final (part)"]["moyenne"] == pytest.approx((.75+1.)/2)
+    assert a["duels"]["28-full vs 28-core (brut)"] == {"gagnes": 2, "egaux": 0, "perdus": 0, "paires": 2}
+    assert a["duels"]["28-core vs 27-final (brut)"] == {"gagnes": 1, "egaux": 2, "perdus": 0, "paires": 3}
+    assert a["activite"]["28-full"]["perception"]["joueur_nomme"] == 3 and a["activite"]["27-final"]["perception"] is None
+    assert a["activite"]["28-core"]["part_pilote"] == .1 and a["par_genre"]["part"]["28-full"] == {"Action": 1., "Puzzle": 1.}
+    tour = lambda texte, pense=True: {"messages": [{"content": [{"type": "text", "text": texte}]}], "thinking": pense}
+    assert genre_tour(tour("x AUDIT: y")) == "audit" and genre_tour(tour("ROUTINE CHECK: z")) == "routine"
+    assert genre_tour(tour("MODE turns: only")) == "tour" and genre_tour(tour("t", False)) == "direct"
+    assert genre_tour(tour("Game time: 3 s")) == "plein"
