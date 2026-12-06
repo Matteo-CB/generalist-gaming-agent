@@ -1,6 +1,7 @@
 """Launch a bounded 125B campaign from a clean, committed revision."""
 import argparse
 import hashlib
+from datetime import datetime
 import json
 from math import ceil
 import os
@@ -21,7 +22,7 @@ CAMPAGNES = {"23-cycle1":180, "23-cycle2":210, "24-smoke":25, "24-cycle1":210,
              "26-smoke":25, "26-cycle1":210, "26-cycle2":215, "26-public":25,
              "26b-smoke":25, "26b-cycle1":210, "26b-cycle2":220, "26b-public":25,
              "27-micro":32, "27-jam":185, "27-mcore":95, "27-public":65,
-             "28-jam":215, "28-mcore":95, "28-public":65}
+             "28-jam":215, "28-mcore":95, "28-public":65, "28-confirm":112}
 
 
 def reservation25(api, chemin, tarif):
@@ -30,8 +31,12 @@ def reservation25(api, chemin, tarif):
     ident=re.search(r"\bid=([0-9a-f]{24})\b",recu.get("launch_output",""))
     if ident:
         job=api.inspect_job(job_id=ident[1])
-        if job.finished_at and job.started_at:
-            duree=max(0.,(job.finished_at-job.started_at).total_seconds())
+        fin=job.finished_at
+        if fin is None and recu.get("annule_utc") and str(job.status.stage).lower() in {"canceled","cancelled"}:
+            # the API keeps no end time for a cancelled job: the receipt holds the time its cancel was sent
+            fin=datetime.fromisoformat(recu["annule_utc"])
+        if fin and job.started_at:
+            duree=max(0.,(fin-job.started_at).total_seconds())
             # Settle a completed run conservatively to its next billing minute plus one.
             taux=tarif+(.01/60 if recu.get("port_prive") else 0.)
             return min(reserve,(ceil(duree/60)+1)*taux)

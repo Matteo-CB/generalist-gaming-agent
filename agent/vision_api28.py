@@ -56,6 +56,7 @@ SONDE_ETALON_MS28 = 400          # a suspected family is probed: each key not pr
                                  # (a proof asks six pushes of the key alone: eight frames give them at once) ...
 SONDES_ETALON28 = 3              # ... at most this many times a game ...
 SONDE_ETALON_S28 = 4.            # ... this many seconds apart (the proofs of one probe need 1.6 s to settle)
+SONDE_VAINE_S28 = 30.            # ... and this many after a probe that proved no key
 ECHO_JOKER28 = .15               # share of the cells that may be animated; beyond, the screen is live
 ECHO_OISIF28 = 50                # frames after the last input before a change counts as animation (2.5 s)
 ECHO_ANIME28 = 3                 # such changes of one cell, at three observations, before it becomes a joker
@@ -311,7 +312,7 @@ class Etalon28:
         self.retirees = set()
         self.accords = {}                                    # translated key -> its last lone pushes, True = as proven
         self.vu_f = -1
-        self.sondes, self.sonde_t = Counter(), -1e9
+        self.sondes, self.sonde_t, self.sonde_preuves = Counter(), -1e9, -1
         self.compte = Counter()
 
     def juger(self, causal):
@@ -391,9 +392,13 @@ class Etalon28:
         key of the family is suspected (a proof, or three pushes measured, name another direction) while no
         table is open: the pushes of ordinary play mix keys, and the proofs then come too late in a short
         game (measured: one proof in sixty seconds of mixed inputs). Only the keys not proven yet are pressed,
-        three times a game at most; on a game with plain keys a wrong suspicion costs 1.6 s of input and opens
-        nothing."""
+        three times a game at most. A probe that proved no key is not tried again for thirty seconds:
+        measured on twenty web games with plain keys, a jump, gravity or a slope raised the suspicion in
+        eleven of the fourteen games whose player was known, the probe proved nothing and came back twice
+        within eight seconds - 4.8 s of blind input a game, and no table opened."""
         if causal.avatar is None or causal.rotation or t-self.sonde_t < SONDE_ETALON_S28:
+            return ""
+        if len(causal.preuves) <= self.sonde_preuves and t-self.sonde_t < SONDE_VAINE_S28:
             return ""
         for i, famille in enumerate(FAMILLES28):
             if i in self.tables or i in self.retirees or self.sondes[i] >= SONDES_ETALON28:
@@ -403,7 +408,7 @@ class Etalon28:
                 mesure = sens26(causal.W.get(k, (0., 0.))) if causal.n.get(k, 0) >= 3 else None
                 if (prouve is not None and prouve != AXES26[k]) or (prouve is None and mesure not in (None, AXES26[k])):
                     self.sondes[i] += 1
-                    self.sonde_t = t
+                    self.sonde_t, self.sonde_preuves = t, len(causal.preuves)
                     self.compte["sondes"] += 1
                     return "; ".join(f"hold {touche} {SONDE_ETALON_MS28}" for touche in famille
                                      if touche not in causal.preuves or len(causal.preuves) >= len(famille))

@@ -55,8 +55,11 @@ CAMPAIGNS27 = ("27-micro", "27-jam", "27-mcore", "27-public")
 MICRO27 = (("27-clean", 120), ("27-natif", 120), ("27-bouclier", 120))
 JAM_S27 = 180
 # Phase 28: the duel on twenty real web games that the Phase 27 arms did not saturate (27-final against the
-# two arms of this phase), the nine bench games, and the model served alone for the public games.
-CAMPAIGNS28 = ("28-jam", "28-mcore", "28-public")
+# two arms of this phase), the nine bench games, and the model served alone for the public games. After the
+# duel, one confirmation job for the corrected 28-final: the twenty web games once (read against the duel's
+# 27-final episodes, same seed), then the nine bench games on the first two seeds (read against the Phase 27
+# run on the same seeds), under a single engine start.
+CAMPAIGNS28 = ("28-jam", "28-mcore", "28-public", "28-confirm")
 
 
 def digest(data):
@@ -186,12 +189,13 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
     specs = {jeu: {**({**JEUX20, **JEUX22}[jeu]),
                    "entry": f"{'jeux_banc22' if jeu in JEUX22 else 'jeux_banc20'}/{jeu}/index.html"}
              for jeu in JEUX_CORE22}
-    if campaign in ("27-micro", "27-jam", "28-jam"):        # real web games, prepared by evaluation.openjam27
-        from evaluation.openjam27 import fichiers as fichiers_openjam
+    if campaign in ("27-micro", "27-jam", "28-jam", "28-confirm"):       # real web games, prepared by
+        from evaluation.openjam27 import fichiers as fichiers_openjam     # evaluation.openjam27
 
         if openjam is None:
             raise ValueError("This campaign needs the folder of prepared jam games")
-        contenu, specs = fichiers_openjam(openjam)
+        contenu, jam = fichiers_openjam(openjam)
+        specs = {**jam, **specs} if campaign == "28-confirm" else jam
         fichiers.update(contenu)
         fichiers["openjam27.py"] = (racine/"evaluation"/"openjam27.py").read_bytes()
     meta = {"revision": revision, "arms": {b: digest(c.encode()) for b,c in codes.items()},
@@ -623,6 +627,11 @@ def plan(manifest, smoke):
         arms = tuple(manifest["arms"])
         return [(arms[(n+k) % len(arms)], jeu, SEEDS[0], JAM_S27)
                 for n, jeu in enumerate(manifest["games"]) for k in range(len(arms))]
+    if campaign == "28-confirm":                            # the web games first: they are the ones that lost
+        web = [jeu for jeu, spec in manifest["games"].items() if spec.get("http")]
+        banc = [jeu for jeu, spec in manifest["games"].items() if not spec.get("http")]
+        return ([("28-final", jeu, SEEDS[0], JAM_S27) for jeu in web]
+                + [("28-final", jeu, graine, SECONDS) for graine in SEEDS for jeu in banc])
     if campaign == "26b-smoke":
         return [(bras, jeu, SEEDS[0], SECONDS) for bras, jeu in SMOKE26B]
     if campaign == "24-smoke":

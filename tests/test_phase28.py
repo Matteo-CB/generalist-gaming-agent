@@ -22,6 +22,7 @@ from agent.phase28 import BREF28, CHARGE28, ROUTINE_COTE28, ROUTINE_NATIF28, SOU
 from agent.prolong27 import F_SCORE27
 from agent.vision26 import COLS26, ROWS26
 from agent.vision_api28 import (CONSIGNE28, ECHO_JOKER28, ECHO_STERILE28, ETALON_ACCORD28, ETALON_MIN28, MARQUES_MAX28,
+                                SONDE_VAINE_S28,
                                 Bac28, Echo28, Etalon28, Perception28, Pilotage28, marquer28, marques28, resoudre28,
                                 texte_marques28, valider28)
 from tests.test_phase26a import _monde
@@ -423,10 +424,11 @@ def test_sonde_d_etalonnage_quand_une_touche_est_soupconnee_deux_fois_au_plus():
     programme = etalon.sonde(causal, 5.)
     assert programme == "hold ArrowLeft 400; hold ArrowRight 400; hold ArrowUp 400; hold ArrowDown 400"
     assert [o.touches for o in lire21(programme)] == [("ArrowLeft",), ("ArrowRight",), ("ArrowUp",), ("ArrowDown",)]
-    assert etalon.sonde(causal, 7.) == "" and etalon.sonde(causal, 9.1) == programme      # four seconds apart
-    causal.preuves = {"ArrowLeft": (-1, 0), "ArrowUp": (-1, 0)}       # two proofs since: the others are pressed
-    assert etalon.sonde(causal, 14.) == "hold ArrowRight 400; hold ArrowDown 400"
-    assert etalon.sonde(causal, 20.) == "" and etalon.compte["sondes"] == 3             # three times a game at most
+    assert etalon.sonde(causal, 7.) == "" and etalon.sonde(causal, 9.1) == ""             # it proved nothing: not again
+    assert SONDE_VAINE_S28 == 30. and etalon.sonde(causal, 35.1) == programme            # before thirty seconds
+    causal.preuves = {"ArrowLeft": (-1, 0), "ArrowUp": (-1, 0)}       # two proofs since: the others are pressed,
+    assert etalon.sonde(causal, 37.) == "" and etalon.sonde(causal, 39.2) == "hold ArrowRight 400; hold ArrowDown 400"
+    assert etalon.sonde(causal, 80.) == "" and etalon.compte["sondes"] == 3             # three times a game at most
     causal.preuves = {}
     autre = Etalon28()
     causal.preuves = {"d": (-1, 0)}                          # one proof in the other family: that family is probed
@@ -905,6 +907,33 @@ class Cases28:
         return {"ok": True}
 
 
+def test_etape_de_depart_pas_rejouee_sur_un_ecran_qui_est_celui_du_jeu():
+    from agent.phase21 import PATIENCE21
+    env = Panneau28()                                        # a still panel: every frame shows the opening layout
+    agent, faux = agent28(acteur="wait 200", grille=False, pilotes=False,
+                          coach=COACH_JOUE.replace("STATE: playing", "STATE: unknown"))
+    try:
+        image = Image.open(io.BytesIO(env.obs(0.).image)).convert("RGB")
+        agent.pas = 1                                        # (an odd step: the start step waits for its last input)
+        assert agent._depart(image, 0.) == [] and agent.sur_ouverture and not agent.ouverture_jeu
+        assert agent._depart(image, PATIENCE21+.2) is None and agent.ouverture_jeu        # ten seconds changed nothing
+        autre = Image.new("RGB", image.size, (200, 30, 30))
+        assert agent._depart(autre, 20.) is None and not agent.sur_ouverture
+        avant = agent.statistiques["depart21"]
+        assert agent._depart(image, 21.) is None             # back on that layout: the model keeps the game
+        assert agent.statistiques["departs_evites28"] == 1 and agent.statistiques["depart21"] == avant
+        assert agent.modele_joue and agent.etat_semantique == "PLAYING"
+        agent._depart(autre, 22.)
+        agent.etat_coach, agent.etat_coach_t = "over", 22.   # the coach reads a game over: the start step again
+        assert agent._depart(image, 23.) == [] and agent.etat_semantique == "MENU"
+        agent._depart(autre, 50.)
+        assert agent._depart(image, 51.) is None             # its reading is thirty seconds old: no more
+        agent._nouvelle()
+        assert not agent.ouverture_jeu                       # a new game starts on its own opening screen
+    finally:
+        agent.fermer(0.)
+
+
 def test_controleur_ecrit_sans_son_etiquette_code_est_lu():
     from agent.codepolicy27 import source27
     from agent.vision_api28 import etiqueter28
@@ -1070,7 +1099,13 @@ def test_plans_des_campagnes_28_et_analyse_d_un_duel():
     assert len(coeur) == 36 and {g for _, _, g, _ in coeur} == {40507, 40508, 40509, 40510}
     with pytest.raises(ValueError):
         plan({"campaign": "28-public", "arms": {"28-final": ""}, "games": banc}, False)
-    assert CAMPAIGNS28 == ("28-jam", "28-mcore", "28-public")
+    assert CAMPAIGNS28 == ("28-jam", "28-mcore", "28-public", "28-confirm")
+    web = {jeu: {"http": True} for jeu in jeux}
+    confirme = plan({"campaign": "28-confirm", "arms": {"28-final": ""}, "games": {**web, **banc}}, False)
+    assert len(confirme) == 20+18 and {b for b, *_ in confirme} == {"28-final"}
+    assert [(j, g, d) for _, j, g, d in confirme[:20]] == [(j, 40507, 180) for j in jeux]      # the duel's seed and length
+    assert {(j, g) for _, j, g, _ in confirme[20:]} == {(j, g) for j in banc for g in (40507, 40508)}
+    assert all(d == 120 for *_, d in confirme[20:])
 
 
 def test_analyse_d_un_duel_trois_lectures_et_ecarts_apparies(tmp_path):

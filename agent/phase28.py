@@ -67,7 +67,7 @@ class AgentPhase28(AgentPhase27):
             "perceptions28", "erreurs_perception28", "touches_traduites28", "marques_montrees28", "clics_marques28",
             "marques_inconnues28", "marques_mortes28", "coach28_routines", "coach28_reduits", "coach28_reports",
             "coach28_moyens", "coach28_audits", "echo_vetos28", "echo_substitutions28", "sondes_etalon28",
-            "sondes_joueur28", "codes_etiquetes28")})
+            "sondes_joueur28", "codes_etiquetes28", "departs_evites28")})
 
     # ---- a game ----
     def _nouvelle(self):
@@ -82,6 +82,7 @@ class AgentPhase28(AgentPhase27):
         self.souris = True
         self.famille = None                                  # the direction keys the controls name: arrows or WASD
         self.sondes_joueur, self.sonde_joueur_t = 0, -1e9
+        self.ouverture_jeu = False                           # the opening screen's layout is the game's own
         self.marques_mortes, self.marques_nommees = {}, []
         self.coach_fin_t, self.coach_duree, self.reporte = None, 0., False
         if self.pilotes and self.api:
@@ -96,6 +97,29 @@ class AgentPhase28(AgentPhase27):
             except Exception:
                 self.statistiques["erreurs_perception28"] += 1
         return action
+
+    # ---- the start step ----
+    def _depart(self, image, t):
+        """The start step of the loop (keys and clicks that may start a game, while the frame shows the layout
+        of the opening screen), kept for screens that are menus. Many games keep that layout while they are
+        played - a clicker's panel, a board, a HUD - and each time the frame came back to it the step took
+        the game from the model for up to ten seconds. Measured on twenty web games, every arm: 15 to 18 %
+        of the decisions, in seven games (100 s of 180 on a shop game whose score was then the idle score;
+        sweeps of blind clicks on two puzzles), most stays ending at the ten seconds that say the start
+        inputs do not leave this screen. So once a stay has ended that way, or the coach has read that
+        screen as a game in play, the layout is the game's own and the model keeps playing on it; the step
+        comes back only while the coach reads a menu or a game over."""
+        ops = super()._depart(image, t)
+        if ops is None:
+            if self.sur_ouverture and self.modele_joue:
+                self.ouverture_jeu = True
+            return None
+        if self.ouverture_jeu and not (self.etat_coach in MENU27 and t-self.etat_coach_t <= 20.):
+            self.modele_joue, self.etat_semantique = True, "PLAYING"
+            self.statistiques["depart21"] -= 1
+            self.statistiques["departs_evites28"] += 1
+            return None
+        return ops
 
     # ---- what code measures, every decision ----
     def _percevoir28(self, info, t):
