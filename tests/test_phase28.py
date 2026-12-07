@@ -1655,6 +1655,10 @@ def test_notebook_de_banc_kaggle_les_deux_bras_cote_a_cote(tmp_path):
     assert trois["bras"]["28-net"] == bilan["bras"]["28-final"] != trois["bras"]["28-full"]      # 28-final: no API
     with pytest.raises(ValueError):
         preparer_banc28(modele, tmp_path/"autre", "abcdef0", "public", (40507,), bras=("27-final", "26b-final"))
+    un = preparer_banc28(modele, tmp_path/"un", "abcdef0", "mcore", (40507, 40508), jeux=("inverse20", "menus20"))
+    assert un["episodes"] == 2*2*2                           # two arms, two games, two seeds
+    assert "(40507, 40508), ('inverse20', 'menus20'))" in json.loads(
+        (tmp_path/"un"/"gga-phase28-banc-mcore-abcdef0.ipynb").read_bytes())["cells"][-1]["source"]
     quatre = ("28-socle", "28-depart", "28-menu", "28-reprise")
     preparer_banc28(modele, tmp_path/"quatre", "abcdef0", "public", (40507,), bras=quatre)
     carnet = tmp_path/"quatre"/"gga-phase28-banc-public-abcdef0.ipynb"
@@ -1668,7 +1672,7 @@ def test_notebook_de_banc_kaggle_les_deux_bras_cote_a_cote(tmp_path):
     assert meta["is_private"] is True and meta["enable_internet"] is False and meta["machine_shape"] == "NvidiaRtxPro6000"
     nb = json.loads((tmp_path/"banc"/meta["code_file"]).read_bytes())
     derniere = nb["cells"][-1]["source"]
-    assert "etat28 = campagne_kaggle28(" in derniere and "'mcore', (40507, 40508))" in derniere
+    assert "etat28 = campagne_kaggle28(" in derniere and "'mcore', (40507, 40508), ())" in derniere
     assert "campagne20(" not in derniere.rsplit("def campagne_kaggle28", 1)[1]
     assert [c["id"] for c in nb["cells"]][-2:] == ["phase22-jeux", "gga-phase20"]
 

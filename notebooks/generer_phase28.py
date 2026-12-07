@@ -182,6 +182,7 @@ def preparer_banc28(source, destination, revision, volet, graines, *, slug=None,
     if volet not in ("public", "mcore") or not graines or not bras or not set(bras) <= {REFERENCE28[0], "28-final", *BRAS28}:
         raise ValueError("Unknown part or arm, or no seed")
     slug = slug or f"gga-phase28-banc-{volet}-{revision[:7]}"
+    choisis = tuple(jeux)
     codes = {b: code_bras27(b) if b == REFERENCE28[0] else code_bras28(b) for b in bras}
     if REFERENCE28[0] in codes and hashlib.sha256(codes[REFERENCE28[0]].encode()).hexdigest() != REFERENCE28[1]:
         raise ValueError("The reference arm is not the one that was submitted")
@@ -208,7 +209,7 @@ def preparer_banc28(source, destination, revision, volet, graines, *, slug=None,
         raise ValueError("Unexpected bench notebook")
     cellule["source"] = (avant+aplatir15b(RACINE11/"evaluation/banc_elargi22.py", ("evaluation.",))
                          + "\nINSTRUMENTATION28 = "+repr(INSTRUMENTATION28)+"\n"+inspect.getsource(campagne_kaggle28)
-                         + f"\netat28 = campagne_kaggle28({args}, {volet!r}, {tuple(graines)!r}, {tuple(jeux)!r})\n")
+                         + f"\netat28 = campagne_kaggle28({args}, {volet!r}, {tuple(graines)!r}, {choisis!r})\n")
     compile(cellule["source"], slug, "exec")
     jeux, empreintes = cellule_jeux20(RACINE11/"evaluation/jeux_banc22")
     jeux["id"] = "phase22-jeux"
@@ -217,7 +218,7 @@ def preparer_banc28(source, destination, revision, volet, graines, *, slug=None,
     chemin.write_text(json.dumps(nb, ensure_ascii=False, indent=2)+"\n", encoding="utf8")
     if chemin.stat().st_size >= 1_000_000:
         raise ValueError("The notebook is over Kaggle's limit of one megabyte of source")
-    episodes = len(bras)*(len(jeux) or (4 if volet == "public" else 9))*len(graines)
+    episodes = len(bras)*(len(choisis) or (4 if volet == "public" else 9))*len(graines)
     resultat.update(volet=volet, graines=list(graines), episodes=episodes, jeux_banc22=empreintes,
                     prevision_s=600+episodes*(660 if volet == "public" else 135))
     (destination/"empreintes.json").write_text(json.dumps(resultat, ensure_ascii=False, indent=2)+"\n", encoding="utf8")
