@@ -27,7 +27,7 @@ from agent.vision_api28 import (CONSIGNE28, ECHO_JOKER28, ECHO_STERILE28, ETALON
                                 texte_marques28, valider28)
 from tests.test_phase26a import _monde
 from tests.test_phase26b import jpeg
-from tests.test_phase27 import COACH_JOUE, Arene27, attendre_coach, serveur27
+from tests.test_phase27 import COACH_JOUE, Arene27, attendre_coach, serveur27  # noqa: F401
 
 INVERSE = {"ArrowLeft": "ArrowRight", "ArrowRight": "ArrowLeft", "ArrowUp": "ArrowDown", "ArrowDown": "ArrowUp"}
 TOUR = {"ArrowLeft": "ArrowUp", "ArrowUp": "ArrowRight", "ArrowRight": "ArrowDown", "ArrowDown": "ArrowLeft"}
@@ -1603,6 +1603,33 @@ def test_notebook_de_banc_kaggle_les_deux_bras_cote_a_cote(tmp_path):
     assert "bras = tuple(codes)" in source and "DUREES14.update({jeu: 600" in source
     assert "(jeu, graine, 120) for graine in graines for jeu in JEUX_CORE22" in source
     compile("class Agent:\n    pass\n"+INSTRUMENTATION28, "instrumentation28", "exec")
+    # the instrumentation run over an agent of the phase: who decided at every decision, the controller's facts
+    class Banc(AgentPhase28):                                # (the bench harness hangs its counters on the action)
+        def step(self, obs, tools):
+            action = super().step(obs, tools)
+            action.meta["banc_phase13"] = {}
+            return action
+    espace = {"Agent": Banc}
+    exec(INSTRUMENTATION28, espace)
+    env = Arene28()
+    mesure = espace["Agent"](Client27(ouvrir=serveur27(acteur="hold ArrowRight 300")), pilotes=True)
+    mesure.avec_grille = False
+    try:
+        retour, laisse = None, None
+        for k in range(8):
+            obs = env.obs(round(.2*k, 2), retour)
+            obs.info["remaining_s"] = 1.4-.2*k
+            action = mesure.step(obs, [])
+            if obs.info["remaining_s"] < 1.:
+                laisse = action.meta["banc_phase13"]
+            retour = env.appliquer(action)
+        assert len(laisse["qui28"]) == len(laisse["quand28"]) == 8 and set(laisse["qui28"]) <= set("paedcsrto-?")
+        assert laisse["quand28"] == [2*k for k in range(8)] and isinstance(laisse["faits28"], list)
+        assert laisse["bilan28"]["phase28"]["api"] is False and "journal28" in laisse and "pilote28" in laisse
+        mesure.step(env.obs(0., None), [])                   # another game: the record starts again
+        assert len(mesure.banc_qui28) == 1
+    finally:
+        mesure.fermer()
     with pytest.raises(ValueError):
         preparer_banc28(tmp_path, tmp_path, "abcdef0", "jam", (40507,))
     modele = Path("G:/Mon Drive/Kaggle - Generalist Gaming Agent/04_Agents_Et_Soumissions/"

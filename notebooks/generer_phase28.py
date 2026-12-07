@@ -73,8 +73,26 @@ INSTRUMENTATION28 = '''
 class Agent(Agent):
     def step(self, obs, tools):
         a = super().step(obs, tools)
+        try:                                                 # who decided, at every decision: one letter and the
+            if obs.elapsed_s < getattr(self, "banc_t28", -1.):          # game time in tenths of a second
+                self.banc_qui28, self.banc_quand28 = [], []
+            self.banc_t28 = obs.elapsed_s
+            mot = str(a.meta.get("phase21") or "").split(":")[0].split(" ")[0]
+            lettre = {"pilote": "p", "acteur": "a", "engage": "e", "depart": "d", "coach": "c", "sonde": "s", "repete": "r",
+                      "tour": "t", "echo": "o", "": "-"}.get(mot, "?")
+            self.banc_qui28 = getattr(self, "banc_qui28", [])+[lettre]
+            self.banc_quand28 = getattr(self, "banc_quand28", [])+[int(round(10*obs.elapsed_s))]
+        except Exception:
+            pass
         stats = a.meta.get("banc_phase13")
         if stats is not None and obs.info.get("remaining_s", 10) < 1.0:
+            try:
+                stats["qui28"] = "".join(self.banc_qui28)
+                stats["quand28"] = list(self.banc_quand28)
+                stats["faits28"] = [[round(f.t, 1), f.genre, f.texte[:110]]
+                                    for f in self.journal27.choisir(("P", "R", "E", "S", "X", "T"))][-600:]
+            except Exception as erreur:
+                stats["faits28"] = [[0., "X", type(erreur).__name__]]
             try:
                 stats["bilan28"] = self.bilan28() if hasattr(self, "bilan28") else self.bilan27()
                 stats["journal28"] = self.journal27.condense(obs.elapsed_s)[:6000]
