@@ -173,9 +173,13 @@ def preparer_banc28(source, destination, revision, volet, graines, *, slug=None,
     return resultat
 
 
-def preparer28(source, destination, revision):
-    candidat = f"gga-phase28-qualif-{revision[:7]}"
-    preparer_qualification_agent20(source, destination/candidat, revision, code_bras28("28-final"),
+def preparer28(source, destination, revision, bras="28-final"):
+    """The private qualification notebook of an arm: 28-final, or another arm of this phase under its own name
+    (the official gateway serves that arm alone, as it would a candidate)."""
+    if bras != "28-final" and bras not in BRAS28:
+        raise ValueError("Unknown arm")
+    candidat = f"gga-phase28-qualif-{revision[:7]}" if bras == "28-final" else f"gga-phase{bras}-qualif-{revision[:7]}"
+    preparer_qualification_agent20(source, destination/candidat, revision, code_bras28(bras),
                                    racine=RACINE11, moteur=MOTEUR_A27, slug=candidat, phase="28")
     plan = {"notebooks": [candidat], "a_lancer": [], "soumissions": "Save & Run vert requis",
             "moteur": MOTEUR_A27["nom"], **budget_gpu22(108000, 0, qualifications=(900,))}
@@ -191,6 +195,7 @@ if __name__ == "__main__":
     parser.add_argument("--banc", choices=("public", "mcore"), help="a side-by-side bench notebook instead")
     parser.add_argument("--graines", type=int, nargs="*", default=[40507, 40508])
     parser.add_argument("--slug")
+    parser.add_argument("--qualif", default="28-final", help="the arm the qualification notebook serves")
     parser.add_argument("--bras", nargs="*", default=["27-final", "28-final"])
     args = parser.parse_args()
     if args.banc:
@@ -199,4 +204,4 @@ if __name__ == "__main__":
                                 bras=tuple(args.bras))
         print({k: bilan[k] for k in ("volet", "graines", "episodes", "prevision_s", "bras")})
     else:
-        print(preparer28(args.source, args.destination, args.revision))
+        print(preparer28(args.source, args.destination, args.revision, args.qualif))
