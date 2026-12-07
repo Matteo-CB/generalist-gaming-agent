@@ -85,13 +85,19 @@ _C28 = ("(click "+_P28+"|rclick "+_P28+"|clicks "+_P28+" [0-9][0-9]?|move "+_P28
         + "|tap "+_K28+"( [0-9][0-9]?)?|hold "+_KS28+"( "+_MS28+")?"
         "|hold ("+_KS28+"\\+)?(Mouse|RMB) "+_N28+" "+_N28+"( "+_MS28+")?|wait "+_MS28+")")
 GRAMMAIRE28 = _C28+("(; "+_C28+")?")*7
+ETAT28 = ("You see one screenshot of a browser game. Is the game itself being played on it right now, or does it "
+          "show a title, menu, pause, level-complete or game-over screen? Answer with one word: playing, menu or over.")
+GRAMMAIRE_ETAT28 = "(playing|menu|over)"
+RELIRE_ECART28 = 2.              # seconds between two readings of the same menu by the fast player ...
+RELIRE_MAX28 = 4                 # ... which reads it this many times at most
 GRAMMAIRE_ECHECS28 = 2           # calls in a row that fail under the grammar (a timeout, a broken reply) before it
                                  # is dropped for the session; a refusal of the engine drops it at once
 
 
 class AgentPhase28(AgentPhase27):
     def __init__(self, client=None, *, pilotes=True, api=False, echo=False, etalon=True, marques=True, routage=True,
-                 depart=True, menu=True, reprise=True, grammaire=False):
+                 depart=True, menu=True, reprise=True, grammaire=False, relecture=False):
+        self.avec_relecture = bool(relecture)                # a menu the coach read, read again by the fast player
         # the player's reply decoded under the command language; for the session, until an engine refuses it
         self.grammaire_active, self.grammaire_echecs = bool(grammaire), 0
         self.api, self.avec_echo = bool(api), bool(echo)
@@ -110,7 +116,7 @@ class AgentPhase28(AgentPhase27):
             "coach28_moyens", "coach28_audits", "echo_vetos28", "echo_substitutions28", "sondes_etalon28",
             "sondes_joueur28", "codes_etiquetes28", "departs_evites28", "replis_depart28", "conseils_menu28",
             "lectures_perimees28", "menus_perimes28", "reprises_pilote28", "etalons_fermes28",
-            "reponses_grammaire28", "grammaires_coupees28")})
+            "reponses_grammaire28", "grammaires_coupees28", "relectures28", "menus_relus28")})
 
     # ---- a game ----
     def _nouvelle(self):
@@ -127,6 +133,8 @@ class AgentPhase28(AgentPhase27):
         self.sondes_joueur, self.sonde_joueur_t = 0, -1e9
         self.sonde_fin = -1e9                                # game time until which a probe of the keys is running
         self.vif28 = 0                                       # decisions in a row the screen has moved
+        self.relu = (-1e9, 0, -1e9)                          # (the coach's reading read again, times, last time)
+        self.relu_joue_t = -1e9                              # when the fast player last read a menu as left
         self.defile28, self.defile_n, self.camera_n, self.etalon_ferme = 0., 0, 0, False
         self.ouverture_jeu = ""                              # why the opening layout is the game's own: "coach", "patience"
         self.demande_sur = None                              # (time of the coach's request, the frame showed that layout)
@@ -355,14 +363,58 @@ class AgentPhase28(AgentPhase27):
         return any(len(q) >= 3 and q[0] == "player" and not q[2]
                    for trace, _ in list(self.pilotage.trace)[-3:] for q in trace)
 
-    def _reprendre_pilote(self, t, delta):
+    def _relire_menu(self, t):
+        """True when the fast player has just read as a game in play the screen the coach read as a menu.
+
+        The coach's "menu" or "over" holds for twenty seconds, and for as long a controller it paused stays
+        out: it comes back on the coach's next reply. On 27-final's own runs, once a controller had played
+        it was out 41 % of the time that followed (twenty web games: 37 pauses, 15 s each in the middle);
+        on the public games a pause on a menu lasted 14 s in the middle, and 48 times of 73 the coach then
+        resumed the very same controller. The game had usually started again within seconds - by the start
+        step, by the fast player - and the fast player, slower by an order of magnitude, played the first
+        seconds of every run. So once the screen has moved for a second under a paused controller, the fast
+        player is asked for the state of the screen alone, one word: "playing" ends the coach's reading
+        (and the controller plays again at this very decision); a coach reply that was asked before that
+        and still says menu is a reading of the screen that was left."""
+        p = self.pilotage
+        if (not (self.etat_coach in MENU27 and t-self.etat_coach_t <= 20.) or self.tour or p is None or p.joue
+                or p.source is None or p.essai is not None or self.obs28 is None
+                or not str(getattr(p, "pause", "") or "").startswith("handed back")):
+            return False
+        lu, fois, quand = self.relu if self.relu[0] == self.etat_coach_t else (self.etat_coach_t, 0, -1e9)
+        if self.vif28 < REPRISE_VIF28 or t-self.rupture_t < 1. or fois >= RELIRE_MAX28 or t-quand < RELIRE_ECART28:
+            return False
+        self.relu = (lu, fois+1, t)
+        client, nu = self.client, self.client.echantillon
+        debut = perf_counter()
+        try:
+            vue = self.cadre.vue(Image.open(io.BytesIO(self.obs28.image)).convert("RGB"))
+            if self.grammaire_active:
+                client.echantillon = {**nu, "regex": GRAMMAIRE_ETAT28}
+            mot = client.demander(ETAT28, [vue], "The screenshot is NOW. One word:", 4, ligne=True)
+        except Exception as erreur:
+            self.statistiques["erreurs_inference"] += 1
+            self.erreurs_vlm = (self.erreurs_vlm+[f"{type(erreur).__name__}: {erreur}"[:160]])[-12:]
+            return False
+        finally:
+            client.echantillon = nu
+            self.latences_inference_ms.append((perf_counter()-debut)*1000)
+        self.statistiques["relectures28"] += 1
+        if not re.sub(r"[^a-z]", " ", mot.lower()).split()[:1] == ["playing"]:
+            return False
+        self.etat_coach_t, self.relu_joue_t = -1e9, t
+        self.statistiques["menus_relus28"] += 1
+        return True
+
+    def _reprendre_pilote(self, t, delta=None):
         """A controller that the guard paused (a menu, a scene break, a screen that stopped moving) plays again
         once the game has moved for a second, with no menu read by the coach. It used to wait for the
         coach's next reply to say CODE: keep: some ten seconds of the fast player's half-second replies
         after every game over, every new level, every pause of the game (over the episodes of this phase:
         120 such pauses in the last eight events of 80 games, and the coach itself noting "controller is
         paused" in 20 games of 38)."""
-        self.vif28 = self.vif28+1 if FIGE21 <= delta <= RUPTURE21 else 0
+        if delta is not None:
+            self.vif28 = self.vif28+1 if FIGE21 <= delta <= RUPTURE21 else 0
         p = self.pilotage
         if (not self.avec_reprise or p is None or p.joue or p.source is None or p.essai is not None or self.tour
                 or not str(getattr(p, "pause", "") or "").startswith("handed back")):
@@ -384,6 +436,8 @@ class AgentPhase28(AgentPhase27):
             self.etat_coach_t = -1e9
             self.statistiques["menus_perimes28"] += 1
         self._reprendre_pilote(t, delta)
+        if self.avec_relecture and self._relire_menu(t):
+            self._reprendre_pilote(t)
         if self.coach.boite is not None and self.coach.fil is not None and not self.coach.fil.is_alive():
             self.coach_fin_t, self.coach_duree = t, max(0., t-self.coach.boite["t"])
         super()._conseiller(info, t, delta, refus, cle)
@@ -691,6 +745,9 @@ class AgentPhase28(AgentPhase27):
         super()._noter27(boite, t)
         demande = self.demande_sur
         sur_demande = demande is not None and demande[0] == boite["t"] and demande[1]
+        if self.etat_coach in MENU27 and self.etat_coach_t == t and boite["t"] < self.relu_joue_t:
+            self.etat_coach_t = -1e9                         # asked before the fast player read the game as running
+            self.statistiques["lectures_perimees28"] += 1    # again: a reading of the screen that was left
         if not self.avec_depart:
             return
         if self.modele_joue and not jouait and not sur_demande:

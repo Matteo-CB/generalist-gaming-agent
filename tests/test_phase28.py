@@ -1101,6 +1101,65 @@ def test_reponse_du_joueur_sous_grammaire_et_grammaire_lachee_quand_le_moteur_la
         agent.fermer()
 
 
+def test_menu_lu_par_le_coach_relu_par_le_joueur_et_controleur_relance_sans_attendre_le_coach():
+    from agent.phase28 import ETAT28, GRAMMAIRE_ETAT28, RELIRE_MAX28
+    mots = ["menu", "playing"]
+
+    def acteur(corps):
+        if corps["messages"][0]["content"] == ETAT28:
+            return mots.pop(0) if mots else "menu"
+        return "hold ArrowRight 300"
+    env = Arene28()
+    agent, faux = agent28(acteur=acteur, grille=False, pilotes=True, grammaire=True, relecture=True,
+                          etalon=False, coach=COACH_JOUE+"\nCODE: none")
+    try:
+        _, retour = jouer28(agent, env, 3)
+        attendre_coach(agent)
+        jouer28(agent, env, 2, t0=.6, retour=retour)
+        p = agent.pilotage
+        p.source, p.joue, p.essai, p.pause = "def control(s):\n    return ''", False, None, "handed back: menu"
+        agent.etat_coach, agent.etat_coach_t, agent.rupture_t = "over", 10., -1e9
+        agent.obs28 = env.obs(10.)
+        etats = lambda: [c for c in faux.corps if c["messages"][0]["content"] == ETAT28]
+        agent.vif28 = 2
+        assert not agent._relire_menu(10.2) and not etats()                   # the screen has not moved for a second
+        agent.vif28 = 5
+        assert not agent._relire_menu(10.4) and len(etats()) == 1             # read: still a menu
+        assert etats()[0]["regex"] == GRAMMAIRE_ETAT28 and etats()[0]["max_tokens"] == 4 and agent.client.echantillon == {}
+        assert len(etats()[0]["messages"][-1]["content"]) == 2                # one screenshot, one line
+        assert not agent._relire_menu(11.) and len(etats()) == 1              # not asked again within two seconds
+        assert agent._relire_menu(12.6) and len(etats()) == 2                 # read again: the game is running
+        assert agent.etat_coach_t == -1e9 and agent.relu_joue_t == 12.6
+        assert agent.statistiques["relectures28"] == 2 and agent.statistiques["menus_relus28"] == 1
+        agent._reprendre_pilote(12.6)
+        assert p.joue and agent.statistiques["reprises_pilote28"] == 1        # and the controller plays at this decision
+        # a reply of the coach that was asked before that and still says "over" reads the screen that was left
+        avant = agent.statistiques["lectures_perimees28"]
+        agent._noter27({"t": 11.5, "reponse": {"texte": COACH_JOUE.replace("STATE: playing", "STATE: over"), "repli": False},
+                        "cadre": agent.cadre.ecran, "reduit": agent.reduit, "ms": 900.}, 13.)
+        assert not (agent.etat_coach in ("menu", "over") and 13.-agent.etat_coach_t <= 20.)
+        assert agent.statistiques["lectures_perimees28"] == avant+1
+        agent._noter27({"t": 14., "reponse": {"texte": COACH_JOUE.replace("STATE: playing", "STATE: over"), "repli": False},
+                        "cadre": agent.cadre.ecran, "reduit": agent.reduit, "ms": 900.}, 15.)
+        assert agent.etat_coach == "over" and agent.etat_coach_t == 15.       # one asked after it is a new reading
+        p.joue, p.pause = False, "handed back: menu"
+        agent.vif28 = 9
+        for k in range(12):                                                   # which is read four times at most
+            agent._relire_menu(16.+2.2*k)
+        assert len(etats()) == 2+RELIRE_MAX28 and not p.joue
+        agent.tour = True
+        agent.etat_coach_t = 60.
+        assert not agent._relire_menu(61.) and len(etats()) == 2+RELIRE_MAX28    # never in turns mode
+    finally:
+        agent.fermer()
+    sans, faux = agent28(acteur=acteur, grille=False, pilotes=True)           # and never without the brick
+    try:
+        jouer28(sans, Arene28(), 6)
+        assert not sans.avec_relecture and not [c for c in faux.corps if c["messages"][0]["content"] == ETAT28]
+    finally:
+        sans.fermer()
+
+
 def test_coach_espace_selon_son_dernier_appel_tant_que_l_acteur_joue():
     agent, faux, env = _pret(pilotes=False)
     try:
@@ -1503,7 +1562,8 @@ def test_source_assemblee_des_bras_28_sans_doublon_et_reference_27_final_intacte
     assert MODULES28 == ("vision_api28.py", "phase28.py") and FINAL28 in BRAS28
     assert "api=False, echo=False, etalon=False, marques=False, routage=False)" in code_bras28("28-nu")
     assert "etalon=True, marques=False, routage=False)" in code_bras28("28-etalon")
-    assert len({code_bras28(b) for b in BRAS28}) == len(BRAS28) == 13         # thirteen arms, thirteen sources
+    assert len({code_bras28(b) for b in BRAS28}) == len(BRAS28) == 14         # fourteen arms, fourteen sources
+    assert "grammaire=True" in code_bras28("28-relecture") and "relecture=True" in code_bras28("28-relecture")
     assert "grammaire=True" in code_bras28("28-grammaire") and "grammaire" not in sources["28-final"].rsplit("class Agent(", 1)[1]
     assert FINAL28 == "28-net" and "etalon=True, marques=True, routage=False)" in sources["28-final"]
     assert "depart=False" not in sources["28-final"]         # (the changes of the loop are on unless an arm says no)
