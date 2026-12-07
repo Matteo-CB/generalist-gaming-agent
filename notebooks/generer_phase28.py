@@ -81,13 +81,21 @@ class Agent(Agent):
         a = super().step(obs, tools)
         try:                                                 # who decided, at every decision: one letter and the
             if obs.elapsed_s < getattr(self, "banc_t28", -1.):          # game time in tenths of a second
-                self.banc_qui28, self.banc_quand28 = [], []
+                self.banc_qui28, self.banc_quand28, self.banc_ecran28 = [], [], []
             self.banc_t28 = obs.elapsed_s
             mot = str(a.meta.get("phase21") or "").split(":")[0].split(" ")[0]
             lettre = {"pilote": "p", "acteur": "a", "engage": "e", "depart": "d", "coach": "c", "sonde": "s", "repete": "r",
                       "tour": "t", "echo": "o", "": "-"}.get(mot, "?")
             self.banc_qui28 = getattr(self, "banc_qui28", [])+[lettre]
             self.banc_quand28 = getattr(self, "banc_quand28", [])+[int(round(10*obs.elapsed_s))]
+            # the frame showed the opening layout (O: and the model was given that screen), the coach's reading
+            # of a menu or a game over still held (m), a controller was live (j)
+            ouverture = getattr(self, "sur_ouverture", False)
+            menu = getattr(self, "etat_coach", "") in ("menu", "over") and obs.elapsed_s-getattr(self, "etat_coach_t", -1e9) <= 20.
+            pilote = getattr(self, "pilotage", None)
+            self.banc_ecran28 = getattr(self, "banc_ecran28", [])+[
+                ("O" if getattr(self, "modele_joue", False) else "o") if ouverture else "-",
+                "m" if menu else "-", "j" if pilote is not None and pilote.joue else "-"]
         except Exception:
             pass
         stats = a.meta.get("banc_phase13")
@@ -95,6 +103,7 @@ class Agent(Agent):
             try:
                 stats["qui28"] = "".join(self.banc_qui28)
                 stats["quand28"] = list(self.banc_quand28)
+                stats["ecran28"] = "".join(self.banc_ecran28)
                 stats["faits28"] = [[round(f.t, 1), f.genre, f.texte[:110]]
                                     for f in self.journal27.choisir(("P", "R", "E", "S", "X", "T"))][-600:]
             except Exception as erreur:
@@ -113,10 +122,11 @@ class Agent(Agent):
 
 
 # This function is flattened into the offline bench. Nothing opens the GPU during generation.
-def campagne_kaggle28(revision, hashes, codes, moteur, sortie, origine, volet, graines):
+def campagne_kaggle28(revision, hashes, codes, moteur, sortie, origine, volet, graines, jeux=()):
     """One engine start, then the arms on every game of the part, turn about: the four public games for
-    ten minutes each (`public`), or the nine bench games for two minutes on each seed (`mcore`). The report
-    is rewritten after every episode; an error is written into it and does not lose what was played."""
+    ten minutes each (`public`), or the nine bench games for two minutes on each seed (`mcore`); `jeux`
+    names some of them only. The report is rewritten after every episode; an error is written into it and
+    does not lose what was played."""
     import os
     import time
 
@@ -138,9 +148,10 @@ def campagne_kaggle28(revision, hashes, codes, moteur, sortie, origine, volet, g
                 if volet == "public":
                     DUREES14.update({jeu: 600 for jeu in DUREES14})
                     rapport["live"] = banc14(codes, sortie, graines=tuple(graines), bras=bras, prefixe="phase28-public",
-                                             instrumentation=INSTRUMENTATION19+INSTRUMENTATION28)
+                                             instrumentation=INSTRUMENTATION19+INSTRUMENTATION28,
+                                             **({"jeux": tuple(jeux)} if jeux else {}))
                 else:
-                    plan = [(jeu, graine, 120) for graine in graines for jeu in JEUX_CORE22]
+                    plan = [(jeu, graine, 120) for graine in graines for jeu in JEUX_CORE22 if not jeux or jeu in jeux]
                     rapport["live"] = banc22(codes, sortie, plan, bras=bras, prefixe="phase28-mcore", traces=False,
                                              instrumentation=INSTRUMENTATION19+INSTRUMENTATION28)
             finally:
@@ -155,7 +166,8 @@ def campagne_kaggle28(revision, hashes, codes, moteur, sortie, origine, volet, g
     return rapport
 
 
-def preparer_banc28(source, destination, revision, volet, graines, *, slug=None, bras=("27-final", "28-final")):
+def preparer_banc28(source, destination, revision, volet, graines, *, slug=None, bras=("27-final", "28-final"),
+                    jeux=()):
     """An offline, private Kaggle notebook that plays 27-final (as submitted) and arms of this phase side by
     side: the same engine start, the same machine, the same games and seeds, the arms turn about. Built on
     the bench notebook of Phases 20 and 22 (the SDK's own game loop and worker, the offline browser)."""
@@ -196,7 +208,7 @@ def preparer_banc28(source, destination, revision, volet, graines, *, slug=None,
         raise ValueError("Unexpected bench notebook")
     cellule["source"] = (avant+aplatir15b(RACINE11/"evaluation/banc_elargi22.py", ("evaluation.",))
                          + "\nINSTRUMENTATION28 = "+repr(INSTRUMENTATION28)+"\n"+inspect.getsource(campagne_kaggle28)
-                         + f"\netat28 = campagne_kaggle28({args}, {volet!r}, {tuple(graines)!r})\n")
+                         + f"\netat28 = campagne_kaggle28({args}, {volet!r}, {tuple(graines)!r}, {tuple(jeux)!r})\n")
     compile(cellule["source"], slug, "exec")
     jeux, empreintes = cellule_jeux20(RACINE11/"evaluation/jeux_banc22")
     jeux["id"] = "phase22-jeux"
@@ -205,7 +217,7 @@ def preparer_banc28(source, destination, revision, volet, graines, *, slug=None,
     chemin.write_text(json.dumps(nb, ensure_ascii=False, indent=2)+"\n", encoding="utf8")
     if chemin.stat().st_size >= 1_000_000:
         raise ValueError("The notebook is over Kaggle's limit of one megabyte of source")
-    episodes = len(bras)*(4 if volet == "public" else 9)*len(graines)
+    episodes = len(bras)*(len(jeux) or (4 if volet == "public" else 9))*len(graines)
     resultat.update(volet=volet, graines=list(graines), episodes=episodes, jeux_banc22=empreintes,
                     prevision_s=600+episodes*(660 if volet == "public" else 135))
     (destination/"empreintes.json").write_text(json.dumps(resultat, ensure_ascii=False, indent=2)+"\n", encoding="utf8")
@@ -236,11 +248,12 @@ if __name__ == "__main__":
     parser.add_argument("--slug")
     parser.add_argument("--qualif", default="28-final", help="the arm the qualification notebook serves")
     parser.add_argument("--bras", nargs="*", default=["27-final", "28-final"])
+    parser.add_argument("--jeux", nargs="*", default=[], help="some games of the part only")
     args = parser.parse_args()
     if args.banc:
         slug = args.slug or f"gga-phase28-banc-{args.banc}-{args.revision[:7]}"
         bilan = preparer_banc28(args.source, args.destination/slug, args.revision, args.banc, args.graines, slug=slug,
-                                bras=tuple(args.bras))
+                                bras=tuple(args.bras), jeux=tuple(args.jeux))
         print({k: bilan[k] for k in ("volet", "graines", "episodes", "prevision_s", "bras")})
     else:
         print(preparer28(args.source, args.destination, args.revision, args.qualif))

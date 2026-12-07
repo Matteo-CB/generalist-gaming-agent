@@ -1611,7 +1611,8 @@ def test_notebook_de_banc_kaggle_les_deux_bras_cote_a_cote(tmp_path):
     assert hashlib.sha256(code_bras27("27-final").encode()).hexdigest() == REFERENCE28[1]     # the arm that was submitted
     source = inspect.getsource(campagne_kaggle28)
     assert "bras = tuple(codes)" in source and "DUREES14.update({jeu: 600" in source
-    assert "(jeu, graine, 120) for graine in graines for jeu in JEUX_CORE22" in source
+    assert "(jeu, graine, 120) for graine in graines for jeu in JEUX_CORE22 if not jeux or jeu in jeux" in source
+    assert '**({"jeux": tuple(jeux)} if jeux else {})' in source               # some games of the part only, on demand
     compile("class Agent:\n    pass\n"+INSTRUMENTATION28, "instrumentation28", "exec")
     # the instrumentation run over an agent of the phase: who decided at every decision, the controller's facts
     class Banc(AgentPhase28):                                # (the bench harness hangs its counters on the action)
@@ -1635,6 +1636,7 @@ def test_notebook_de_banc_kaggle_les_deux_bras_cote_a_cote(tmp_path):
             retour = env.appliquer(action)
         assert len(laisse["qui28"]) == len(laisse["quand28"]) == 8 and set(laisse["qui28"]) <= set("paedcsrto-?")
         assert laisse["quand28"] == [2*k for k in range(8)] and isinstance(laisse["faits28"], list)
+        assert len(laisse["ecran28"]) == 3*8 and set(laisse["ecran28"]) <= set("Oomj-")
         assert laisse["bilan28"]["phase28"]["api"] is False and "journal28" in laisse and "pilote28" in laisse
         mesure.step(env.obs(0., None), [])                   # another game: the record starts again
         assert len(mesure.banc_qui28) == 1
