@@ -975,6 +975,34 @@ def test_bras_sans_rien_de_la_phase_28_est_27_final_requete_pour_requete():
             agent.fermer()
 
 
+def test_bras_sans_rien_de_la_phase_28_est_27_final_au_tour_et_apres_une_fin_de_partie():
+    def coach():
+        compte = [0]
+
+        def repondre(corps):
+            compte[0] += 1
+            if compte[0] in (3, 4, 5):                       # three moves of a turn game, made with the mouse
+                return COACH_JOUE.replace("MODE: live", "MODE: turns").replace("ACT: hold ArrowRight 400", "ACT: click 500 500")
+            if compte[0] == 7:
+                return COACH_JOUE.replace("STATE: playing", "STATE: over")+"\nREFLECT: hit by a red square, stay left"
+            return COACH_JOUE+"\nCODE: none"
+        return repondre
+
+    joueurs = _duel_socle(420, coach, lambda: tourner(["hold ArrowRight 300", "The square is safe.", "tap Space", "click 400 300",
+                                                       "hold ArrowLeft 500"]), rouges=((150, 0), (160, -80)), chute=6.)
+    try:
+        (a27, f27, e27, x27), (a28, f28, e28, x28) = joueurs
+        assert [x[0] for x in x27] == [x[0] for x in x28] and f27.roles == f28.roles
+        assert f27.corps == f28.corps                                        # texts, pictures and efforts alike
+        efforts = Counter(c["chat_template_kwargs"].get("reasoning_effort") for c, r in zip(f28.corps, f28.roles) if r == "coach")
+        assert efforts["low"] == 3 and efforts["medium"] >= 5                # the moves of the turn game, asked quickly
+        assert {k: a28.statistiques[k] for k in a27.statistiques} == dict(a27.statistiques)
+        assert a28.statistiques["tours27"] == 1 and a28.statistiques["vides21"] >= 10 and e27.fins == e28.fins
+    finally:
+        for agent, *_ in joueurs:
+            agent.fermer()
+
+
 def test_sans_routage_les_efforts_du_coach_sont_ceux_de_la_phase_27():
     agent, faux, env = _pret(pilotes=True, routage=False)
     try:
