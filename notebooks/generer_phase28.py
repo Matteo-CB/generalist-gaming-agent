@@ -2,7 +2,8 @@
 
 Arms: 28-core (27-final plus the coach's routing and spacing, the keys measured and translated, the marks on
 panels), 28-full (28-core plus the measured API of the controllers, the HUD read by code and the transition
-model of still screens), 28-final (the arm kept after the duel on real web games). Nothing is pushed anywhere.
+model of still screens), 28-net (the keys, the marks and the changes of the loop over the coach of Phase 27 as it
+was asked), 28-final (the arm kept after the side-by-side benches). Nothing is pushed anywhere.
 """
 import argparse
 import json
@@ -27,11 +28,20 @@ BRAS28.update({"28-nu": SANS28, "28-etalon": {**SANS28, "etalon": True}, "28-mar
 SOCLE28 = {**SANS28, "depart": False, "menu": False, "reprise": False}
 BRAS28.update({"28-socle": SOCLE28, "28-depart": {**SOCLE28, "depart": True}, "28-menu": {**SOCLE28, "menu": True},
                "28-reprise": {**SOCLE28, "reprise": True}})
+# The two halves of the phase without the coach's routing: the loop of Phase 27 and its efforts as they were, with
+# the keys and the marks only (28-briques), and with them and the three changes of the loop (28-net).
+BRAS28.update({"28-briques": {**SOCLE28, "etalon": True, "marques": True},
+               "28-net": {**SANS28, "etalon": True, "marques": True}})
 # The arm 28-final stands for. It was 28-full until the arms were played side by side with 27-final on the four
 # public games (Kaggle, one engine start, ten minutes a game): 27-final 0.447, 28-core 0.440, 28-full 0.275 on one
-# seed, 28-full 0.331 against 0.511 on another; and the two submissions of 28-full scored 0.168 and 0.143 against
-# 0.188 for 27-final. The measured API of the controllers costs more than it gives on those games.
-FINAL28 = "28-core"
+# seed, 28-full 0.331 against 0.511 on another; and the three submissions of 28-full scored 0.168, 0.143 and 0.157
+# against 0.188 for 27-final. The measured API of the controllers costs more than it gives on those games. Then
+# 28-core until its fourteen runs and those of its bricks on the public games all stood below the three of
+# 27-final, the arm with nothing of this phase included: what they shared was the coach asked at one effort
+# whatever happened, where Phase 27 thought a controller through after one failed. 28-net asks as Phase 27 did
+# (the routing, which never showed a gain, is out) and is 27-final, request for request, wherever its bricks and
+# its changes of the loop have nothing to say.
+FINAL28 = "28-net"
 
 
 def code28(*, api=False, echo=False, **autres):

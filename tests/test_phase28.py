@@ -910,6 +910,98 @@ def test_controleur_a_ecrire_ou_a_reparer_jamais_en_routine_et_a_l_effort_moyen(
         agent.fermer()
 
 
+def _duel_socle(ticks, coach, acteur, **arene):
+    """27-final and the arm of this phase with nothing of it, on two copies of the same game with the same
+    replies of the engine. The coach's reply is waited for before every decision: it lands on the same
+    decision in both."""
+    from agent.phase27 import AgentPhase27
+    from notebooks.generer_phase28 import SOCLE28
+    from tests.test_phase27 import serveur27
+    joueurs = []
+    for classe, options in ((AgentPhase27, {}), (AgentPhase28, SOCLE28)):
+        ouvrir = serveur27(coach=coach(), acteur=acteur())
+        agent = classe(Client27(ouvrir=ouvrir), pilotes=True, **options)
+        agent.avec_grille = False
+        joueurs.append((agent, ouvrir.faux, Arene28(**arene), []))
+    try:
+        for k in range(ticks):
+            for agent, faux, env, actions in joueurs:
+                attendre_coach(agent)
+                retour = actions[-1][1] if actions else None
+                action = agent.step(env.obs(round(.2*k, 2), retour), [])
+                actions.append(((action.tool, action.params, action.meta.get("phase21")), env.appliquer(action)))
+        for agent, *_ in joueurs:
+            attendre_coach(agent)
+        return joueurs
+    except BaseException:
+        for agent, *_ in joueurs:
+            agent.fermer()
+        raise
+
+
+def test_bras_sans_rien_de_la_phase_28_est_27_final_requete_pour_requete():
+    from tests.test_phase27 import CONTROLE_FUITE
+
+    def coach():
+        compte = [0]
+
+        def repondre(corps):
+            compte[0] += 1
+            if compte[0] == 2:                               # a controller that plays
+                return COACH_JOUE+"\nCODE:\n```python\n"+CONTROLE_FUITE+"```\n"
+            if compte[0] == 4:                               # one that is refused before it runs
+                return COACH_JOUE+"\nCODE:\n```python\nimport os\ndef control(s):\n    return 'tap Space'\n```\n"
+            if compte[0] == 5:                               # the player's turn again: no controller at all
+                return COACH_JOUE.replace("STATE: playing", "STATE: menu")+"\nCODE: none"
+            return COACH_JOUE+"\nCODE: keep"
+        return repondre
+
+    joueurs = _duel_socle(260, coach, lambda: tourner(["hold ArrowRight 300", "hold ArrowLeft 200", "tap Space"]),
+                          rouges=((150, 0), (60, -80)), chute=4.)
+    try:
+        (a27, f27, e27, x27), (a28, f28, e28, x28) = joueurs
+        assert [x[0] for x in x27] == [x[0] for x in x28]                    # the same action at every decision
+        assert f27.roles == f28.roles and len(f27.corps) == len(f28.corps)
+        for c27, c28 in zip(f27.corps, f28.corps):                           # the same requests: texts, pictures, efforts
+            assert c27 == c28
+        efforts = Counter(c["chat_template_kwargs"].get("reasoning_effort") for c, r in zip(f28.corps, f28.roles) if r == "coach")
+        assert efforts["xhigh"] >= 1 and efforts["medium"] >= 3              # (a controller was asked again, thought through)
+        communs = {k: v for k, v in a27.statistiques.items()}
+        assert {k: a28.statistiques[k] for k in communs} == communs          # and the same counters at the end
+        assert a28.statistiques["pilotes_lances27"] >= 1 and a28.statistiques["pas_pilote27"] >= 20
+        assert e27.fins == e28.fins and (e27.x, e27.y) == (e28.x, e28.y)
+    finally:
+        for agent, *_ in joueurs:
+            agent.fermer()
+
+
+def test_sans_routage_les_efforts_du_coach_sont_ceux_de_la_phase_27():
+    agent, faux, env = _pret(pilotes=True, routage=False)
+    try:
+        info = env.obs(40.).info
+        agent.conversation.tours = 5
+
+        def effort(t, audit=False):
+            agent._demander_coach(info, t, "", "cle", audit)
+            attendre_coach(agent)
+            corps = [c for c, r in zip(faux.corps, faux.roles) if r == "coach"][-1]
+            return corps["chat_template_kwargs"]["reasoning_effort"]
+        assert effort(40.) == "medium"
+        agent.pilotage.note = "dropped: timeout"                              # its last code did not make it
+        assert agent.pilotage.veut_code() and effort(50.) == "xhigh"
+        agent.pilotage.note = ""
+        agent.tour = True
+        assert effort(60.) == "low"                                           # the move of a turn game
+        assert effort(70., audit=True) == "xhigh"
+        agent.tour, agent.routage = False, True                               # with the routing: the head of the prompt
+        agent.pilotage.note = "dropped: timeout"                              # never changes outside an audit
+        assert effort(80.) == "medium"
+        agent.tour = True
+        assert effort(90.) == "medium"
+    finally:
+        agent.fermer()
+
+
 def test_coach_espace_selon_son_dernier_appel_tant_que_l_acteur_joue():
     agent, faux, env = _pret(pilotes=False)
     try:
@@ -1312,7 +1404,10 @@ def test_source_assemblee_des_bras_28_sans_doublon_et_reference_27_final_intacte
     assert MODULES28 == ("vision_api28.py", "phase28.py") and FINAL28 in BRAS28
     assert "api=False, echo=False, etalon=False, marques=False, routage=False)" in code_bras28("28-nu")
     assert "etalon=True, marques=False, routage=False)" in code_bras28("28-etalon")
-    assert len({code_bras28(b) for b in BRAS28}) == len(BRAS28) == 10         # ten arms, ten sources
+    assert len({code_bras28(b) for b in BRAS28}) == len(BRAS28) == 12         # twelve arms, twelve sources
+    assert FINAL28 == "28-net" and "etalon=True, marques=True, routage=False)" in sources["28-final"]
+    assert "depart=False" not in sources["28-final"]         # (the changes of the loop are on unless an arm says no)
+    assert "depart=False, etalon=True, marques=True, menu=False, reprise=False, routage=False)" in sources["28-briques"]
     assert ("api=False, echo=False, depart=False, etalon=False, marques=False, menu=False, reprise=False, routage=False)"
             in code_bras28("28-socle"))
     assert "depart=True, etalon=False" in code_bras28("28-depart") and "menu=True, reprise=False" in code_bras28("28-menu")
@@ -1356,9 +1451,9 @@ def test_notebook_de_banc_kaggle_les_deux_bras_cote_a_cote(tmp_path):
         pytest.skip("the notebook template is on the team Drive")
     bilan = preparer_banc28(modele, tmp_path/"banc", "abcdef0", "mcore", (40507, 40508))
     assert bilan["episodes"] == 36 and set(bilan["bras"]) == {"27-final", "28-final"} and bilan["volet"] == "mcore"
-    trois = preparer_banc28(modele, tmp_path/"trois", "abcdef0", "public", (40507,), bras=("27-final", "28-core", "28-full"))
-    assert trois["episodes"] == 12 and list(trois["bras"]) == ["27-final", "28-core", "28-full"]
-    assert trois["bras"]["28-core"] == bilan["bras"]["28-final"] != trois["bras"]["28-full"]     # 28-final: no API
+    trois = preparer_banc28(modele, tmp_path/"trois", "abcdef0", "public", (40507,), bras=("27-final", "28-net", "28-full"))
+    assert trois["episodes"] == 12 and list(trois["bras"]) == ["27-final", "28-net", "28-full"]
+    assert trois["bras"]["28-net"] == bilan["bras"]["28-final"] != trois["bras"]["28-full"]      # 28-final: no API
     with pytest.raises(ValueError):
         preparer_banc28(modele, tmp_path/"autre", "abcdef0", "public", (40507,), bras=("27-final", "26b-final"))
     quatre = ("28-socle", "28-depart", "28-menu", "28-reprise")

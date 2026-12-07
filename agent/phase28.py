@@ -18,6 +18,12 @@ The effort asked of the coach is written in its turn, not in the template's fiel
 field at the head of the system prompt: changing it between two calls makes the server read the whole
 conversation again (measured: 0 cached tokens on the calls whose effort differed, 12 to 15 thousand on the
 others). Only an audit, three times a game at most, pays that price for the template's own "xhigh".
+That holds for the arms that route the coach. Without the routing the coach is asked as in Phase 27 ("low" for
+the move of a turn game, "xhigh" for a controller to write again after one was refused or dropped): side by
+side with 27-final on real games, ten minutes a game, the fourteen runs of this phase's arms - the arm with
+nothing else of it included - all stood below its three, and that was the one thing they all shared (with
+"xhigh" the coach also has nearly twice the tokens to answer in). Without the routing, the bricks and the
+changes of the loop, the agent is 27-final request for request: a test holds it there.
 Nothing here knows a game.
 """
 from __future__ import annotations
@@ -595,11 +601,15 @@ class AgentPhase28(AgentPhase27):
                 effort = "low"
             else:
                 texte.append(BREF28)
-        else:                                                # turns mode included: there the coach's reply is the
+        elif self.routage:                                   # turns mode included: there the coach's reply is the
             self.statistiques["coach28_moyens"] += 1         # move itself and no player waits for the engine
+        elif self.tour:                                      # without the routing, the efforts of Phase 27 as they
+            effort = "low"                                   # were: a move of a turn game is asked quickly ...
         systeme = COACH27
         if self.pilotage is not None:
             systeme = self.pilotage.consigne(COACH27)
+            if not self.routage and self.pilotage.veut_code():
+                effort = "xhigh"                             # ... and a controller to write again is thought through
         if self.conversation.couper(self._brief(info)+"\n"+self.journal27.condense(t)+"\n(The earlier turns of this "
                                     "game were dropped to save memory; what they established is above.)"):
             self.statistiques["coach27_coupes"] += 1
