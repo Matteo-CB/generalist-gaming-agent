@@ -90,6 +90,9 @@ ETAT28 = ("You see one screenshot of a browser game. Is the game itself being pl
 GRAMMAIRE_ETAT28 = "(playing|menu|over)"
 RELIRE_ECART28 = 2.              # seconds between two readings of the same menu by the fast player ...
 RELIRE_MAX28 = 4                 # ... which reads it this many times at most
+RELIRE_DEMENTI_S28 = 8.          # a coach request issued within this long after the fast player's "playing" and
+RELIRE_DEMENTIS28 = 2            # answered "menu" contradicts it; after this many, the fast player reads no more
+                                 # menus in that game (a controller resumed on a menu keeps the game from restarting)
 GRAMMAIRE_ECHECS28 = 2           # calls in a row that fail under the grammar (a timeout, a broken reply) before it
                                  # is dropped for the session; a refusal of the engine drops it at once
 
@@ -116,7 +119,7 @@ class AgentPhase28(AgentPhase27):
             "coach28_moyens", "coach28_audits", "echo_vetos28", "echo_substitutions28", "sondes_etalon28",
             "sondes_joueur28", "codes_etiquetes28", "departs_evites28", "replis_depart28", "conseils_menu28",
             "lectures_perimees28", "menus_perimes28", "reprises_pilote28", "etalons_fermes28",
-            "reponses_grammaire28", "grammaires_coupees28", "relectures28", "menus_relus28")})
+            "reponses_grammaire28", "grammaires_coupees28", "relectures28", "menus_relus28", "relectures_dementies28")})
 
     # ---- a game ----
     def _nouvelle(self):
@@ -135,6 +138,7 @@ class AgentPhase28(AgentPhase27):
         self.vif28 = 0                                       # decisions in a row the screen has moved
         self.relu = (-1e9, 0, -1e9)                          # (the coach's reading read again, times, last time)
         self.relu_joue_t = -1e9                              # when the fast player last read a menu as left
+        self.relu_dementis = 0                               # times the coach then read a menu all the same
         self.defile28, self.defile_n, self.camera_n, self.etalon_ferme = 0., 0, 0, False
         self.ouverture_jeu = ""                              # why the opening layout is the game's own: "coach", "patience"
         self.demande_sur = None                              # (time of the coach's request, the frame showed that layout)
@@ -382,7 +386,7 @@ class AgentPhase28(AgentPhase27):
                 or not str(getattr(p, "pause", "") or "").startswith("handed back")):
             return False
         lu, fois, quand = self.relu if self.relu[0] == self.etat_coach_t else (self.etat_coach_t, 0, -1e9)
-        if self.vif28 < REPRISE_VIF28 or t-self.rupture_t < 1. or fois >= RELIRE_MAX28 or t-quand < RELIRE_ECART28:
+        if self.relu_dementis >= RELIRE_DEMENTIS28 or self.vif28 < REPRISE_VIF28 or t-self.rupture_t < 1. or fois >= RELIRE_MAX28 or t-quand < RELIRE_ECART28:
             return False
         self.relu = (lu, fois+1, t)
         client, nu = self.client, self.client.echantillon
@@ -748,6 +752,10 @@ class AgentPhase28(AgentPhase27):
         if self.etat_coach in MENU27 and self.etat_coach_t == t and boite["t"] < self.relu_joue_t:
             self.etat_coach_t = -1e9                         # asked before the fast player read the game as running
             self.statistiques["lectures_perimees28"] += 1    # again: a reading of the screen that was left
+        elif (self.etat_coach in MENU27 and self.etat_coach_t == t
+              and 0. <= boite["t"]-self.relu_joue_t <= RELIRE_DEMENTI_S28):
+            self.relu_dementis += 1                          # asked just after it, and the coach still sees a menu
+            self.statistiques["relectures_dementies28"] += 1
         if not self.avec_depart:
             return
         if self.modele_joue and not jouait and not sur_demande:

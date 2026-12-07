@@ -1147,9 +1147,18 @@ def test_menu_lu_par_le_coach_relu_par_le_joueur_et_controleur_relance_sans_atte
         for k in range(12):                                                   # which is read four times at most
             agent._relire_menu(16.+2.2*k)
         assert len(etats()) == 2+RELIRE_MAX28 and not p.joue
+        assert agent.relu_dementis == 1 and agent.statistiques["relectures_dementies28"] == 1     # (asked 1.4 s after "playing")
+        mots[:] = ["playing"]
+        agent.etat_coach_t = 50.
+        assert agent._relire_menu(51.) and agent.relu_joue_t == 51.
+        agent._noter27({"t": 53., "reponse": {"texte": COACH_JOUE.replace("STATE: playing", "STATE: menu"), "repli": False},
+                        "cadre": agent.cadre.ecran, "reduit": agent.reduit, "ms": 900.}, 55.)
+        avant = len(etats())
+        assert agent.relu_dementis == 2 and not agent._relire_menu(57.) and len(etats()) == avant     # twice: no more in this game
+        agent.relu_dementis = 0
         agent.tour = True
         agent.etat_coach_t = 60.
-        assert not agent._relire_menu(61.) and len(etats()) == 2+RELIRE_MAX28    # never in turns mode
+        assert not agent._relire_menu(61.) and len(etats()) == avant             # never in turns mode
     finally:
         agent.fermer()
     sans, faux = agent28(acteur=acteur, grille=False, pilotes=True)           # and never without the brick
