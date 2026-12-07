@@ -1792,7 +1792,11 @@ def test_plans_des_campagnes_28_et_analyse_d_un_duel():
     assert len(coeur) == 36 and {g for _, _, g, _ in coeur} == {40507, 40508, 40509, 40510}
     with pytest.raises(ValueError):
         plan({"campaign": "28-public", "arms": {"28-final": ""}, "games": banc}, False)
-    assert CAMPAIGNS28 == ("28-jam", "28-mcore", "28-public", "28-confirm", "28-touches")
+    assert CAMPAIGNS28 == ("28-jam", "28-mcore", "28-public", "28-confirm", "28-touches", "28-latence")
+    from evaluation.bench_hf_rtx6000 import LATENCE28
+    latence = plan({"campaign": "28-latence", "arms": {b: "" for b in LATENCE28}, "games": {**{j: {"http": True} for j in jeux}, **banc}}, False)
+    assert len(latence) == 3*4 and {s for *_, s in latence} == {120} and {b for b, *_ in latence} == set(LATENCE28)
+    assert [j for _, j, *_ in latence[::4]] == list(jeux)[:3] and latence[0][0] != latence[4][0]     # the first arm turns
     touches = plan({"campaign": "28-touches", "arms": {"28-final": ""}, "games": banc}, False)
     assert len(touches) == 8 and {j for _, j, _, _ in touches} == {"inverse20", "esquive20"}
     assert {g for _, _, g, _ in touches} == {40507, 40508, 40509, 40510} and all(d == 120 for *_, d in touches)

@@ -59,7 +59,11 @@ JAM_S27 = 180
 # duel, one confirmation job for the corrected 28-final: the twenty web games once (read against the duel's
 # 27-final episodes, same seed), then the nine bench games on the first two seeds (read against the Phase 27
 # run on the same seeds), under a single engine start.
-CAMPAIGNS28 = ("28-jam", "28-mcore", "28-public", "28-confirm", "28-touches")
+CAMPAIGNS28 = ("28-jam", "28-mcore", "28-public", "28-confirm", "28-touches", "28-latence")
+# 28-latence: the player's call itself (its duration, the tokens read from the cache, the length of the reply),
+# for the grammar alone and with each of the two changes of the request, on real web games two minutes each.
+LATENCE28 = ("28-socle-g", "28-socle-gp", "28-socle-gc", "28-socle-gpc")
+LATENCE_JEUX28, LATENCE_S28 = 3, 120
 
 
 def digest(data):
@@ -154,7 +158,7 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
         from notebooks.generer_phase27 import code_bras27
         from notebooks.generer_phase28 import code_bras28
 
-        bras = ("28-core", "28-full") if campaign == "28-jam" else ("28-final",)
+        bras = ("28-core", "28-full") if campaign == "28-jam" else LATENCE28 if campaign == "28-latence" else ("28-final",)
         codes = {**({"27-final": code_bras27("27-final")} if campaign == "28-jam" else {}),
                  **{nom: code_bras28(nom) for nom in bras}}
     else:
@@ -189,7 +193,7 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
     specs = {jeu: {**({**JEUX20, **JEUX22}[jeu]),
                    "entry": f"{'jeux_banc22' if jeu in JEUX22 else 'jeux_banc20'}/{jeu}/index.html"}
              for jeu in JEUX_CORE22}
-    if campaign in ("27-micro", "27-jam", "28-jam", "28-confirm"):       # real web games, prepared by
+    if campaign in ("27-micro", "27-jam", "28-jam", "28-confirm", "28-latence"):       # real web games, prepared by
         from evaluation.openjam27 import fichiers as fichiers_openjam     # evaluation.openjam27
 
         if openjam is None:
@@ -627,6 +631,10 @@ def plan(manifest, smoke):
         arms = tuple(manifest["arms"])
         return [(arms[(n+k) % len(arms)], jeu, SEEDS[0], JAM_S27)
                 for n, jeu in enumerate(manifest["games"]) for k in range(len(arms))]
+    if campaign == "28-latence":                            # the first web games, every arm on each, turn about
+        arms = tuple(manifest["arms"])
+        return [(arms[(n+k) % len(arms)], jeu, SEEDS[0], LATENCE_S28)
+                for n, jeu in enumerate(list(manifest["games"])[:LATENCE_JEUX28]) for k in range(len(arms))]
     if campaign == "28-touches":                            # the two bench games whose gates the confirmation
         return [("28-final", jeu, graine, SECONDS) for graine in (*SEEDS, 40509, 40510)     # missed, on the four
                 for jeu in ("inverse20", "esquive20")]                                      # seeds of Phase 27
