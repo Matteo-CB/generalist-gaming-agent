@@ -99,7 +99,8 @@ GRAMMAIRE_ECHECS28 = 2           # calls in a row that fail under the grammar (a
 
 class AgentPhase28(AgentPhase27):
     def __init__(self, client=None, *, pilotes=True, api=False, echo=False, etalon=True, marques=True, routage=True,
-                 depart=True, menu=True, reprise=True, grammaire=False, relecture=False):
+                 depart=True, menu=True, reprise=True, grammaire=False, relecture=False, prefixe=False):
+        self.avec_prefixe = bool(prefixe)                    # the player's request: what is stable before the pictures
         self.avec_relecture = bool(relecture)                # a menu the coach read, read again by the fast player
         # the player's reply decoded under the command language; for the session, until an engine refuses it
         self.grammaire_active, self.grammaire_echecs = bool(grammaire), 0
@@ -505,7 +506,31 @@ class AgentPhase28(AgentPhase27):
             self.perception.reprendre()
 
     # ---- the player ----
-    def _demander_acteur(self, vues, texte, temperature):
+    def _poser_acteur(self, vues, texte, temperature, avant):
+        """One request of the player. `avant` is what does not change from one reply to the next (the brief,
+        the coach's notes, the lessons): written before the pictures, the engine reads it from its cache,
+        where the request of Phase 27 put the pictures first and had it read again at every reply (measured:
+        a third of the player's tokens cached, the instructions alone). The game takes a reply at the first
+        point of its 200 ms grid after it arrives: side by side on real games the player's replies took
+        effect 600 ms after the frame they answer four times in five on the games where the call lasts 310
+        to 390 ms, and 400 ms after it where the call lasts 255 to 280 ms. Nothing is taken out of what the
+        player reads; the order alone changes."""
+        client = self.client
+        if not avant:
+            return client.demander(ACTEUR27, vues, texte, ACTEUR_JETONS27, ligne=True, temperature=temperature)
+        corps = {"model": client.modele, "max_tokens": ACTEUR_JETONS27, "temperature": float(temperature),
+                 "top_p": .9 if temperature > 0 else 1., "top_k": 20 if temperature > 0 else 1,
+                 "chat_template_kwargs": {"enable_thinking": False}, "skip_special_tokens": True, "stop": ["\n"],
+                 "messages": [{"role": "system", "content": ACTEUR27},
+                              {"role": "user", "content": [{"type": "text", "text": avant}, *map(client._image, vues),
+                                                           {"type": "text", "text": texte}]}]}
+        corps.update(client.echantillon)
+        choix, _ = client._poster(corps, 15, "actor")
+        message = choix.get("message") or {}
+        sortie = (message.get("content") or message.get("reasoning_content") or "").strip()
+        return re.sub(r"(?s)<think>.*?</think>", "", sortie).strip()
+
+    def _demander_acteur(self, vues, texte, temperature, avant=""):
         """The player's reply. With the grammar, the engine itself holds it to the command language. Side by
         side on real games, ten minutes a game, 27-final and every arm of this phase alike, one reply of the
         player in six was no command at all - a sentence about the screen, the game's own text copied, the
@@ -514,11 +539,11 @@ class AgentPhase28(AgentPhase27):
         at once, and for the rest of the session; two calls in a row that fail under it drop it too."""
         client = self.client
         if not self.grammaire_active:
-            return client.demander(ACTEUR27, vues, texte, ACTEUR_JETONS27, ligne=True, temperature=temperature)
+            return self._poser_acteur(vues, texte, temperature, avant)
         nu = client.echantillon
         client.echantillon = {**nu, "regex": GRAMMAIRE28}
         try:
-            reponse = client.demander(ACTEUR27, vues, texte, ACTEUR_JETONS27, ligne=True, temperature=temperature)
+            reponse = self._poser_acteur(vues, texte, temperature, avant)
             self.grammaire_echecs = 0
             self.statistiques["reponses_grammaire28"] += 1
             return reponse
@@ -531,7 +556,7 @@ class AgentPhase28(AgentPhase27):
             self.erreurs_vlm = (self.erreurs_vlm+[f"grammar dropped: {type(erreur).__name__}: {erreur}"[:160]])[-12:]
         finally:
             client.echantillon = nu
-        return client.demander(ACTEUR27, vues, texte, ACTEUR_JETONS27, ligne=True, temperature=temperature)
+        return self._poser_acteur(vues, texte, temperature, avant)
 
     def _acteur(self, image, info, t, refus, cle):
         conseil = self._conseil_menu(t)
@@ -553,6 +578,10 @@ class AgentPhase28(AgentPhase27):
         cles = self.etalon.texte()
         if cles:
             texte.append(cles)
+        avant = ""
+        if self.avec_prefixe:                                # the brief, the notes, the lessons, the keys: they change
+            avant = "\n".join([texte[0], *texte[2:]])        # when the coach replies, not at every reply of the player
+            texte = [texte[1]]
         texte.append("Recent inputs (oldest first):\n"+self._journal(4))
         alertes = self._alertes(refus, cle)
         if alertes:
@@ -578,7 +607,7 @@ class AgentPhase28(AgentPhase27):
         self.vue_avant = (vue, self.cadre.image)
         debut = perf_counter()
         try:
-            reponse = self._demander_acteur(vues, "\n".join(texte), .35 if self.fige >= 2 or self._boucle() else 0.)
+            reponse = self._demander_acteur(vues, "\n".join(texte), .35 if self.fige >= 2 or self._boucle() else 0., avant)
         except Exception as erreur:
             self.statistiques["erreurs_inference"] += 1
             self.erreurs_vlm = (self.erreurs_vlm+[f"{type(erreur).__name__}: {erreur}"[:160]])[-12:]

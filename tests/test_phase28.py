@@ -1101,6 +1101,36 @@ def test_reponse_du_joueur_sous_grammaire_et_grammaire_lachee_quand_le_moteur_la
         agent.fermer()
 
 
+def test_requete_du_joueur_texte_stable_avant_les_images_sans_rien_retirer():
+    def corps_acteur(**options):
+        env = Arene28()
+        agent, faux = agent28(acteur="hold ArrowRight 300", grille=False, pilotes=False, etalon=False, **options)
+        try:
+            _, retour = jouer28(agent, env, 3)
+            attendre_coach(agent)
+            agent.notes = "SCREEN: a field\nPLAN: go right"
+            jouer28(agent, env, 12, t0=.6, retour=retour)
+            return [c for c, r in zip(faux.corps, faux.roles) if r == "actor"], agent
+        finally:
+            agent.fermer()
+    avant, _ = corps_acteur()
+    apres, agent = corps_acteur(prefixe=True, grammaire=True)
+    assert len(avant) == len(apres) >= 3                                       # the same game, reply for reply
+    for a, b in zip(avant[-2:], apres[-2:]):
+        ancien, nouveau = a["messages"][-1]["content"], b["messages"][-1]["content"]
+        assert [p["type"] for p in ancien] == ["image_url", "image_url", "text"]
+        assert [p["type"] for p in nouveau] == ["text", "image_url", "image_url", "text"]
+        assert [p for p in ancien if p["type"] != "text"] == [p for p in nouveau if p["type"] != "text"]     # the same pictures
+        tete, queue = nouveau[0]["text"], nouveau[-1]["text"]
+        assert tete.startswith("Brief: ") and "NOTES from your coach:" in tete and "Game time" not in tete
+        assert queue.startswith("Game time: ") and queue.endswith("the last is NOW. Your commands:")
+        assert sorted((tete+"\n"+queue).splitlines()) == sorted(ancien[-1]["text"].splitlines())      # nothing taken out
+        assert b["messages"][0] == a["messages"][0] and b["stop"] == ["\n"] and b["regex"] == GRAMMAIRE28
+        assert {k: v for k, v in b.items() if k not in ("messages", "regex")} == {k: v for k, v in a.items() if k != "messages"}
+    assert apres[-1]["messages"][-1]["content"][0] == apres[-2]["messages"][-1]["content"][0]         # the head is the same
+    assert agent.statistiques["reponses_grammaire28"] == len(apres) and agent.client.echantillon == {}     # twice: cached
+
+
 def test_menu_lu_par_le_coach_relu_par_le_joueur_et_controleur_relance_sans_attendre_le_coach():
     from agent.phase28 import ETAT28, GRAMMAIRE_ETAT28, RELIRE_MAX28
     mots = ["menu", "playing"]
@@ -1571,7 +1601,8 @@ def test_source_assemblee_des_bras_28_sans_doublon_et_reference_27_final_intacte
     assert MODULES28 == ("vision_api28.py", "phase28.py") and FINAL28 in BRAS28
     assert "api=False, echo=False, etalon=False, marques=False, routage=False)" in code_bras28("28-nu")
     assert "etalon=True, marques=False, routage=False)" in code_bras28("28-etalon")
-    assert len({code_bras28(b) for b in BRAS28}) == len(BRAS28) == 18         # eighteen arms, eighteen sources
+    assert len({code_bras28(b) for b in BRAS28}) == len(BRAS28) == 19         # nineteen arms, nineteen sources
+    assert "grammaire=True, marques=False, menu=False, prefixe=True, reprise=False" in code_bras28("28-socle-gp")
     assert "depart=False, etalon=False, grammaire=True, marques=False, menu=False, reprise=False, routage=False)" in code_bras28("28-socle-g")
     assert "depart=False, etalon=False, grammaire=True, marques=False, menu=False, relecture=True, reprise=True" in code_bras28("28-socle-gr")
     assert "grammaire=True" in code_bras28("28-relecture") and "relecture=True" in code_bras28("28-relecture")
