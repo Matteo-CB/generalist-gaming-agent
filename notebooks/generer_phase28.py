@@ -32,6 +32,8 @@ BRAS28.update({"28-socle": SOCLE28, "28-depart": {**SOCLE28, "depart": True}, "2
 # the keys and the marks only (28-briques), and with them and the three changes of the loop (28-net).
 BRAS28.update({"28-briques": {**SOCLE28, "etalon": True, "marques": True},
                "28-net": {**SANS28, "etalon": True, "marques": True}})
+# 28-net with the player's reply decoded under the command language.
+BRAS28["28-grammaire"] = {**BRAS28["28-net"], "grammaire": True}
 # The arm 28-final stands for. It was 28-full until the arms were played side by side with 27-final on the four
 # public games (Kaggle, one engine start, ten minutes a game): 27-final 0.447, 28-core 0.440, 28-full 0.275 on one
 # seed, 28-full 0.331 against 0.511 on another; and the three submissions of 28-full scored 0.168, 0.143 and 0.157

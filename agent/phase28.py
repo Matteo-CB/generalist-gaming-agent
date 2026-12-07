@@ -32,6 +32,7 @@ import io
 import re
 from dataclasses import replace
 from time import perf_counter
+from urllib.error import HTTPError
 
 import numpy as np
 from PIL import Image
@@ -70,11 +71,29 @@ CALME_SUR28 = 5                  # still decisions (one second) on an opening la
                                  # a start input is tried again
 BREF28 = ("ROUTINE CHECK: the game is going on as planned. Keep your thinking brief and focused, moving directly to "
           "the conclusion; change the PLAN only where the screenshots contradict it.")
+# The command language as the player is taught it, for an engine that decodes under a regular expression: one to
+# eight commands joined by "; ", coordinates on the 0-999 grid or the number of a mark, the keys the prompt names.
+# Written with nothing but classes, groups, alternatives and "?" (what every grammar backend reads alike). No
+# "type": letters are tapped, and a sentence must not be able to pass as text to type.
+_N28 = "[0-9][0-9]?[0-9]?"
+_MS28 = "[0-9][0-9]?[0-9]?[0-9]?"
+_P28 = "("+_N28+" "+_N28+"|#[0-9][0-9]?)"
+_K28 = "(Arrow(Left|Right|Up|Down)|Space|Enter|Escape|Shift|Tab|Backspace|Control|[a-z0-9])"
+_KS28 = _K28+("(\\+"+_K28+")?")*3
+_C28 = ("(click "+_P28+"|rclick "+_P28+"|clicks "+_P28+" [0-9][0-9]?|move "+_P28+"( "+_MS28+")?"
+        "|drag "+_N28+" "+_N28+" "+_N28+" "+_N28+"|scroll "+_N28+" "+_N28+" -?"+_N28
+        + "|tap "+_K28+"( [0-9][0-9]?)?|hold "+_KS28+"( "+_MS28+")?"
+        "|hold ("+_KS28+"\\+)?(Mouse|RMB) "+_N28+" "+_N28+"( "+_MS28+")?|wait "+_MS28+")")
+GRAMMAIRE28 = _C28+("(; "+_C28+")?")*7
+GRAMMAIRE_ECHECS28 = 2           # calls in a row that fail under the grammar (a timeout, a broken reply) before it
+                                 # is dropped for the session; a refusal of the engine drops it at once
 
 
 class AgentPhase28(AgentPhase27):
     def __init__(self, client=None, *, pilotes=True, api=False, echo=False, etalon=True, marques=True, routage=True,
-                 depart=True, menu=True, reprise=True):
+                 depart=True, menu=True, reprise=True, grammaire=False):
+        # the player's reply decoded under the command language; for the session, until an engine refuses it
+        self.grammaire_active, self.grammaire_echecs = bool(grammaire), 0
         self.api, self.avec_echo = bool(api), bool(echo)
         self.avec_etalon, self.avec_marques, self.routage = bool(etalon), bool(marques), bool(routage)
         # the three changes of the loop itself, each of which a side-by-side bench can switch off: the start
@@ -90,7 +109,8 @@ class AgentPhase28(AgentPhase27):
             "marques_inconnues28", "marques_mortes28", "coach28_routines", "coach28_reduits", "coach28_reports",
             "coach28_moyens", "coach28_audits", "echo_vetos28", "echo_substitutions28", "sondes_etalon28",
             "sondes_joueur28", "codes_etiquetes28", "departs_evites28", "replis_depart28", "conseils_menu28",
-            "lectures_perimees28", "menus_perimes28", "reprises_pilote28", "etalons_fermes28")})
+            "lectures_perimees28", "menus_perimes28", "reprises_pilote28", "etalons_fermes28",
+            "reponses_grammaire28", "grammaires_coupees28")})
 
     # ---- a game ----
     def _nouvelle(self):
@@ -427,6 +447,34 @@ class AgentPhase28(AgentPhase27):
             self.perception.reprendre()
 
     # ---- the player ----
+    def _demander_acteur(self, vues, texte, temperature):
+        """The player's reply. With the grammar, the engine itself holds it to the command language. Side by
+        side on real games, ten minutes a game, 27-final and every arm of this phase alike, one reply of the
+        player in six was no command at all - a sentence about the screen, the game's own text copied, the
+        opening of a tool call (14 to 22 % of the replies on three games of four) - and that decision played
+        the last command again or nothing. An engine that refuses the constraint is asked again without it
+        at once, and for the rest of the session; two calls in a row that fail under it drop it too."""
+        client = self.client
+        if not self.grammaire_active:
+            return client.demander(ACTEUR27, vues, texte, ACTEUR_JETONS27, ligne=True, temperature=temperature)
+        nu = client.echantillon
+        client.echantillon = {**nu, "regex": GRAMMAIRE28}
+        try:
+            reponse = client.demander(ACTEUR27, vues, texte, ACTEUR_JETONS27, ligne=True, temperature=temperature)
+            self.grammaire_echecs = 0
+            self.statistiques["reponses_grammaire28"] += 1
+            return reponse
+        except Exception as erreur:
+            self.grammaire_echecs += 1
+            if not (isinstance(erreur, HTTPError) and 400 <= erreur.code < 600) and self.grammaire_echecs < GRAMMAIRE_ECHECS28:
+                raise
+            self.grammaire_active = False
+            self.statistiques["grammaires_coupees28"] += 1
+            self.erreurs_vlm = (self.erreurs_vlm+[f"grammar dropped: {type(erreur).__name__}: {erreur}"[:160]])[-12:]
+        finally:
+            client.echantillon = nu
+        return client.demander(ACTEUR27, vues, texte, ACTEUR_JETONS27, ligne=True, temperature=temperature)
+
     def _acteur(self, image, info, t, refus, cle):
         conseil = self._conseil_menu(t)
         if conseil is not None:                              # the coach read this menu and wrote the way through it:
@@ -472,8 +520,7 @@ class AgentPhase28(AgentPhase27):
         self.vue_avant = (vue, self.cadre.image)
         debut = perf_counter()
         try:
-            reponse = self.client.demander(ACTEUR27, vues, "\n".join(texte), ACTEUR_JETONS27, ligne=True,
-                                           temperature=.35 if self.fige >= 2 or self._boucle() else 0.)
+            reponse = self._demander_acteur(vues, "\n".join(texte), .35 if self.fige >= 2 or self._boucle() else 0.)
         except Exception as erreur:
             self.statistiques["erreurs_inference"] += 1
             self.erreurs_vlm = (self.erreurs_vlm+[f"{type(erreur).__name__}: {erreur}"[:160]])[-12:]

@@ -18,7 +18,7 @@ from PIL import Image
 from agent.controle26 import AXES26, Causal26, Chronologie26
 from agent.phase21 import ecrire21, lire21
 from agent.phase27 import COACH27, Client27
-from agent.phase28 import BREF28, CHARGE28, ROUTINE_COTE28, ROUTINE_NATIF28, SOURIS28, AgentPhase28
+from agent.phase28 import BREF28, CHARGE28, GRAMMAIRE28, ROUTINE_COTE28, ROUTINE_NATIF28, SOURIS28, AgentPhase28
 from agent.prolong27 import F_SCORE27
 from agent.vision26 import COLS26, ROWS26
 from agent.vision_api28 import (CONSIGNE28, ECHO_JOKER28, ECHO_STERILE28, ETALON_ACCORD28, ETALON_MIN28, MARQUES_MAX28,
@@ -1002,6 +1002,77 @@ def test_sans_routage_les_efforts_du_coach_sont_ceux_de_la_phase_27():
         agent.fermer()
 
 
+def test_grammaire_des_commandes_tout_ce_que_le_joueur_apprend_et_rien_d_autre():
+    from agent.phase27 import lire27
+    motif = re.compile(GRAMMAIRE28)
+    programmes = ["click 500 620", "rclick 12 7", "clicks 480 520 15; click 850 200", "move 300 400", "move 300 400 250",
+                  "drag 700 500 300 500", "scroll 500 500 300", "scroll 500 500 -300", "tap Space", "tap ArrowLeft 2; tap ArrowDown 2",
+                  "hold ArrowRight 500; hold ArrowRight+ArrowUp 300; hold ArrowRight", "hold w+Mouse 610 340 600; hold d+Mouse 650 330",
+                  "hold Mouse 500 400", "hold a+s+Mouse 364 605", "hold RMB 10 990 80", "wait 100", "wait 0", "tap r", "tap 1",
+                  "click #3", "clicks #12 9; move #2", "hold Shift+ArrowLeft+z+x 1500",
+                  "; ".join(["tap ArrowUp"]*8)]
+    for programme in programmes:
+        assert motif.fullmatch(programme), programme
+        ops = lire27(resoudre28(programme, {k: {"xy": (100, 200), "signature": k} for k in range(1, 13)})[0])
+        assert ops and len(ops) == programme.count(";")+1, programme         # and the reader takes every one of them whole
+        if "#" not in programme:
+            assert ecrire21(ops) == programme                                # (written as the log writes them back)
+    for texte in ("The Core is exposed at the east mouth with mutants approaching.", "<tool_call>", ";", "R",
+                  "== MISSION SUCCESS == Press 'R' to restart! ==", "type hello", "click 500", "click 1000 20", "hold",
+                  "tap Space;tap Space", "click 500 620\n", "Click 500 620", "; ".join(["tap ArrowUp"]*9), ""):
+        assert not motif.fullmatch(texte), texte
+    assert "{" not in GRAMMAIRE28 and "*" not in GRAMMAIRE28 and "\\d" not in GRAMMAIRE28      # classes, groups, "?" only
+    assert len(GRAMMAIRE28) < 20000
+
+
+def test_reponse_du_joueur_sous_grammaire_et_grammaire_lachee_quand_le_moteur_la_refuse():
+    from urllib.error import HTTPError
+    env = Arene28()
+    agent, faux = agent28(acteur="hold ArrowRight 300", grille=False, pilotes=False, grammaire=True)
+    try:
+        jouer28(agent, env, 12)
+        attendre_coach(agent)
+        acteur = [c for c, r in zip(faux.corps, faux.roles) if r == "actor"]
+        coach = [c for c, r in zip(faux.corps, faux.roles) if r == "coach"]
+        assert acteur and all(c["regex"] == GRAMMAIRE28 and c["stop"] == ["\n"] for c in acteur)
+        assert coach and all("regex" not in c for c in coach)                 # the coach writes prose and code
+        assert agent.statistiques["reponses_grammaire28"] == len(acteur) and agent.client.echantillon == {}
+    finally:
+        agent.fermer()
+
+    def refuse(corps):                                                        # an engine without the constraint
+        if "regex" in corps:
+            raise HTTPError("http://x", 400, "regex is not supported", {}, io.BytesIO(b""))
+        return "hold ArrowLeft 300"
+    env = Arene28()
+    agent, faux = agent28(acteur=refuse, grille=False, pilotes=False, grammaire=True)
+    try:
+        actions, _ = jouer28(agent, env, 12)
+        acteur = [c for c, r in zip(faux.corps, faux.roles) if r == "actor"]
+        assert "regex" in acteur[0] and all("regex" not in c for c in acteur[1:])        # asked once, then never again
+        assert agent.statistiques["grammaires_coupees28"] == 1 and not agent.grammaire_active
+        assert agent.statistiques["erreurs_inference"] == 0 and agent.statistiques["reponses_grammaire28"] == 0
+        assert any(str(a.meta.get("phase21", "")).startswith("acteur: hold ArrowLeft") for a in actions)     # no decision lost
+        assert any("grammar dropped" in e for e in agent.erreurs_vlm)
+    finally:
+        agent.fermer()
+
+    compte = [0]
+
+    def lent(corps):                                                          # one call that fails for another reason
+        compte[0] += 1
+        if compte[0] == 1:
+            raise TimeoutError("timed out")
+        return "hold ArrowLeft 300"
+    agent, faux = agent28(acteur=lent, grille=False, pilotes=False, grammaire=True, etalon=False)
+    try:
+        jouer28(agent, Arene28(), 30)
+        assert agent.grammaire_active and agent.statistiques["grammaires_coupees28"] == 0     # is no refusal
+        assert agent.statistiques["erreurs_inference"] == 1 and agent.statistiques["reponses_grammaire28"] >= 1
+    finally:
+        agent.fermer()
+
+
 def test_coach_espace_selon_son_dernier_appel_tant_que_l_acteur_joue():
     agent, faux, env = _pret(pilotes=False)
     try:
@@ -1404,7 +1475,8 @@ def test_source_assemblee_des_bras_28_sans_doublon_et_reference_27_final_intacte
     assert MODULES28 == ("vision_api28.py", "phase28.py") and FINAL28 in BRAS28
     assert "api=False, echo=False, etalon=False, marques=False, routage=False)" in code_bras28("28-nu")
     assert "etalon=True, marques=False, routage=False)" in code_bras28("28-etalon")
-    assert len({code_bras28(b) for b in BRAS28}) == len(BRAS28) == 12         # twelve arms, twelve sources
+    assert len({code_bras28(b) for b in BRAS28}) == len(BRAS28) == 13         # thirteen arms, thirteen sources
+    assert "grammaire=True" in code_bras28("28-grammaire") and "grammaire" not in sources["28-final"].rsplit("class Agent(", 1)[1]
     assert FINAL28 == "28-net" and "etalon=True, marques=True, routage=False)" in sources["28-final"]
     assert "depart=False" not in sources["28-final"]         # (the changes of the loop are on unless an arm says no)
     assert "depart=False, etalon=True, marques=True, menu=False, reprise=False, routage=False)" in sources["28-briques"]
