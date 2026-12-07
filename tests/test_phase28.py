@@ -1050,6 +1050,10 @@ def test_grammaire_des_commandes_tout_ce_que_le_joueur_apprend_et_rien_d_autre()
                   "tap Space;tap Space", "click 500 620\n", "Click 500 620", "; ".join(["tap ArrowUp"]*9), ""):
         assert not motif.fullmatch(texte), texte
     assert "{" not in GRAMMAIRE28 and "*" not in GRAMMAIRE28 and "\\d" not in GRAMMAIRE28      # classes, groups, "?" only
+    from agent.phase28 import GRAMMAIRE_COURTE28
+    court = re.compile(GRAMMAIRE_COURTE28)                                    # two commands at most, the same language
+    assert court.fullmatch("hold ArrowRight 500; hold ArrowRight+ArrowUp") and court.fullmatch("click #3")
+    assert not court.fullmatch("tap a; tap b; tap c") and motif.fullmatch("tap a; tap b; tap c")
     assert len(GRAMMAIRE28) < 20000
 
 
@@ -1118,16 +1122,17 @@ def test_requete_du_joueur_texte_stable_avant_les_images_sans_rien_retirer():
     assert len(avant) == len(apres) >= 3                                       # the same game, reply for reply
     for a, b in zip(avant[-2:], apres[-2:]):
         ancien, nouveau = a["messages"][-1]["content"], b["messages"][-1]["content"]
-        assert [p["type"] for p in ancien] == ["image_url", "image_url", "text"]
-        assert [p["type"] for p in nouveau] == ["text", "image_url", "image_url", "text"]
-        assert [p for p in ancien if p["type"] != "text"] == [p for p in nouveau if p["type"] != "text"]     # the same pictures
-        tete, queue = nouveau[0]["text"], nouveau[-1]["text"]
-        assert tete.startswith("Brief: ") and "NOTES from your coach:" in tete and "Game time" not in tete
+        assert [p["type"] for p in ancien] == [p["type"] for p in nouveau] == ["image_url", "image_url", "text"]
+        assert ancien[:2] == nouveau[:2]                                       # the same pictures, first as before
+        systeme, queue = b["messages"][0]["content"], nouveau[-1]["text"]
+        assert systeme.startswith(a["messages"][0]["content"]+"\n\nTHIS GAME:\nBrief: ")       # after the instructions
+        tete = systeme.split("\n\nTHIS GAME:\n", 1)[1]
+        assert "NOTES from your coach:" in tete and "Game time" not in tete
         assert queue.startswith("Game time: ") and queue.endswith("the last is NOW. Your commands:")
         assert sorted((tete+"\n"+queue).splitlines()) == sorted(ancien[-1]["text"].splitlines())      # nothing taken out
-        assert b["messages"][0] == a["messages"][0] and b["stop"] == ["\n"] and b["regex"] == GRAMMAIRE28
+        assert b["stop"] == ["\n"] and b["regex"] == GRAMMAIRE28
         assert {k: v for k, v in b.items() if k not in ("messages", "regex")} == {k: v for k, v in a.items() if k != "messages"}
-    assert apres[-1]["messages"][-1]["content"][0] == apres[-2]["messages"][-1]["content"][0]         # the head is the same
+    assert apres[-1]["messages"][0] == apres[-2]["messages"][0]               # the same head from one reply to the next
     assert agent.statistiques["reponses_grammaire28"] == len(apres) and agent.client.echantillon == {}     # twice: cached
 
 
@@ -1601,7 +1606,8 @@ def test_source_assemblee_des_bras_28_sans_doublon_et_reference_27_final_intacte
     assert MODULES28 == ("vision_api28.py", "phase28.py") and FINAL28 in BRAS28
     assert "api=False, echo=False, etalon=False, marques=False, routage=False)" in code_bras28("28-nu")
     assert "etalon=True, marques=False, routage=False)" in code_bras28("28-etalon")
-    assert len({code_bras28(b) for b in BRAS28}) == len(BRAS28) == 19         # nineteen arms, nineteen sources
+    assert len({code_bras28(b) for b in BRAS28}) == len(BRAS28) == 21         # twenty-one arms, as many sources
+    assert "court=True" in code_bras28("28-socle-gc") and "court=True" in code_bras28("28-socle-gpc")
     assert "grammaire=True, marques=False, menu=False, prefixe=True, reprise=False" in code_bras28("28-socle-gp")
     assert "depart=False, etalon=False, grammaire=True, marques=False, menu=False, reprise=False, routage=False)" in code_bras28("28-socle-g")
     assert "depart=False, etalon=False, grammaire=True, marques=False, menu=False, relecture=True, reprise=True" in code_bras28("28-socle-gr")

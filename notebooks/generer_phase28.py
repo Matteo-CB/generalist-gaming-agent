@@ -41,7 +41,9 @@ BRAS28["28-relecture"] = {**BRAS28["28-grammaire"], "relecture": True}
 # (the controllers that play again come with the reading of the menus), the changes of the loop alone, the keys
 # and the marks alone.
 BRAS28.update({"28-socle-g": {**SOCLE28, "grammaire": True},         # (27-final, request for request, but the player's)
-               "28-socle-gp": {**SOCLE28, "grammaire": True, "prefixe": True},     # and its stable text before the pictures
+               "28-socle-gp": {**SOCLE28, "grammaire": True, "prefixe": True},     # its stable text read from the cache
+               "28-socle-gc": {**SOCLE28, "grammaire": True, "court": True},       # its replies of two commands at most
+               "28-socle-gpc": {**SOCLE28, "grammaire": True, "prefixe": True, "court": True},
                "28-socle-gr": {**SOCLE28, "reprise": True, "grammaire": True, "relecture": True},
                "28-nu-gr": {**SANS28, "grammaire": True, "relecture": True},
                "28-briques-gr": {**BRAS28["28-briques"], "reprise": True, "grammaire": True, "relecture": True}})

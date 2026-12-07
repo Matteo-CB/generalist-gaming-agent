@@ -85,6 +85,7 @@ _C28 = ("(click "+_P28+"|rclick "+_P28+"|clicks "+_P28+" [0-9][0-9]?|move "+_P28
         + "|tap "+_K28+"( [0-9][0-9]?)?|hold "+_KS28+"( "+_MS28+")?"
         "|hold ("+_KS28+"\\+)?(Mouse|RMB) "+_N28+" "+_N28+"( "+_MS28+")?|wait "+_MS28+")")
 GRAMMAIRE28 = _C28+("(; "+_C28+")?")*7
+GRAMMAIRE_COURTE28 = _C28+"(; "+_C28+")?"      # two commands at most: see AgentPhase28._poser_acteur
 ETAT28 = ("You see one screenshot of a browser game. Is the game itself being played on it right now, or does it "
           "show a title, menu, pause, level-complete or game-over screen? Answer with one word: playing, menu or over.")
 GRAMMAIRE_ETAT28 = "(playing|menu|over)"
@@ -99,8 +100,10 @@ GRAMMAIRE_ECHECS28 = 2           # calls in a row that fail under the grammar (a
 
 class AgentPhase28(AgentPhase27):
     def __init__(self, client=None, *, pilotes=True, api=False, echo=False, etalon=True, marques=True, routage=True,
-                 depart=True, menu=True, reprise=True, grammaire=False, relecture=False, prefixe=False):
-        self.avec_prefixe = bool(prefixe)                    # the player's request: what is stable before the pictures
+                 depart=True, menu=True, reprise=True, grammaire=False, relecture=False, prefixe=False,
+                 court=False):
+        self.avec_prefixe = bool(prefixe)                    # the player's request: what is stable with its instructions
+        self.court = bool(court)                             # the player's reply: two commands at most
         self.avec_relecture = bool(relecture)                # a menu the coach read, read again by the fast player
         # the player's reply decoded under the command language; for the session, until an engine refuses it
         self.grammaire_active, self.grammaire_echecs = bool(grammaire), 0
@@ -507,23 +510,26 @@ class AgentPhase28(AgentPhase27):
 
     # ---- the player ----
     def _poser_acteur(self, vues, texte, temperature, avant):
-        """One request of the player. `avant` is what does not change from one reply to the next (the brief,
-        the coach's notes, the lessons): written before the pictures, the engine reads it from its cache,
-        where the request of Phase 27 put the pictures first and had it read again at every reply (measured:
-        a third of the player's tokens cached, the instructions alone). The game takes a reply at the first
-        point of its 200 ms grid after it arrives: side by side on real games the player's replies took
-        effect 600 ms after the frame they answer four times in five on the games where the call lasts 310
-        to 390 ms, and 400 ms after it where the call lasts 255 to 280 ms. Nothing is taken out of what the
-        player reads; the order alone changes."""
+        """One request of the player. The game takes a reply at the first point of its 200 ms grid after it
+        arrives: side by side on real games, the player's replies took effect 600 ms after the frame they
+        answer four times in five on the games where the call lasts 310 to 390 ms, and 400 ms after it where
+        the call lasts 255 to 280 ms. Over 112 games of ten minutes the call lasted 45 ms, plus 0.146 ms for
+        each token of the request the engine does not read from its cache (1 000 to 1 500 of them: the
+        pictures, and the whole text of the user turn, since the pictures come first in it), plus 5.7 ms for
+        each token of the reply (12 to 24).
+
+        `avant` is what does not change from one reply to the next (the brief, the coach's notes, the
+        lessons): it goes after the instructions, in the system message, the one part of the request the
+        engine was measured to read from its cache (written before the pictures in the user turn it was
+        not: 38 % cached against 36 %, and longer replies). Nothing is taken out of what the player reads."""
         client = self.client
         if not avant:
             return client.demander(ACTEUR27, vues, texte, ACTEUR_JETONS27, ligne=True, temperature=temperature)
         corps = {"model": client.modele, "max_tokens": ACTEUR_JETONS27, "temperature": float(temperature),
                  "top_p": .9 if temperature > 0 else 1., "top_k": 20 if temperature > 0 else 1,
                  "chat_template_kwargs": {"enable_thinking": False}, "skip_special_tokens": True, "stop": ["\n"],
-                 "messages": [{"role": "system", "content": ACTEUR27},
-                              {"role": "user", "content": [{"type": "text", "text": avant}, *map(client._image, vues),
-                                                           {"type": "text", "text": texte}]}]}
+                 "messages": [{"role": "system", "content": ACTEUR27+"\n\nTHIS GAME:\n"+avant},
+                              {"role": "user", "content": [*map(client._image, vues), {"type": "text", "text": texte}]}]}
         corps.update(client.echantillon)
         choix, _ = client._poster(corps, 15, "actor")
         message = choix.get("message") or {}
@@ -541,7 +547,7 @@ class AgentPhase28(AgentPhase27):
         if not self.grammaire_active:
             return self._poser_acteur(vues, texte, temperature, avant)
         nu = client.echantillon
-        client.echantillon = {**nu, "regex": GRAMMAIRE28}
+        client.echantillon = {**nu, "regex": GRAMMAIRE_COURTE28 if self.court else GRAMMAIRE28}
         try:
             reponse = self._poser_acteur(vues, texte, temperature, avant)
             self.grammaire_echecs = 0
