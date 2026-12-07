@@ -519,9 +519,13 @@ class AgentPhase28(AgentPhase27):
         each token of the reply (12 to 24).
 
         `avant` is what does not change from one reply to the next (the brief, the coach's notes, the
-        lessons): it goes after the instructions, in the system message, the one part of the request the
-        engine was measured to read from its cache (written before the pictures in the user turn it was
-        not: 38 % cached against 36 %, and longer replies). Nothing is taken out of what the player reads."""
+        lessons): it goes after the instructions, in the system message. Measured, and kept out of the arm
+        this phase submits: on three real web games (HF, 12 games of two minutes) the engine read 768 tokens
+        from its cache with it as without it, the call lasted 369 ms against 364 in the middle, and no reply
+        of any arm took effect at 400 ms; written before the pictures in the user turn it was no better
+        (38 % cached against 36 %, and longer replies). Replies of two commands at most (`court`) shorten
+        the slow tail (a reply taking effect at 800 ms or later: 7 % against 17 %) and not the middle. What
+        weighs in the call is the pictures (800 tokens of 1 200 not cached)."""
         client = self.client
         if not avant:
             return client.demander(ACTEUR27, vues, texte, ACTEUR_JETONS27, ligne=True, temperature=temperature)
