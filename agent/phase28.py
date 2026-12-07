@@ -614,6 +614,9 @@ class AgentPhase28(AgentPhase27):
             # nine times in ten. In a game of the keyboard whose screen moves, what counts is where things are
             # and when, not the small print: the picture is made smaller there. A screen that stands still, a
             # game of the mouse, a screen with marks keep the whole picture: there a click must land.
+            # Measured, and kept out of the arm this phase submits: on the web game where it applied (HF, two
+            # minutes), 311 tokens of pictures against 799 and a call of 363 ms against 367 in the middle: the
+            # call has a floor the pictures do not set.
             montree = montree.copy()
             montree.thumbnail((VUE_VIVE28, VUE_VIVE28))
             self.statistiques["vues_vives28"] += 1
