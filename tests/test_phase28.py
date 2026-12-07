@@ -1136,6 +1136,26 @@ def test_requete_du_joueur_texte_stable_avant_les_images_sans_rien_retirer():
     assert agent.statistiques["reponses_grammaire28"] == len(apres) and agent.client.echantillon == {}     # twice: cached
 
 
+def test_image_du_joueur_plus_petite_quand_un_jeu_au_clavier_bouge_entiere_sinon():
+    from agent.phase28 import VUE_VIVE28
+
+    def tailles(env, **options):
+        agent, faux = agent28(acteur="hold ArrowRight 300", grille=False, pilotes=False, etalon=False, marques=False,
+                              grammaire=True, **options)
+        try:
+            jouer28(agent, env, 30)
+            vues = [images(c) for c, r in zip(faux.corps, faux.roles) if r == "actor"]
+            return [max(v[-1]) for v in vues], agent.statistiques["vues_vives28"], agent.souris
+        finally:
+            agent.fermer()
+    grand, n, souris = tailles(Arene28())                                      # without the brick: as in Phase 27
+    assert n == 0 and not souris and min(grand) > VUE_VIVE28
+    vif, n, _ = tailles(Arene28(), vive=True)                                  # a keyboard game that moves
+    assert n >= 1 and vif.count(VUE_VIVE28) == n and max(vif) > VUE_VIVE28              # (whole on the first, still screens)
+    panneau, n, souris = tailles(Panneau28(), vive=True)                       # a game of the mouse: whole, always
+    assert n == 0 and souris and min(panneau) > VUE_VIVE28
+
+
 def test_menu_lu_par_le_coach_relu_par_le_joueur_et_controleur_relance_sans_attendre_le_coach():
     from agent.phase28 import ETAT28, GRAMMAIRE_ETAT28, RELIRE_MAX28
     mots = ["menu", "playing"]
@@ -1606,7 +1626,8 @@ def test_source_assemblee_des_bras_28_sans_doublon_et_reference_27_final_intacte
     assert MODULES28 == ("vision_api28.py", "phase28.py") and FINAL28 in BRAS28
     assert "api=False, echo=False, etalon=False, marques=False, routage=False)" in code_bras28("28-nu")
     assert "etalon=True, marques=False, routage=False)" in code_bras28("28-etalon")
-    assert len({code_bras28(b) for b in BRAS28}) == len(BRAS28) == 21         # twenty-one arms, as many sources
+    assert len({code_bras28(b) for b in BRAS28}) == len(BRAS28) == 22         # twenty-two arms, as many sources
+    assert "vive=True" in code_bras28("28-socle-gv")
     assert "court=True" in code_bras28("28-socle-gc") and "court=True" in code_bras28("28-socle-gpc")
     assert "grammaire=True, marques=False, menu=False, prefixe=True, reprise=False" in code_bras28("28-socle-gp")
     assert "depart=False, etalon=False, grammaire=True, marques=False, menu=False, reprise=False, routage=False)" in code_bras28("28-socle-g")
@@ -1795,8 +1816,9 @@ def test_plans_des_campagnes_28_et_analyse_d_un_duel():
     assert CAMPAIGNS28 == ("28-jam", "28-mcore", "28-public", "28-confirm", "28-touches", "28-latence")
     from evaluation.bench_hf_rtx6000 import LATENCE28
     latence = plan({"campaign": "28-latence", "arms": {b: "" for b in LATENCE28}, "games": {**{j: {"http": True} for j in jeux}, **banc}}, False)
-    assert len(latence) == 3*4 and {s for *_, s in latence} == {120} and {b for b, *_ in latence} == set(LATENCE28)
-    assert [j for _, j, *_ in latence[::4]] == list(jeux)[:3] and latence[0][0] != latence[4][0]     # the first arm turns
+    assert len(latence) == 3*len(LATENCE28) and {s for *_, s in latence} == {120} and {b for b, *_ in latence} == set(LATENCE28)
+    assert [j for _, j, *_ in latence[::len(LATENCE28)]] == list(jeux)[:3]
+    assert latence[0][0] != latence[len(LATENCE28)][0]                         # the first arm turns
     touches = plan({"campaign": "28-touches", "arms": {"28-final": ""}, "games": banc}, False)
     assert len(touches) == 8 and {j for _, j, _, _ in touches} == {"inverse20", "esquive20"}
     assert {g for _, _, g, _ in touches} == {40507, 40508, 40509, 40510} and all(d == 120 for *_, d in touches)

@@ -45,6 +45,7 @@ BRAS28.update({"28-socle-g": {**SOCLE28, "grammaire": True},         # (27-final
                # stable text with the instructions (no more tokens cached, no faster), its replies of two commands
                "28-socle-gp": {**SOCLE28, "grammaire": True, "prefixe": True},     # at most (a shorter slow tail only)
                "28-socle-gc": {**SOCLE28, "grammaire": True, "court": True},
+               "28-socle-gv": {**SOCLE28, "grammaire": True, "vive": True},        # a smaller picture while a keyboard game moves
                "28-socle-gpc": {**SOCLE28, "grammaire": True, "prefixe": True, "court": True},
                "28-socle-gr": {**SOCLE28, "reprise": True, "grammaire": True, "relecture": True},
                "28-nu-gr": {**SANS28, "grammaire": True, "relecture": True},

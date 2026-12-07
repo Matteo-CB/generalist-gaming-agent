@@ -94,6 +94,7 @@ RELIRE_MAX28 = 4                 # ... which reads it this many times at most
 RELIRE_DEMENTI_S28 = 8.          # a coach request issued within this long after the fast player's "playing" and
 RELIRE_DEMENTIS28 = 2            # answered "menu" contradicts it; after this many, the fast player reads no more
                                  # menus in that game (a controller resumed on a menu keeps the game from restarting)
+VUE_VIVE28 = 448                 # long side of the player's picture of NOW while a keyboard game moves (640 else)
 GRAMMAIRE_ECHECS28 = 2           # calls in a row that fail under the grammar (a timeout, a broken reply) before it
                                  # is dropped for the session; a refusal of the engine drops it at once
 
@@ -101,7 +102,8 @@ GRAMMAIRE_ECHECS28 = 2           # calls in a row that fail under the grammar (a
 class AgentPhase28(AgentPhase27):
     def __init__(self, client=None, *, pilotes=True, api=False, echo=False, etalon=True, marques=True, routage=True,
                  depart=True, menu=True, reprise=True, grammaire=False, relecture=False, prefixe=False,
-                 court=False):
+                 court=False, vive=False):
+        self.avec_vive = bool(vive)                          # the player's picture: smaller while a keyboard game moves
         self.avec_prefixe = bool(prefixe)                    # the player's request: what is stable with its instructions
         self.court = bool(court)                             # the player's reply: two commands at most
         self.avec_relecture = bool(relecture)                # a menu the coach read, read again by the fast player
@@ -123,7 +125,7 @@ class AgentPhase28(AgentPhase27):
             "coach28_moyens", "coach28_audits", "echo_vetos28", "echo_substitutions28", "sondes_etalon28",
             "sondes_joueur28", "codes_etiquetes28", "departs_evites28", "replis_depart28", "conseils_menu28",
             "lectures_perimees28", "menus_perimes28", "reprises_pilote28", "etalons_fermes28",
-            "reponses_grammaire28", "grammaires_coupees28", "relectures28", "menus_relus28", "relectures_dementies28")})
+            "reponses_grammaire28", "grammaires_coupees28", "relectures28", "menus_relus28", "relectures_dementies28", "vues_vives28")})
 
     # ---- a game ----
     def _nouvelle(self):
@@ -606,6 +608,15 @@ class AgentPhase28(AgentPhase27):
             montree = marquer28(vue, marques)
             texte.append(texte_marques28(marques))
             self.statistiques["marques_montrees28"] += 1
+        if self.avec_vive and not self.souris and not self.fige and not marques:
+            # The pictures are two thirds of what the engine reads anew at each reply (800 tokens of 1 200), and
+            # the call lasts 0.146 ms for each: at 640 the reply takes effect 600 ms after the frame it answers
+            # nine times in ten. In a game of the keyboard whose screen moves, what counts is where things are
+            # and when, not the small print: the picture is made smaller there. A screen that stands still, a
+            # game of the mouse, a screen with marks keep the whole picture: there a click must land.
+            montree = montree.copy()
+            montree.thumbnail((VUE_VIVE28, VUE_VIVE28))
+            self.statistiques["vues_vives28"] += 1
         vues = [montree]
         if self.deux_vues and self.vue_avant is not None and self.vue_avant[1] == self.cadre.image:
             petite = self.vue_avant[0].copy()

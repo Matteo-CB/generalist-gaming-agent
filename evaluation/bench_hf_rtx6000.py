@@ -62,7 +62,7 @@ JAM_S27 = 180
 CAMPAIGNS28 = ("28-jam", "28-mcore", "28-public", "28-confirm", "28-touches", "28-latence")
 # 28-latence: the player's call itself (its duration, the tokens read from the cache, the length of the reply),
 # for the grammar alone and with each of the two changes of the request, on real web games two minutes each.
-LATENCE28 = ("28-socle-g", "28-socle-gp", "28-socle-gc", "28-socle-gpc")
+LATENCE28 = ("28-socle-g", "28-socle-gv")              # (first run: the two changes of the request, not kept)
 LATENCE_JEUX28, LATENCE_S28 = 3, 120
 
 
