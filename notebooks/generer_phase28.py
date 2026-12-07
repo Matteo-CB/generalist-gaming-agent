@@ -40,7 +40,8 @@ BRAS28["28-relecture"] = {**BRAS28["28-grammaire"], "relecture": True}
 # The same two over the other bases, for whichever half of the phase the scores keep: the loop of Phase 27 alone
 # (the controllers that play again come with the reading of the menus), the changes of the loop alone, the keys
 # and the marks alone.
-BRAS28.update({"28-socle-gr": {**SOCLE28, "reprise": True, "grammaire": True, "relecture": True},
+BRAS28.update({"28-socle-g": {**SOCLE28, "grammaire": True},         # (27-final, request for request, but the player's)
+               "28-socle-gr": {**SOCLE28, "reprise": True, "grammaire": True, "relecture": True},
                "28-nu-gr": {**SANS28, "grammaire": True, "relecture": True},
                "28-briques-gr": {**BRAS28["28-briques"], "reprise": True, "grammaire": True, "relecture": True}})
 # The arm 28-final stands for. It was 28-full until the arms were played side by side with 27-final on the four
