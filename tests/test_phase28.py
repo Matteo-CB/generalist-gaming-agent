@@ -1571,7 +1571,8 @@ def test_source_assemblee_des_bras_28_sans_doublon_et_reference_27_final_intacte
     assert MODULES28 == ("vision_api28.py", "phase28.py") and FINAL28 in BRAS28
     assert "api=False, echo=False, etalon=False, marques=False, routage=False)" in code_bras28("28-nu")
     assert "etalon=True, marques=False, routage=False)" in code_bras28("28-etalon")
-    assert len({code_bras28(b) for b in BRAS28}) == len(BRAS28) == 14         # fourteen arms, fourteen sources
+    assert len({code_bras28(b) for b in BRAS28}) == len(BRAS28) == 17         # seventeen arms, seventeen sources
+    assert "depart=False, etalon=False, grammaire=True, marques=False, menu=False, relecture=True, reprise=True" in code_bras28("28-socle-gr")
     assert "grammaire=True" in code_bras28("28-relecture") and "relecture=True" in code_bras28("28-relecture")
     assert "grammaire=True" in code_bras28("28-grammaire") and "grammaire" not in sources["28-final"].rsplit("class Agent(", 1)[1]
     assert FINAL28 == "28-net" and "etalon=True, marques=True, routage=False)" in sources["28-final"]
