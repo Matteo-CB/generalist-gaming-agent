@@ -241,7 +241,8 @@ def test_bras_assembles_en_un_seul_fichier_et_le_bras_de_l_etape_joue():
 
     from notebooks.generer_phase29 import BRAS29, DEPART29, GRILLE29, code29, code_bras29
 
-    assert list(BRAS29) == ["29-socle", "29-grammaire", "29-grille", "29-depart", "29-vif"]
+    assert list(BRAS29) == ["29-socle", "29-grammaire", "29-grille", "29-depart", "29-vif", "29-preuve"]
+    assert BRAS29["29-preuve"] == {**BRAS29["29-vif"], "preuve": True}
     assert DEPART29 == {**GRILLE29, "ouverture": True, "alerte": True} and BRAS29["29-vif"] == {**DEPART29, "reprise": True, "leger": True}
     sources = {bras: code_bras29(bras) for bras in BRAS29}
     assert len(set(sources.values())) == len(BRAS29)

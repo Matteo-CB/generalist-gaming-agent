@@ -43,6 +43,17 @@ told that the screen was frozen, was told to click a visible button.
   measure, on 96x54 cells, how much moved between them: they are decoded at an eighth of their size (the JPEG
   format allows it), which measures the same motion (0.00109 against 0.00108 on a test pair) in a third of the time.
 
+Stage 3, the controller under proof. On twenty web games, of 25 half-minutes a controller of the coach
+dominated, 14 showed no rise of the score (the player: 13 of 34), while the coach's replies went on rewriting
+its code; and a controller once took the hand from a player that was scoring.
+
+- a controller that has played for a time without one of the coach's score readings being higher than the
+  one before it gives the hand back, and the coach is told so with the readings;
+- one that takes the hand from a player under which the score was rising has half that time to show a rise
+  itself (a controller is not refused because the player scores: where the score rises by surviving, that
+  would refuse every one of them);
+- after two controllers stopped that way in a game, the coach is no longer offered to write one there.
+
 Nothing here knows a game.
 """
 from __future__ import annotations
@@ -90,6 +101,11 @@ SORTIE_ESSAIS29 = 3              # times a remembered way out is played on one s
 SORTIE_RATES29 = 2               # stays it did not end before it is forgotten
 REPRISE29 = 1.5                  # seconds of play after the scene broke again before a paused controller plays
 PAUSES29 = ("handed back: scene break", "handed back: menu")
+# Stage 3
+PREUVE_S29 = 40.                 # seconds a controller may play without the score the coach reads rising
+PREUVE_LECTURES29 = 3            # score readings in that time, at least, to judge it
+SANS_GAIN_MAX29 = 2              # controllers stopped for no gain in a game before no other is asked for
+JOUEUR_GAGNE_S29 = 20.           # ... or this long (two readings) when it took over from a player that was scoring
 
 
 def reduit_vite29(jpeg):
@@ -102,7 +118,7 @@ def reduit_vite29(jpeg):
 
 class AgentPhase29(AgentPhase27):
     def __init__(self, client=None, *, pilotes=True, grammaire=False, requete=False, effort_constant=False,
-                 coach_apres=False, priorite=False, ouverture=False, alerte=False, reprise=False, leger=False):
+                 coach_apres=False, priorite=False, ouverture=False, alerte=False, reprise=False, leger=False, preuve=False):
         # the reply decoded under the command language, and the requests' priority: for the session, until an
         # engine refuses them
         self.grammaire_active, self.priorite_active = bool(grammaire), bool(priorite)
@@ -111,13 +127,14 @@ class AgentPhase29(AgentPhase27):
         self.effort_constant, self.coach_apres = bool(effort_constant), bool(coach_apres)
         self.coach_du = None                                 # the coach request of this decision, not started yet
         self.ouverture29, self.alerte29, self.reprise29 = bool(ouverture), bool(alerte), bool(reprise)
-        self.leger29 = bool(leger)
+        self.leger29, self.preuve29 = bool(leger), bool(preuve)
         self.au_joueur29 = False                             # the alerts being written are for the player
         super().__init__(client, pilotes=pilotes, bouclier=False, effort=EFFORT29)
         self.statistiques.update({nom: 0 for nom in (
             "reponses_grammaire29", "contraintes_lachees29", "requetes29", "coachs_apres29", "efforts_tenus29",
             "departs29", "departs_retenus29", "alertes_calmes29", "fins_apprises29", "sorties_apprises29",
-            "sorties_jouees29", "sorties_oubliees29", "reprises_pilote29")})
+            "sorties_jouees29", "sorties_oubliees29", "reprises_pilote29", "pilotes_sans_gain29",
+            "pilotes_apres_joueur29", "pilotes_refuses_fermes29", "codes_fermes29")})
         if self.effort_constant or self.priorite_active:
             self._tenir_coach29()
 
@@ -146,6 +163,11 @@ class AgentPhase29(AgentPhase27):
         self.rejoue29 = None                                 # it, decisions spent on its way out. A way out to send
         self.ecran29, self.ecran_coach29 = None, None        # this decision's layout; the one a coach request carried
         self.pause29, self.pause_t29 = None, 1e9             # the controller's pause seen last, and when it began
+        self.sans_gain29, self.code_ferme29 = 0, False       # controllers stopped for no gain; no other is asked for
+        self.pilote_jouait29, self.pilote_depuis29, self.pilote_fin29 = False, 0., -1e9
+        self.joueur_gagnait29 = False                        # the score was rising under the player when it took over
+        if self.preuve29 and self.pilotage is not None:
+            self._tenir_pilotage29()
 
     def _noter27(self, boite, t):
         avant = self.etat_coach_t
@@ -268,7 +290,71 @@ class AgentPhase29(AgentPhase27):
         return [c for c in tous if not c.startswith("click")]+(
             clics[:colonne] if len(clics) > colonne else [CENTRE29] if clics else [])
 
+    # ---- a controller under proof ----
+    def _tenir_pilotage29(self):
+        """This game's controllers, as the coach sends them: none is started once two were stopped for no gain
+        (and the coach's instructions then no longer offer the CODE field)."""
+        agent, p = self, self.pilotage
+        recevoir, consigne = p.recevoir, p.consigne
+
+        def recu(code, t):
+            if code not in ("keep", "none") and agent.code_ferme29:
+                agent.statistiques["pilotes_refuses_fermes29"] += 1
+                return p._refuser(t, "not started: two controllers played in this game without any gain of score. "
+                                     "Give PLAN and ACT to the player", "refuses_fermes")
+            return recevoir(code, t)
+        p.recevoir = recu
+        p.consigne = lambda systeme: systeme if agent.code_ferme29 else consigne(systeme)
+
+    def _hausses29(self, depuis):
+        """Times of the coach's score readings since `depuis` that were higher than the reading before them,
+        and those readings."""
+        lus = self.journal27.scores()
+        recents = [(q, v) for q, v in lus if q >= depuis]
+        avant = [v for q, v in lus if q < depuis][-1:]
+        precedents = (avant or [v for _, v in recents[:1]])+[v for _, v in recents[:-1]]
+        return [q for (q, v), a in zip(recents, precedents) if v > a], recents
+
+    def _prouver29(self, t):
+        """Every decision: the controller that plays has had its time (PREUVE_S29 seconds; JOUEUR_GAGNE_S29 when
+        the score was rising under the player it took over from), the coach read the score often enough in it,
+        and no reading was higher than the one before it: the hand goes back, for good."""
+        p = self.pilotage
+        if p is None:
+            return
+        if p.joue and not self.pilote_jouait29:
+            self.joueur_gagnait29 = (t-self.pilote_fin29 >= JOUEUR_GAGNE_S29
+                                     and bool(self._hausses29(t-JOUEUR_GAGNE_S29)[0]))
+            self.pilote_depuis29 = t
+        elif self.pilote_jouait29 and not p.joue:
+            self.pilote_fin29 = t
+        self.pilote_jouait29 = p.joue
+        delai, lectures = (JOUEUR_GAGNE_S29, PREUVE_LECTURES29-1) if self.joueur_gagnait29 else (PREUVE_S29, PREUVE_LECTURES29)
+        if not p.joue or t-self.pilote_depuis29 < delai:
+            return
+        hausses, lus = self._hausses29(max(self.pilote_depuis29, t-delai))
+        if hausses:
+            self.joueur_gagnait29 = False                    # it scores too: judged as any other from now on
+            return
+        if len(lus) < lectures:
+            return
+        p.note = (f"stopped: it played {t-self.pilote_depuis29:.0f} s and the score did not rise (read "
+                  + ", ".join(f"{v:g}" for _, v in lus[-4:])+")"
+                  + (", while it was rising under the player before" if self.joueur_gagnait29 else "")
+                  + ". Another idea, or PLAN and ACT for the player")
+        p._arreter(t, "handed back: no gain of score", oublier=True)
+        p.essai = None
+        self.statistiques["pilotes_apres_joueur29"] += int(self.joueur_gagnait29)
+        self.pilote_jouait29, self.pilote_fin29, self.joueur_gagnait29 = False, t, False
+        self.statistiques["pilotes_sans_gain29"] += 1
+        self.sans_gain29 += 1
+        if self.sans_gain29 >= SANS_GAIN_MAX29 and not self.code_ferme29:
+            self.code_ferme29 = True
+            self.statistiques["codes_fermes29"] += 1
+
     def _depart(self, image, t):
+        if self.preuve29:
+            self._prouver29(t)
         self.ecran29 = ecran = Ecran21(image) if self.ouverture29 or self.reprise29 else None
         depart = self._depart29(ecran, t) if self.ouverture29 else super()._depart(image, t)
         if not self.reprise29:
