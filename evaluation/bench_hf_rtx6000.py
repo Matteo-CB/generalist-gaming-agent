@@ -67,7 +67,7 @@ LATENCE28 = ("28-socle-g", "28-socle-gv")              # (first run: the two cha
 LATENCE_JEUX28, LATENCE_S28 = 3, 120
 # Phase 29. 29-calibration plays no game: it measures the player's call on the engine itself (evaluation.calibration29).
 CAMPAIGNS29 = ("29-calibration", "29-duel-a", "29-duel-b", "29-mcore", "29-vif-a", "29-vif-b", "29-morceaux",
-               "29-zero-a", "29-zero-b", "29-trio-a", "29-trio-b")
+               "29-zero-a", "29-zero-b", "29-trio-a", "29-trio-b", "29-final-a", "29-final-b", "29-final-c", "29-final-d")
 # 29-duel-a / 29-duel-b: 27-final and the arm of the stage side by side on the twenty real web games, three minutes
 # a game, the arms' order turning from game to game; one seed a job (a job that stops loses one seed, not both).
 DUEL29 = ("27-final", "29-grille")
@@ -77,8 +77,11 @@ VIF29 = ("29-grille", "29-vif")
 ZERO29 = ("29-grille", "29-zero")
 # 29-trio-a / 29-trio-b: one duel for two stages - the arm of stage 1, the arm stage 2 keeps, the arm of stage 3.
 TRIO29 = ("29-grille", "29-zero", "29-essais")
+# 29-final-a to -d: the gate of the phase - 27-final and the two candidates side by side, one seed a campaign.
+FINALE29 = ("27-final", "29-candidat", "29-candidat-e")
 DUEL_GRAINES29 = {"29-duel-a": 40507, "29-duel-b": 40508, "29-vif-a": 40507, "29-vif-b": 40508,
-                  "29-zero-a": 40507, "29-zero-b": 40508, "29-trio-a": 40507, "29-trio-b": 40508}
+                  "29-zero-a": 40507, "29-zero-b": 40508, "29-trio-a": 40507, "29-trio-b": 40508,
+                  "29-final-a": 40507, "29-final-b": 40508, "29-final-c": 40509, "29-final-d": 40510}
 # 29-mcore: the same two arms side by side on the nine bench games, two seeds (what the stage must not lose).
 
 
@@ -183,7 +186,8 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
 
         codes = {nom: code_bras27(nom) if nom.startswith("27-") else code_bras29(nom)
                  for nom in (VIF29 if campaign.startswith("29-vif") else ZERO29 if campaign.startswith("29-zero")
-                             else TRIO29 if campaign.startswith("29-trio") else DUEL29)}
+                             else TRIO29 if campaign.startswith("29-trio")
+                             else FINALE29 if campaign.startswith("29-final") else DUEL29)}
     elif campaign in CAMPAIGNS29:
         codes = {}
     else:

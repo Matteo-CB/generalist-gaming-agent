@@ -22,7 +22,7 @@ from evaluation.modal_banc29 import CARTE29, COEURS29, MEMOIRE_MIO29, VOLUME29
 # minutes a job may last: the engine's start (some eight minutes), then the campaign or its slice
 CAMPAGNES29 = {"29-calibration": 40, "29-duel-a": 95, "29-duel-b": 95, "29-mcore": 105, "29-vif-a": 95, "29-vif-b": 95,
                "29-morceaux": 35, "29-zero-a": 95, "29-zero-b": 95,
-               "29-trio-a": 95, "29-trio-b": 95}
+               "29-trio-a": 95, "29-trio-b": 95, "29-final-a": 100, "29-final-b": 100, "29-final-c": 100, "29-final-d": 100}
 GPU_USD_S29 = .000942            # Modal's price of the card a second, as published; processors and memory come on top
 
 

@@ -243,7 +243,10 @@ def test_bras_assembles_en_un_seul_fichier_et_le_bras_de_l_etape_joue():
 
     from notebooks.generer_phase29 import BRAS29, DEPART29, GRILLE29, code29, code_bras29
 
-    assert list(BRAS29) == ["29-socle", "29-grammaire", "29-grille", "29-depart", "29-vif", "29-zero", "29-preuve", "29-essais"]
+    assert list(BRAS29) == ["29-socle", "29-grammaire", "29-grille", "29-depart", "29-vif", "29-zero", "29-preuve", "29-essais",
+                            "29-candidat", "29-candidat-e"]
+    assert BRAS29["29-candidat"] == {**BRAS29["29-zero"], "fond": True, "rapide": True}
+    assert BRAS29["29-candidat-e"] == {**BRAS29["29-candidat"], "preuve": True, "essais": True}
     assert BRAS29["29-essais"] == {**BRAS29["29-preuve"], "essais": True}
     assert BRAS29["29-zero"] == {**GRILLE29, "ouverture": True, "leger": True, "plans": True}   # (what its duel kept)
     assert BRAS29["29-preuve"] == {**BRAS29["29-zero"], "preuve": True}
@@ -265,7 +268,7 @@ def test_bras_assembles_en_un_seul_fichier_et_le_bras_de_l_etape_joue():
     # the file of the stage's arm, as a notebook would run it: its own classes, on a game with a title screen
     espace = {"__name__": "agent29"}
     assert "leger=True, ouverture=True, reprise=True, requete=True)" in sources["29-vif"]
-    exec(compile(sources["29-vif"], "phase29-agent.py", "exec"), espace)
+    exec(compile(sources["29-candidat-e"], "phase29-agent.py", "exec"), espace)
     ouvrir = serveur27(acteur="hold ArrowRight 300", coach=SANS_ETAT)
     agent = espace["Agent"](espace["Client27"](ouvrir=ouvrir))
     env, retour = Titre29(), None
