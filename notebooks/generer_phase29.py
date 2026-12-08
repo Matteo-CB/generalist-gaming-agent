@@ -1,0 +1,71 @@
+"""Assemble the standalone Phase 29 agent and prepare its private qualification notebook.
+
+Arms: 29-socle (27-final, request for request: no brick), then the bricks of stage 1 over it - 29-grammaire (the
+player's reply decoded under the command language), 29-grille (one picture and the stable text with the
+instructions, the grammar, the coach started after the player and asked at one effort), 29-grille-p (the same,
+every request carrying its priority for an engine that sorts by it). Nothing is pushed anywhere.
+"""
+import argparse
+import json
+from pathlib import Path
+
+from notebooks.generer_phase11 import RACINE11
+from notebooks.generer_phase15b import aplatir15b
+from notebooks.generer_phase20 import preparer_qualification_agent20
+from notebooks.generer_phase22 import budget_gpu22
+from notebooks.generer_phase27 import MOTEUR_A27, code27
+
+MODULES29 = ("phase29.py",)
+GRILLE29 = {"grammaire": True, "requete": True, "effort_constant": True, "coach_apres": True}
+BRAS29 = {"29-socle": {}, "29-grammaire": {"grammaire": True}, "29-grille": GRILLE29,
+          "29-grille-p": {**GRILLE29, "priorite": True}}
+# The engine of Phase 27 and 28, its weights and its wheels, started with its own ordering of requests by priority:
+# a launch setting, measured by evaluation.calibration29. Arms that write no priority run on it as on the other.
+MOTEUR_A29 = {**MOTEUR_A27, "nom": MOTEUR_A27["nom"]+"-priorite",
+              "ajouter": [*MOTEUR_A27["ajouter"], "--enable-priority-scheduling"]}
+
+
+def code29(**briques):
+    inconnues = set(briques)-{"grammaire", "requete", "effort_constant", "coach_apres", "priorite"}
+    if inconnues:
+        raise ValueError("Unknown brick: "+", ".join(sorted(inconnues)))
+    source = code27(pilotes=True).rsplit("\nclass Agent(AgentPhase27):", 1)[0]
+    source += "".join(aplatir15b(RACINE11/"agent"/nom, ("agent.",)) for nom in MODULES29)
+    source += (
+        "\nclass Agent(AgentPhase29):\n"
+        "    def __init__(self, client=None):\n"
+        "        super().__init__(client, pilotes=True"
+        + "".join(f", {nom}={bool(valeur)!r}" for nom, valeur in sorted(briques.items()))+")\n"
+    )
+    compile(source, "phase29-agent.py", "exec")
+    return source
+
+
+def code_bras29(bras):
+    return code29(**BRAS29[bras])
+
+
+def preparer29(source, destination, revision, bras, moteur=MOTEUR_A27):
+    """The private qualification notebook of one arm, under its own name (the official gateway serves that arm
+    alone, as it would a candidate)."""
+    if bras not in BRAS29:
+        raise ValueError("Unknown arm")
+    candidat = f"gga-phase{bras}-qualif-{revision[:7]}"
+    preparer_qualification_agent20(source, destination/candidat, revision, code_bras29(bras),
+                                   racine=RACINE11, moteur=moteur, slug=candidat, phase="29")
+    plan = {"notebooks": [candidat], "a_lancer": [], "soumissions": "Save & Run vert requis",
+            "moteur": moteur["nom"], **budget_gpu22(108000, 0, qualifications=(900,))}
+    (destination/"plan-gpu.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+    return plan
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("revision")
+    parser.add_argument("--qualif", required=True, choices=sorted(BRAS29), help="the arm the qualification notebook serves")
+    parser.add_argument("--priorite", action="store_true", help="the engine started with its ordering by priority")
+    args = parser.parse_args()
+    print(preparer29(args.source, args.destination, args.revision, args.qualif,
+                     MOTEUR_A29 if args.priorite else MOTEUR_A27))

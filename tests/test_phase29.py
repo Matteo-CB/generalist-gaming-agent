@@ -176,7 +176,7 @@ def test_paquet_de_la_calibration_ses_textes_et_aucun_agent(tmp_path):
     from agent.phase28 import GRAMMAIRE28
     from evaluation.bench_hf_rtx6000 import CAMPAIGNS29, pack
 
-    assert CAMPAIGNS29 == ("29-calibration",)
+    assert CAMPAIGNS29 == ("29-calibration", "29-duel-a", "29-duel-b")
     meta = pack(tmp_path/"paquet.tar.gz", "abcdef0", campaign="29-calibration", engine_profile="a27")
     assert meta["campaign"] == "29-calibration" and meta["arms"] == {} and "calibration29.py" in meta["files"]
     assert "--chunked-prefill-size" in meta["arguments"] and "--enable-priority-scheduling" not in meta["arguments"]

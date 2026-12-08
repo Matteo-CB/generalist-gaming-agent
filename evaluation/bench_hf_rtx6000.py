@@ -65,7 +65,11 @@ CAMPAIGNS28 = ("28-jam", "28-mcore", "28-public", "28-confirm", "28-touches", "2
 LATENCE28 = ("28-socle-g", "28-socle-gv")              # (first run: the two changes of the request, not kept)
 LATENCE_JEUX28, LATENCE_S28 = 3, 120
 # Phase 29. 29-calibration plays no game: it measures the player's call on the engine itself (evaluation.calibration29).
-CAMPAIGNS29 = ("29-calibration",)
+CAMPAIGNS29 = ("29-calibration", "29-duel-a", "29-duel-b")
+# 29-duel-a / 29-duel-b: 27-final and the arm of the stage side by side on the twenty real web games, three minutes
+# a game, the arms' order turning from game to game; one seed a job (a job that stops loses one seed, not both).
+DUEL29 = ("27-final", "29-grille")
+DUEL_GRAINES29 = {"29-duel-a": 40507, "29-duel-b": 40508}
 
 
 def digest(data):
@@ -163,6 +167,11 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
         bras = ("28-core", "28-full") if campaign == "28-jam" else LATENCE28 if campaign == "28-latence" else ("28-final",)
         codes = {**({"27-final": code_bras27("27-final")} if campaign == "28-jam" else {}),
                  **{nom: code_bras28(nom) for nom in bras}}
+    elif campaign in DUEL_GRAINES29:
+        from notebooks.generer_phase27 import code_bras27
+        from notebooks.generer_phase29 import code_bras29
+
+        codes = {nom: code_bras27(nom) if nom.startswith("27-") else code_bras29(nom) for nom in DUEL29}
     elif campaign in CAMPAIGNS29:
         codes = {}
     else:
@@ -206,7 +215,7 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
     specs = {jeu: {**({**JEUX20, **JEUX22}[jeu]),
                    "entry": f"{'jeux_banc22' if jeu in JEUX22 else 'jeux_banc20'}/{jeu}/index.html"}
              for jeu in JEUX_CORE22}
-    if campaign in ("27-micro", "27-jam", "28-jam", "28-confirm", "28-latence"):       # real web games, prepared by
+    if campaign in ("27-micro", "27-jam", "28-jam", "28-confirm", "28-latence", *DUEL_GRAINES29):     # real web games, prepared by
         from evaluation.openjam27 import fichiers as fichiers_openjam     # evaluation.openjam27
 
         if openjam is None:
@@ -250,7 +259,7 @@ def load_agent(root, arm, expected, observation_client):
     module = ModuleType("hf_rtx_"+arm.replace("-", "_"))
     sys.modules[module.__name__] = module
     exec(compile(source, str(path), "exec"), module.__dict__)
-    if arm.startswith(("27", "28")):
+    if arm.startswith(("27", "28", "29")):
         client_type = module.Client27
     elif arm.startswith("26"):
         client_type = module.Client26
@@ -311,7 +320,7 @@ class LocalInference:
                "messages":messages,"calm":calm,"max_tokens":data["max_tokens"],
                "thinking":data.get("chat_template_kwargs",{}).get("enable_thinking",False),
                "view_dt_s":self.view_dt_s if role=="actor" else None}
-        if self.episode.startswith(("25-", "26", "27", "28")):
+        if self.episode.startswith(("25-", "26", "27", "28", "29")):
             row["t"] = float(req.get_header("X-gga-observation-time") or self.t)
             dt = req.get_header("X-gga-view-delta")
             row["view_dt_s"] = float(dt) if dt else None
@@ -326,7 +335,7 @@ class LocalInference:
             choice = obj["choices"][0]
             message = choice["message"]
             reply = message.get("content") or message.get("reasoning_content") or ""
-            if self.episode.startswith(("24-", "25-", "26", "27", "28")):
+            if self.episode.startswith(("24-", "25-", "26", "27", "28", "29")):
                 content = message.get("content") or ""
                 marker = content.lower().rfind("</think>")
                 if marker >= 0:
@@ -519,12 +528,12 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
     await page.evaluate("globalThis.ggaBenchStart = performance.now()")
     clock = time.monotonic()
     inputs = InputProgram(page,clock,check,strict_grid=manifest.get("campaign") in (
-        *CAMPAIGNS24, *CAMPAIGNS25, *CAMPAIGNS26, *CAMPAIGNS26B, *CAMPAIGNS27, *CAMPAIGNS28))
+        *CAMPAIGNS24, *CAMPAIGNS25, *CAMPAIGNS26, *CAMPAIGNS26B, *CAMPAIGNS27, *CAMPAIGNS28, *CAMPAIGNS29))
     retour, frames = {}, []
     # The official harness hands out every frame since the previous grid point (20 per second). Arms that read
     # them get them here from the browser's own frame stream; the others keep the single grid screenshot.
     flux, session = [], None
-    if arm.startswith(("26", "27", "28")):
+    if arm.startswith(("26", "27", "28", "29")):
         session = await context.new_cdp_session(page)
 
         async def recu(evenement):
@@ -566,7 +575,7 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
                            program=program,last_action=retour,frame=frame)
             frames = frames[-4:]
             transport.t = t
-            if not arm.startswith(("25-", "26", "27", "28")) and arm!="21-base":
+            if not arm.startswith(("25-", "26", "27", "28", "29")) and arm!="21-base":
                 bas,haut = (.30,1.35) if agent.fenetre_vues_large else (.45,.75)
                 ages = [t-quand for quand,_ in reversed(agent.images)
                         if bas <= t-quand <= haut and quand>=max(agent.rupture_t,agent.mort_t)]
@@ -596,7 +605,7 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
             inputs.active_time+=max(0.,min(time.monotonic(),clock+duration)-inputs.active_since)
         await inputs.fermer()
         await context.close()
-        if arm.startswith(("27", "28")):
+        if arm.startswith(("27", "28", "29")):
             if agent.coach.fil is not None:                 # a thinking reply in flight: it is let to end
                 await asyncio.to_thread(agent.coach.fil.join, 150)
             await asyncio.to_thread(agent.fermer)
@@ -616,7 +625,7 @@ async def episode(root, browser, manifest, arm, game, seed, appels, ticks, obser
         score, rapport = normaliser(raw, spec["scoring"])
     else:
         score = None if raw is None else min(1.,max(0.,raw/spec["scoring"]["reference"]))
-    stats = (agent.bilan28() if arm.startswith("28") else agent.bilan27() if arm.startswith("27")
+    stats = (agent.bilan28() if arm.startswith("28") else agent.bilan27() if arm.startswith(("27", "29"))
              else agent.bilan26() if arm.startswith("26")
              else agent.bilan25() if arm.startswith("25-") else agent.bilan21() if arm=="21-base"
              else agent.bilan22())
@@ -643,6 +652,10 @@ def plan(manifest, smoke):
     if campaign in ("27-jam", "28-jam"):                    # every game once per arm, the arms' order turning
         arms = tuple(manifest["arms"])
         return [(arms[(n+k) % len(arms)], jeu, SEEDS[0], JAM_S27)
+                for n, jeu in enumerate(manifest["games"]) for k in range(len(arms))]
+    if campaign in DUEL_GRAINES29:                          # every game once per arm on this job's seed
+        arms = tuple(manifest["arms"])
+        return [(arms[(n+k) % len(arms)], jeu, DUEL_GRAINES29[campaign], JAM_S27)
                 for n, jeu in enumerate(manifest["games"]) for k in range(len(arms))]
     if campaign == "28-latence":                            # the first web games, every arm on each, turn about
         arms = tuple(manifest["arms"])
