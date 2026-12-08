@@ -89,6 +89,13 @@ hand only with a click (turns mode needed a mouse input, the rule of the public 
 It now takes it with any input, in any game where each input must be thought, timed or measured; its
 instructions say so and ask for one change at a time. The fast player keeps every game that needs reactions.
 
+That first version lost (one seed, -0.14 against 27-final; time without input 54 %): asked to take the hand
+in every game where inputs must be measured, the coach took it in real-time games too (a tower defence played one
+move every seven seconds scored 0 against 640), and its moves came every 7 to 14 seconds. Corrected: the
+instruction of Phase 27 is kept (only the mouse rule goes), turns mode ends by itself once the screen has kept
+moving with no input for three decisions after a move has been played out (the game is live), and the coach's moves in
+turns mode are written without thinking (its plan comes from the conversation it already holds).
+
 Stage 3, the controller under proof. On twenty web games, of 25 half-minutes a controller of the coach
 dominated, 14 showed no rise of the score (the player: 13 of 34), while the coach's replies went on rewriting
 its code; and a controller once took the hand from a player that was scoring.
@@ -124,7 +131,8 @@ from agent.phase21 import (BALAYAGE21, CANDIDAT21, GRILLE21, LETTRE21, MEME_ECRA
                            PETIT21, RUPTURE21, Ecran21,
                            compiler21, ecrire21, lire21, quadriller21)
 from agent.codepolicy27 import _BLOC27, _CODE27
-from agent.phase27 import (ACTEUR27, ACTEUR_JETONS27, CHAMP27, COACH27, GAIN_RECENT27, MENU27, PENSEE27, TOUR_MAX27,
+from agent.phase27 import (ACTEUR27, ACTEUR_JETONS27, CHAMP27, COACH27, GAIN_RECENT27, MENU27, PENSEE27,
+                           TOUR_MAX27,
                            VUE_AVANT27, AgentPhase27, lire27)
 from agent.protocole import Action
 
@@ -215,7 +223,7 @@ class AgentPhase29(AgentPhase27):
     def __init__(self, client=None, *, pilotes=True, grammaire=False, requete=False, effort_constant=False,
                  coach_apres=False, priorite=False, ouverture=False, alerte=False, reprise=False, leger=False, preuve=False,
                  plans=False, essais=False, fond=False, rapide=False, effort=EFFORT29, avant=False,
-                 code_libre=False, tours_libres=False):
+                 code_libre=False, tours_libres=False, consigne_tours=False, tours_vifs=False):
         # the reply decoded under the command language, and the requests' priority: for the session, until an
         # engine refuses them
         self.grammaire_active, self.priorite_active = bool(grammaire), bool(priorite)
@@ -234,6 +242,9 @@ class AgentPhase29(AgentPhase27):
         self.avant29, self.vue_avant29 = bool(avant), None   # the previous reply's screen shown small; (view, game area)
         self.code_libre29 = bool(code_libre)                 # a controller written without its CODE field is read
         self.tours_libres29 = bool(tours_libres)             # turns mode taken with any input, not only the mouse
+        self.consigne_tours29 = bool(consigne_tours)         # the coach told to take it in every game of measured inputs
+        self.tours_vifs29, self.tour_bouge29 = bool(tours_vifs), 0     # turns left when the game moves on its own;
+                                                             # moves there without thinking
         self.au_joueur29 = False                             # the alerts being written are for the player
         super().__init__(client, pilotes=pilotes, bouclier=False, effort=self.effort29)
         self.statistiques.update({nom: 0 for nom in (
@@ -241,8 +252,9 @@ class AgentPhase29(AgentPhase27):
             "departs29", "departs_retenus29", "alertes_calmes29", "fins_apprises29", "sorties_apprises29",
             "sorties_jouees29", "sorties_oubliees29", "reprises_pilote29", "pilotes_sans_gain29",
             "pilotes_apres_joueur29", "pilotes_refuses_fermes29", "codes_fermes29", "plans29", "coups_plan29",
-            "plans_coupes29", "essais29", "codes_sans_champ29", "tours_clavier29")})
-        if self.effort_constant or self.priorite_active or self.plans29 or self.tours_libres29:
+            "plans_coupes29", "essais29", "codes_sans_champ29", "tours_clavier29",
+            "tours_quittes29", "coups_directs29")})
+        if self.effort_constant or self.priorite_active or self.plans29 or self.consigne_tours29:
             self._tenir_coach29()
 
     def _mouvement(self, obs):
@@ -300,6 +312,13 @@ class AgentPhase29(AgentPhase27):
                 self.statistiques["plans29"] += 1
 
     def _conseiller(self, info, t, delta, refus, cle):
+        if self.tours_vifs29:
+            pose = self.tour and self.tour_ops is None and self.tour_fin is not None and t >= self.tour_fin
+            self.tour_bouge29 = self.tour_bouge29+1 if pose and self.tour_calme == 0 else 0     # (the frame moved)
+            if self.tour_bouge29 >= 3:                       # nothing was sent and the screen keeps moving: live
+                self.tour_bouge29, self.plan29 = 0, []
+                self._quitter_tours(t, "the game moves on its own")
+                self.statistiques["tours_quittes29"] += 1
         if self.plan29:
             if not self.tour or delta > RUPTURE21 or refus:  # the scene broke: the coach looks before anything else
                 self.plan29 = []
@@ -311,6 +330,9 @@ class AgentPhase29(AgentPhase27):
         return super()._conseiller(info, t, delta, refus, cle)
 
     def _demander_coach(self, info, t, refus, cle, audit):
+        if self.tours_vifs29 and self.tour and not audit and self.sans_pensee <= 0:
+            self.sans_pensee = 1                             # this request without thinking (Phase 27's own switch)
+            self.statistiques["coups_directs29"] += 1
         self.ecran_coach29 = (t, None)                       # the layout of the frame this request shows as NOW: read
         if not self.coach_apres:                             # by the start step, later in this decision
             return super()._demander_coach(info, t, refus, cle, audit)
@@ -606,7 +628,7 @@ class AgentPhase29(AgentPhase27):
                 agent.statistiques["efforts_tenus29"] += 1
             if agent.plans29:
                 systeme = systeme.replace(ACT_TOUR27, ACT_PLAN29)
-            if agent.tours_libres29:
+            if agent.consigne_tours29:
                 systeme = systeme.replace(TOUR27, TOUR_LIBRE29)
             return converser(conversation, systeme, images, texte, jetons, effort=effort, **autres)
 

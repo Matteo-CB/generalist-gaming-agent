@@ -69,7 +69,7 @@ LATENCE_JEUX28, LATENCE_S28 = 3, 120
 CAMPAIGNS29 = ("29-calibration", "29-duel-a", "29-duel-b", "29-mcore", "29-vif-a", "29-vif-b", "29-morceaux",
                "29-zero-a", "29-zero-b", "29-trio-a", "29-trio-b", "29-final-a", "29-final-b", "29-final-c", "29-final-d",
                "29-mcore-final", "29-effort-a", "29-effort-b", "29-mcore-avant", "29-avant-a", "29-avant-b",
-               "29-avant-c", "29-avant-d", "29-rupture-a", "29-rupture-b")
+               "29-avant-c", "29-avant-d", "29-rupture-a", "29-rupture-b", "29-vive-a")
 # 29-duel-a / 29-duel-b: 27-final and the arm of the stage side by side on the twenty real web games, three minutes
 # a game, the arms' order turning from game to game; one seed a job (a job that stops loses one seed, not both).
 DUEL29 = ("27-final", "29-grille")
@@ -88,12 +88,14 @@ EFFORT29 = ("29-candidat", "29-candidat-x")
 AVANT29 = ("27-final", "29-candidat-e", "29-candidat-a")
 # 29-rupture-a / -b: the big jump against 27-final, one seed each (the second only if the first leaves no doubt).
 RUPTURE29 = ("27-final", "29-rupture")
+# 29-vive-a: the big jump corrected after its autopsy, against 27-final, one seed.
+VIVE29 = ("27-final", "29-rupture-vive")
 FINALE29 = ("27-final", "29-candidat", "29-candidat-e")
 DUEL_GRAINES29 = {"29-duel-a": 40507, "29-duel-b": 40508, "29-vif-a": 40507, "29-vif-b": 40508,
                   "29-zero-a": 40507, "29-zero-b": 40508, "29-trio-a": 40507, "29-trio-b": 40508,
                   "29-final-a": 40507, "29-final-b": 40508, "29-final-c": 40509, "29-final-d": 40510,
                   "29-effort-a": 40507, "29-effort-b": 40508, "29-avant-a": 40507, "29-avant-b": 40508,
-                  "29-avant-c": 40509, "29-avant-d": 40510, "29-rupture-a": 40507, "29-rupture-b": 40508}
+                  "29-avant-c": 40509, "29-avant-d": 40510, "29-rupture-a": 40507, "29-rupture-b": 40508, "29-vive-a": 40507}
 # 29-mcore: the same two arms side by side on the nine bench games, two seeds (what the stage must not lose).
 
 
@@ -202,7 +204,8 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
                              else FINALE29 if campaign.startswith("29-final") or campaign == "29-mcore-final"
                              else EFFORT29 if campaign.startswith("29-effort")
                              else AVANT29 if campaign == "29-mcore-avant" or campaign.startswith("29-avant")
-                             else RUPTURE29 if campaign.startswith("29-rupture") else DUEL29)}
+                             else RUPTURE29 if campaign.startswith("29-rupture")
+                             else VIVE29 if campaign.startswith("29-vive") else DUEL29)}
     elif campaign in CAMPAIGNS29:
         codes = {}
     else:

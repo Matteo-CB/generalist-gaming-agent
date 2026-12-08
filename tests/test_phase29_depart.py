@@ -244,8 +244,10 @@ def test_bras_assembles_en_un_seul_fichier_et_le_bras_de_l_etape_joue():
     from notebooks.generer_phase29 import BRAS29, DEPART29, GRILLE29, code29, code_bras29
 
     assert list(BRAS29) == ["29-socle", "29-grammaire", "29-grille", "29-depart", "29-vif", "29-zero", "29-preuve", "29-essais",
-                            "29-candidat", "29-candidat-e", "29-candidat-x", "29-candidat-a", "29-rupture"]
-    assert BRAS29["29-rupture"] == {**BRAS29["29-candidat-e"], "code_libre": True, "tours_libres": True}
+                            "29-candidat", "29-candidat-e", "29-candidat-x", "29-candidat-a", "29-rupture",
+                            "29-rupture-vive"]
+    assert BRAS29["29-rupture"] == {**BRAS29["29-candidat-e"], "code_libre": True, "tours_libres": True, "consigne_tours": True}
+    assert BRAS29["29-rupture-vive"] == {**BRAS29["29-candidat-e"], "code_libre": True, "tours_libres": True, "tours_vifs": True}
     assert BRAS29["29-candidat-a"] == {**BRAS29["29-candidat-e"], "avant": True}
     assert BRAS29["29-candidat-x"] == {**BRAS29["29-candidat"], "effort": "xhigh"}
     assert "effort='xhigh', effort_constant=True" in code_bras29("29-candidat-x")
@@ -491,9 +493,33 @@ def test_mode_tour_pris_au_clavier_quand_chaque_entree_se_dose():
         coachs = [c for c, r in zip(faux.corps, faux.roles) if r == "coach"]
         return [n for n, _ in notes if n.startswith("tour: ") and n != "tour: wait"], agent, coachs
     avant, a27, coachs27 = jouer_tours()
-    apres, agent, coachs = jouer_tours(tours_libres=True)
+    apres, agent, coachs = jouer_tours(tours_libres=True, consigne_tours=True)
     assert not avant and a27.statistiques["tours_refuses27"] >= 1                  # Phase 27: turns needs the mouse
     assert apres and set(apres) == {"tour: hold Space 700"} and agent.statistiques["tours_clavier29"] >= 1
     assert all(TOUR27 in str(c["messages"][0]["content"]) for c in coachs27)
     assert all(TOUR_LIBRE29 in str(c["messages"][0]["content"]) and TOUR27 not in str(c["messages"][0]["content"]) for c in coachs)
     assert TOUR27 in COACH27 and "change one thing at a time" in TOUR_LIBRE29
+
+
+
+def test_mode_tour_quitte_quand_le_jeu_bouge_seul_et_coups_du_coach_sans_reflexion():
+    from tests.test_phase28 import Arene28
+
+    clavier = ("STATE: playing\nSCREEN: a field\nSCORE: 0\nLEARNED: a hold moves the square\nPLAN: measure the hold\n"
+               "MODE: turns\nACT: hold ArrowRight 300\nREFLECT: none")
+
+    def jouer_vif(env, **options):
+        notes, agent, faux = partie(AgentPhase29, env, 200, acteur="hold ArrowLeft 300", coach=clavier, **options)
+        coachs = [c for c, r in zip(faux.corps, faux.roles) if r == "coach"]
+        return notes, agent, coachs
+    vivant = lambda: Arene28(rouges=tuple((30*k, -25*k) for k in range(10)), chute=30.)     # things keep falling
+    notes, agent, _ = jouer_vif(vivant(), tours_libres=True)
+    assert agent.statistiques["tours27"] == 1 and sum(n.startswith("acteur") for n, _ in notes) <= 3      # turns held
+    notes, agent, _ = jouer_vif(vivant(), tours_libres=True, tours_vifs=True)
+    assert agent.statistiques["tours_quittes29"] >= 3                                  # left each time it is taken
+    assert sum(n.startswith("acteur") for n, _ in notes) >= 50                         # the fast player plays the live game
+    # a still game: turns held, and the coach's moves there are asked without thinking
+    notes, agent, coachs = jouer_vif(Arene28(), tours_libres=True, tours_vifs=True)
+    assert not agent.statistiques["tours_quittes29"] and agent.statistiques["coups_directs29"] >= 3
+    sans = [c for c in coachs if not c["chat_template_kwargs"].get("enable_thinking", True)]
+    assert len(sans) >= 3 and all(c["max_tokens"] < 1000 for c in sans)
