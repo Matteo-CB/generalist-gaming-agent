@@ -241,9 +241,9 @@ def test_bras_assembles_en_un_seul_fichier_et_le_bras_de_l_etape_joue():
 
     from notebooks.generer_phase29 import BRAS29, DEPART29, GRILLE29, code29, code_bras29
 
-    assert list(BRAS29) == ["29-socle", "29-grammaire", "29-grille", "29-depart", "29-vif", "29-plans", "29-preuve"]
-    assert BRAS29["29-plans"] == {**BRAS29["29-vif"], "plans": True}
-    assert BRAS29["29-preuve"] == {**BRAS29["29-plans"], "preuve": True}
+    assert list(BRAS29) == ["29-socle", "29-grammaire", "29-grille", "29-depart", "29-vif", "29-zero", "29-preuve"]
+    assert BRAS29["29-zero"] == {**DEPART29, "leger": True, "plans": True}             # (no way out, no resume)
+    assert BRAS29["29-preuve"] == {**BRAS29["29-zero"], "preuve": True}
     assert DEPART29 == {**GRILLE29, "ouverture": True, "alerte": True} and BRAS29["29-vif"] == {**DEPART29, "reprise": True, "leger": True}
     sources = {bras: code_bras29(bras) for bras in BRAS29}
     assert len(set(sources.values())) == len(BRAS29)
@@ -404,3 +404,15 @@ def test_mode_tour_les_coups_du_coach_joues_un_a_un_sans_l_attendre():
     assert len({str(c["messages"][0]["content"]) for c in coachs}) == 1                   # one head for the whole game
     assert ACT_TOUR27 in COACH27 and ACT_PLAN29 not in COACH27
     assert len(env.clics) == len(apres) and len(env27.clics) == 5*len(avant)             # (every command reached the game)
+
+
+def test_chaque_sejour_de_l_etape_de_depart_est_un_seul_passage():
+    # a layout that no start input leaves, read as an end by the coach again and again (a one-key game whose
+    # game screen is its opening screen): each reading opens a stay, and each stay is one press, not ten seconds
+    env = Titre29("Press Space to start.", bouton=True)
+    notes, agent, _ = partie(AgentPhase29, env, 300, acteur="move 400 300", coach=FINI, ouverture=True)
+    sejours = agent.statistiques["departs29"]
+    assert sejours >= 3 and not env.departs and agent.a_marche is None
+    assert [n for n in departs(notes) if ":" in n] == ["depart: tap Space"]*sejours     # one candidate, once a stay
+    assert agent.statistiques["depart21"] <= 3*sejours                                  # (ten seconds were fifty decisions)
+    assert sum(not n.startswith("depart") for n, _ in notes) >= 300-3*sejours           # the rest is the game's

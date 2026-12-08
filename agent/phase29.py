@@ -49,6 +49,15 @@ told that the screen was frozen, was told to click a visible button.
   up to four commands: each is played once the screen has settled from the one before, and what is left is
   dropped if the scene breaks or the game refuses one.
 
+The first duel of the stage (29-vif against 29-grille, twenty web games, one seed) said: the first input that is
+not the start step's came after 1.0 s in the middle and 5.4 s at most (2.2 and 10.2; seven games of twenty at
+ten seconds, none here), and the start step's share of the game time went from 14.3 to 9.8 %, not to nothing:
+of its 352 s, 319 were stays after the first, 23 of them held to their ten seconds (a game whose opening
+layout is the game itself never leaves it; one game lost half its score to them). Every stay is one pass
+since. The way out of end screens was played 170 times, 94 of them in a puzzle where every click is a move,
+and the time the coach read as a menu or an end barely moved (20.9 to 19.5 %); the controller's resume fired
+once in twenty games. Neither is in the arm of the stage (29-zero); their switches stay, off.
+
 Stage 3, the controller under proof. On twenty web games, of 25 half-minutes a controller of the coach
 dominated, 14 showed no rise of the score (the player: 13 of 34), while the coach's replies went on rewriting
 its code; and a controller once took the hand from a player that was scoring.
@@ -310,8 +319,8 @@ class AgentPhase29(AgentPhase27):
 
     # ---- the start step: once a game, and again only on a return to its opening screen ----
     def _candidats29(self):
-        """The start inputs of this stay. On a return (a title screen after an end, a menu the coach read):
-        all of them, what worked before first, as in Phase 21. On the first pass of a game: the keys the
+        """The start inputs of this stay, each played once. On a return (a title screen after an end, a menu
+        the coach read): all of them, what worked before first. On the first pass of a game: the keys the
         controls name, then the clicks down the middle when the controls tie a click to starting, one click at
         the centre when they name no start at all."""
         tous = list(dict.fromkeys(c for c in (self.a_marche, *self.candidats) if c))
@@ -432,8 +441,8 @@ class AgentPhase29(AgentPhase27):
         tient = self.sur_ouverture and not self.modele_joue
         ordre = self._candidats29() if tient else []
         if tient and (not ordre or t-self.ouverture_t >= PATIENCE21 or (
-                not self.menu29 and self.candidat_i >= len(ordre) and not self.pas % CANDIDAT21)):
-            self.modele_joue, tient = True, False            # the pass is over, or the stay was long enough
+                self.candidat_i >= len(ordre) and not self.pas % CANDIDAT21)):
+            self.modele_joue, tient = True, False            # one pass a stay, and never longer than Phase 21's
         if not tient:
             if self.sur_ouverture or t > OUVERTURE21:
                 self.joue29 = True

@@ -201,7 +201,8 @@ def test_paquet_de_la_calibration_ses_textes_et_aucun_agent(tmp_path):
     from agent.phase29 import GRAMMAIRE29
     from evaluation.bench_hf_rtx6000 import CAMPAIGNS29, pack
 
-    assert CAMPAIGNS29 == ("29-calibration", "29-duel-a", "29-duel-b", "29-mcore", "29-vif-a", "29-vif-b", "29-morceaux")
+    assert CAMPAIGNS29 == ("29-calibration", "29-duel-a", "29-duel-b", "29-mcore", "29-vif-a", "29-vif-b", "29-morceaux",
+                           "29-zero-a", "29-zero-b")
     court = pack(tmp_path/"morceaux.tar.gz", "abcdef0", campaign="29-morceaux", engine_profile="a27")
     assert court["campaign"] == "29-morceaux" and court["arms"] == {} and "calibration29.json" in court["files"]
     meta = pack(tmp_path/"paquet.tar.gz", "abcdef0", campaign="29-calibration", engine_profile="a27")
@@ -253,10 +254,13 @@ def test_lanceur_modal_meme_paquet_aucun_jeton(monkeypatch):
 
     assert banc.CARTE29 == "RTX-PRO-6000" and banc.IMAGE29.startswith("mcr.microsoft.com/playwright/python:")
     assert set(lanceur.CAMPAGNES29) == {"29-calibration", "29-duel-a", "29-duel-b", "29-mcore", "29-vif-a", "29-vif-b",
-                                        "29-morceaux"}
+                                        "29-morceaux", "29-zero-a", "29-zero-b"}
     from evaluation.bench_hf_rtx6000 import DUEL_GRAINES29, VIF29
 
     assert VIF29 == ("29-grille", "29-vif") and DUEL_GRAINES29["29-vif-a"] != DUEL_GRAINES29["29-vif-b"]
+    from evaluation.bench_hf_rtx6000 import ZERO29
+
+    assert ZERO29 == ("29-grille", "29-zero") and DUEL_GRAINES29["29-zero-a"] != DUEL_GRAINES29["29-zero-b"]
     source = inspect.getsource(lanceur.main)
     assert 'env.pop("HF_TOKEN", None)' in source and "pack(paquet, revision" in source      # the HF bundle, no credential
     assert "--evidence-dir" in inspect.getsource(banc) and 'if k != "HF_TOKEN"' in inspect.getsource(banc)

@@ -5,8 +5,10 @@ player's reply decoded under the command language), 29-grille (one picture and t
 instructions, the grammar, the coach started after the player and asked at one effort); then stage 2 over the
 grid - 29-depart (the start step played once, the calm alert), 29-vif (and the way out of an end screen played
 again, a paused controller that plays again by itself, the motion of a decision measured on frames decoded
-small), 29-plans (and several moves of the coach played one by one in turns mode); then stage 3 - 29-preuve
-(a controller keeps the hand only while the score rises). Nothing is pushed anywhere.
+small: the arm of the stage's first duel), 29-zero (the arm the stage keeps: the start step, the calm alert, the
+light motion measure, and several moves of the coach played one by one in turns mode; no way out of end screens,
+no resume); then stage 3 - 29-preuve (a controller keeps the hand only while the score rises). Nothing is pushed
+anywhere.
 """
 import argparse
 import json
@@ -22,10 +24,10 @@ MODULES29 = ("phase29.py",)
 GRILLE29 = {"grammaire": True, "requete": True, "effort_constant": True, "coach_apres": True}
 DEPART29 = {**GRILLE29, "ouverture": True, "alerte": True}
 VIF29 = {**DEPART29, "reprise": True, "leger": True}
-PLANS29 = {**VIF29, "plans": True}
-PREUVE29 = {**PLANS29, "preuve": True}
+ZERO29 = {**DEPART29, "leger": True, "plans": True}
+PREUVE29 = {**ZERO29, "preuve": True}
 BRAS29 = {"29-socle": {}, "29-grammaire": {"grammaire": True}, "29-grille": GRILLE29, "29-depart": DEPART29,
-          "29-vif": VIF29, "29-plans": PLANS29, "29-preuve": PREUVE29}
+          "29-vif": VIF29, "29-zero": ZERO29, "29-preuve": PREUVE29}
 # The engine stays the one of Phases 27 and 28, launch settings included. Its ordering of requests by priority asks
 # for another scheduling policy than the one it runs under ("fcfs" or "lof", not "lpm"): not measured, not used;
 # the calibration met the player's budget without it.

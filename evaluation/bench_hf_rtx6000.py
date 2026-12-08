@@ -66,13 +66,17 @@ CAMPAIGNS28 = ("28-jam", "28-mcore", "28-public", "28-confirm", "28-touches", "2
 LATENCE28 = ("28-socle-g", "28-socle-gv")              # (first run: the two changes of the request, not kept)
 LATENCE_JEUX28, LATENCE_S28 = 3, 120
 # Phase 29. 29-calibration plays no game: it measures the player's call on the engine itself (evaluation.calibration29).
-CAMPAIGNS29 = ("29-calibration", "29-duel-a", "29-duel-b", "29-mcore", "29-vif-a", "29-vif-b", "29-morceaux")
+CAMPAIGNS29 = ("29-calibration", "29-duel-a", "29-duel-b", "29-mcore", "29-vif-a", "29-vif-b", "29-morceaux",
+               "29-zero-a", "29-zero-b")
 # 29-duel-a / 29-duel-b: 27-final and the arm of the stage side by side on the twenty real web games, three minutes
 # a game, the arms' order turning from game to game; one seed a job (a job that stops loses one seed, not both).
 DUEL29 = ("27-final", "29-grille")
 # 29-vif-a / 29-vif-b: the same duel one stage on, the arm of stage 2 against the arm of stage 1.
 VIF29 = ("29-grille", "29-vif")
-DUEL_GRAINES29 = {"29-duel-a": 40507, "29-duel-b": 40508, "29-vif-a": 40507, "29-vif-b": 40508}
+# 29-zero-a / 29-zero-b: the arm the stage keeps after that duel, against the arm of stage 1.
+ZERO29 = ("29-grille", "29-zero")
+DUEL_GRAINES29 = {"29-duel-a": 40507, "29-duel-b": 40508, "29-vif-a": 40507, "29-vif-b": 40508,
+                  "29-zero-a": 40507, "29-zero-b": 40508}
 # 29-mcore: the same two arms side by side on the nine bench games, two seeds (what the stage must not lose).
 
 
@@ -176,7 +180,8 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
         from notebooks.generer_phase29 import code_bras29
 
         codes = {nom: code_bras27(nom) if nom.startswith("27-") else code_bras29(nom)
-                 for nom in (VIF29 if campaign.startswith("29-vif") else DUEL29)}
+                 for nom in (VIF29 if campaign.startswith("29-vif") else ZERO29 if campaign.startswith("29-zero")
+                             else DUEL29)}
     elif campaign in CAMPAIGNS29:
         codes = {}
     else:
