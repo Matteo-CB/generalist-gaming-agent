@@ -35,7 +35,7 @@ BRAS29 = {"29-socle": {}, "29-grammaire": {"grammaire": True}, "29-grille": GRIL
 
 
 def code29(**briques):
-    inconnues = set(briques)-{"grammaire", "requete", "effort_constant", "coach_apres", "priorite", "ouverture", "alerte", "reprise", "leger", "preuve", "plans", "essais", "fond"}
+    inconnues = set(briques)-{"grammaire", "requete", "effort_constant", "coach_apres", "priorite", "ouverture", "alerte", "reprise", "leger", "preuve", "plans", "essais", "fond", "rapide"}
     if inconnues:
         raise ValueError("Unknown brick: "+", ".join(sorted(inconnues)))
     source = code27(pilotes=True).rsplit("\nclass Agent(AgentPhase27):", 1)[0]

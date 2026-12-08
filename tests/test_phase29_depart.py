@@ -444,3 +444,28 @@ def test_requete_du_coach_ecrite_dans_son_fil_apres_le_retour_de_l_action(monkey
     assert avant[3] == apres[3] and avant[3]["coachs_apres29"] >= 4
     assert all(avant[4]) and not any(apres[4]) and len(avant[4]) == len(apres[4])       # written in the decision; in its own thread
     assert apres[5].fil_coach29 is None and not apres[5].erreurs_vlm                    # (closed: nothing left running)
+
+
+def test_image_du_joueur_reduite_en_deux_temps_meme_image_a_tres_peu_pres():
+    from PIL import Image
+
+    from agent.phase29 import COTE_ACTEUR29
+
+    rng = np.random.default_rng(11)
+    fond = np.asarray(Image.fromarray(rng.integers(0, 255, (125, 200, 3)).astype(np.uint8)).resize((1600, 1000), Image.BICUBIC))
+    image = Image.fromarray(fond)
+    vues = {}
+    for rapide in (False, True):
+        ouvrir = serveur27(acteur="hold ArrowRight 300", coach=SANS_ETAT)
+        agent = AgentPhase29(Client27(ouvrir=ouvrir), pilotes=False, rapide=rapide)
+        try:
+            agent.cadre.voir(image, 1600, 1000)
+            vues[rapide] = np.asarray(agent._vue29(image), np.int16)
+        finally:
+            agent.fermer()
+    reference = image.copy()
+    reference.thumbnail((COTE_ACTEUR29, COTE_ACTEUR29))
+    assert vues[False].shape == vues[True].shape and max(vues[True].shape[:2]) == COTE_ACTEUR29
+    assert vues[False].shape[:2] == reference.size[::-1]                               # (the size of Phase 29's picture)
+    ecart = np.abs(vues[True]-vues[False])
+    assert 0 < float(ecart.mean()) < 2. and float((ecart > 24).mean()) < .01           # the same picture, a hair apart

@@ -67,6 +67,10 @@ every decision (50 to 40 ms in the middle for a decision of the player, 70 to 60
   after the player. It is written in a thread of its own once the action has gone back to the game; the
   next decision waits for that thread before it touches anything.
 
+- on real frames of 1600x1000 (four web games replayed off line) reducing the player's picture to 768 was the
+  largest single cost of its decision, 10.9 ms: halved first by whole pixels, then fitted, it takes 6.1 ms
+  and the picture differs by 0.24 in 255 a value in the mean (two values in a thousand by more than 16).
+
 Stage 3, the controller under proof. On twenty web games, of 25 half-minutes a controller of the coach
 dominated, 14 showed no rise of the score (the player: 13 of 34), while the coach's replies went on rewriting
 its code; and a controller once took the hand from a player that was scoring.
@@ -187,7 +191,7 @@ def reduit_vite29(jpeg):
 class AgentPhase29(AgentPhase27):
     def __init__(self, client=None, *, pilotes=True, grammaire=False, requete=False, effort_constant=False,
                  coach_apres=False, priorite=False, ouverture=False, alerte=False, reprise=False, leger=False, preuve=False,
-                 plans=False, essais=False, fond=False):
+                 plans=False, essais=False, fond=False, rapide=False):
         # the reply decoded under the command language, and the requests' priority: for the session, until an
         # engine refuses them
         self.grammaire_active, self.priorite_active = bool(grammaire), bool(priorite)
@@ -199,6 +203,7 @@ class AgentPhase29(AgentPhase27):
         self.leger29, self.preuve29, self.plans29 = bool(leger), bool(preuve), bool(plans)
         self.essais29 = bool(essais)
         self.fond29, self.fil_coach29 = bool(fond), None     # the coach's request written in a thread of its own
+        self.rapide29 = bool(rapide)                         # the player's picture reduced in two steps
         self.au_joueur29 = False                             # the alerts being written are for the player
         super().__init__(client, pilotes=pilotes, bouclier=False, effort=EFFORT29)
         self.statistiques.update({nom: 0 for nom in (
@@ -643,7 +648,7 @@ class AgentPhase29(AgentPhase27):
         if cote < PETIT21:
             k = min(3, -(-PETIT21//cote))
             vue = vue.resize((vue.size[0]*k, vue.size[1]*k), Image.NEAREST)
-        vue.thumbnail((COTE_ACTEUR29, COTE_ACTEUR29))
+        vue.thumbnail((COTE_ACTEUR29, COTE_ACTEUR29), reducing_gap=1. if self.rapide29 else 2.)      # (2: the library's own)
         return quadriller21(vue) if GRILLE21 else vue
 
     def _poster_acteur29(self, corps):
