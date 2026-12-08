@@ -24,7 +24,9 @@ POIDS29 = "gga-poids-a27"                                                # the p
                                                                          # of a first job went into fetching them)
 IMAGE29 = "mcr.microsoft.com/playwright/python:v1.52.0-noble"          # the image of the HF job
 CARTE29 = "RTX-PRO-6000"
-COEURS29, MEMOIRE_MIO29 = 12., 163840                                    # the engine keeps a table in the host's memory
+# The engine keeps a table in the host's memory: 55 GiB seen in a running job (free, ps). Reserved: a little under
+# that, with room above; Modal bills the larger of what is reserved and what is used.
+COEURS29, MEMOIRE_MIO29 = 8., (49152, 131072)
 
 app = modal.App("gga-banc29")
 sorties = modal.Volume.from_name(VOLUME29, create_if_missing=True)

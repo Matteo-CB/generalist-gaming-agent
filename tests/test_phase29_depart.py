@@ -242,7 +242,7 @@ def test_bras_assembles_en_un_seul_fichier_et_le_bras_de_l_etape_joue():
     from notebooks.generer_phase29 import BRAS29, DEPART29, GRILLE29, code29, code_bras29
 
     assert list(BRAS29) == ["29-socle", "29-grammaire", "29-grille", "29-depart", "29-vif"]
-    assert DEPART29 == {**GRILLE29, "ouverture": True, "alerte": True} and BRAS29["29-vif"] == {**DEPART29, "reprise": True}
+    assert DEPART29 == {**GRILLE29, "ouverture": True, "alerte": True} and BRAS29["29-vif"] == {**DEPART29, "reprise": True, "leger": True}
     sources = {bras: code_bras29(bras) for bras in BRAS29}
     assert len(set(sources.values())) == len(BRAS29)
     assert sources["29-socle"].rstrip().endswith("super().__init__(client, pilotes=True)")
@@ -259,7 +259,7 @@ def test_bras_assembles_en_un_seul_fichier_et_le_bras_de_l_etape_joue():
         code29(inconnue=True)
     # the file of the stage's arm, as a notebook would run it: its own classes, on a game with a title screen
     espace = {"__name__": "agent29"}
-    assert "ouverture=True, reprise=True, requete=True)" in sources["29-vif"]
+    assert "leger=True, ouverture=True, reprise=True, requete=True)" in sources["29-vif"]
     exec(compile(sources["29-vif"], "phase29-agent.py", "exec"), espace)
     ouvrir = serveur27(acteur="hold ArrowRight 300", coach=SANS_ETAT)
     agent = espace["Agent"](espace["Client27"](ouvrir=ouvrir))
@@ -330,3 +330,45 @@ def test_controleur_repris_sans_attendre_le_coach_quand_la_scene_a_change_de_nou
     assert pilotes[True][:len(pilotes[False])] == pilotes[False]                       # the same game up to the break,
     assert 150 <= min(k for k in pilotes[True] if k > 141) <= 158                      # then the controller again, once
     assert len([k for k in pilotes[True] if k > 158]) >= 60                            # the scene has changed back
+
+
+def test_mouvement_d_une_decision_mesure_sur_des_images_decodees_petites():
+    import io
+    from time import perf_counter
+
+    from PIL import Image
+
+    from agent.phase21 import FIGE21, reduit21
+    from agent.phase29 import reduit_vite29
+
+    rng = np.random.default_rng(7)
+    fond = np.asarray(Image.fromarray(rng.integers(0, 255, (250, 400, 3)).astype(np.uint8)).resize((1600, 1000), Image.BICUBIC))
+    bouge, fixe = fond.copy(), fond.copy()
+    bouge[400:520, 700:820] = 255                             # a thing of 120 pixels appears
+    fixe[400:402, 700:702] = 255                              # four pixels change
+    a, b, c = (jpeg(x, 80) for x in (fond, bouge, fixe))
+    plein = lambda x, y: float(np.abs(reduit21(Image.open(io.BytesIO(y)))-reduit21(Image.open(io.BytesIO(x)))).mean())
+    vite = lambda x, y: float(np.abs(reduit_vite29(y)-reduit_vite29(x)).mean())
+    assert reduit_vite29(a).shape == (54, 96) and vite(a, a) == 0.
+    assert abs(vite(a, b)-plein(a, b)) <= .1*plein(a, b) and plein(a, b) > FIGE21 < vite(a, b)       # the same motion,
+    assert vite(a, c) < FIGE21 > plein(a, c)                                                    # the same stillness
+    debut = perf_counter()
+    for _ in range(10):
+        reduit21(Image.open(io.BytesIO(a)))
+    entier = perf_counter()-debut
+    debut = perf_counter()
+    for _ in range(10):
+        reduit_vite29(a)
+    assert perf_counter()-debut < .75*entier                  # (a third of the time on an idle machine)
+    env = Titre29()
+    obs = env.obs(0.)
+    for leger in (False, True):
+        ouvrir = serveur27(acteur="hold ArrowRight 300", coach=SANS_ETAT)
+        agent = AgentPhase29(Client27(ouvrir=ouvrir), pilotes=False, leger=leger)
+        try:
+            assert agent._mouvement(obs) == 0.
+            obs2 = env.obs(.2)
+            obs2.frames = [(0., a), (.05, a), (.1, b), (.15, b)]
+            assert agent._mouvement(obs2) == (vite(a, b) if leger else plein(a, b))
+        finally:
+            agent.fermer()

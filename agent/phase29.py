@@ -37,16 +37,22 @@ told that the screen was frozen, was told to click a visible button.
   one sent before it left: the next time that layout shows, that input is played at once, before any model
   is asked (a few tries; a way out that fails twice is forgotten);
 - a controller that a scene break took the hand from plays again by itself once the scene has broken again
-  (the end screen has gone) and the game has moved for a moment; it waited for the coach's next reply.
+  (the end screen has gone) and the game has moved for a moment; it waited for the coach's next reply;
+- the loop's own code took 46 ms of a player's decision in the middle (70 at the 95th centile) on the 1600x1000
+  frames of the duel, a third of it decoding at full size the first and the last frame of the decision to
+  measure, on 96x54 cells, how much moved between them: they are decoded at an eighth of their size (the JPEG
+  format allows it), which measures the same motion (0.00109 against 0.00108 on a test pair) in a third of the time.
 
 Nothing here knows a game.
 """
 from __future__ import annotations
 
+import io
 import re
 from time import perf_counter
 from urllib.error import HTTPError
 
+import numpy as np
 from PIL import Image
 
 from agent.phase21 import (BALAYAGE21, CANDIDAT21, GRILLE21, MEME_ECRAN21, OUVERTURE21, PATIENCE21, PETIT21, Ecran21,
@@ -86,9 +92,17 @@ REPRISE29 = 1.5                  # seconds of play after the scene broke again b
 PAUSES29 = ("handed back: scene break", "handed back: menu")
 
 
+def reduit_vite29(jpeg):
+    """A frame as the 96x54 grey cells of the loop, decoded small: for a difference between two frames read the
+    same way (not against cells made from a frame decoded whole)."""
+    image = Image.open(io.BytesIO(jpeg))
+    image.draft("L", (192, 108))
+    return np.asarray(image.convert("L").resize((96, 54), Image.BILINEAR), dtype=np.float32)/255.
+
+
 class AgentPhase29(AgentPhase27):
     def __init__(self, client=None, *, pilotes=True, grammaire=False, requete=False, effort_constant=False,
-                 coach_apres=False, priorite=False, ouverture=False, alerte=False, reprise=False):
+                 coach_apres=False, priorite=False, ouverture=False, alerte=False, reprise=False, leger=False):
         # the reply decoded under the command language, and the requests' priority: for the session, until an
         # engine refuses them
         self.grammaire_active, self.priorite_active = bool(grammaire), bool(priorite)
@@ -97,6 +111,7 @@ class AgentPhase29(AgentPhase27):
         self.effort_constant, self.coach_apres = bool(effort_constant), bool(coach_apres)
         self.coach_du = None                                 # the coach request of this decision, not started yet
         self.ouverture29, self.alerte29, self.reprise29 = bool(ouverture), bool(alerte), bool(reprise)
+        self.leger29 = bool(leger)
         self.au_joueur29 = False                             # the alerts being written are for the player
         super().__init__(client, pilotes=pilotes, bouclier=False, effort=EFFORT29)
         self.statistiques.update({nom: 0 for nom in (
@@ -105,6 +120,18 @@ class AgentPhase29(AgentPhase27):
             "sorties_jouees29", "sorties_oubliees29", "reprises_pilote29")})
         if self.effort_constant or self.priorite_active:
             self._tenir_coach29()
+
+    def _mouvement(self, obs):
+        if not self.leger29:
+            return super()._mouvement(obs)
+        vues = list(getattr(obs, "frames", None) or ())
+        if len(vues) < 2:
+            return 0.
+        try:
+            premier, dernier = (reduit_vite29(v[1]) for v in (vues[0], vues[-1]))
+        except Exception:
+            return 0.
+        return float(np.abs(dernier-premier).mean())
 
     # ---- a game ----
     def _nouvelle(self):
