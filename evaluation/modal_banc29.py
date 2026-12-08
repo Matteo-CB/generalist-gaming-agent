@@ -20,12 +20,15 @@ import time
 import modal
 
 VOLUME29 = "gga-banc29"
+POIDS29 = "gga-poids-a27"                                                # the public weights, fetched once (eight minutes
+                                                                         # of a first job went into fetching them)
 IMAGE29 = "mcr.microsoft.com/playwright/python:v1.52.0-noble"          # the image of the HF job
 CARTE29 = "RTX-PRO-6000"
 COEURS29, MEMOIRE_MIO29 = 12., 163840                                    # the engine keeps a table in the host's memory
 
 app = modal.App("gga-banc29")
 sorties = modal.Volume.from_name(VOLUME29, create_if_missing=True)
+poids = modal.Volume.from_name(POIDS29, create_if_missing=True)
 image = (modal.Image.from_registry(IMAGE29)
          .env({"PIP_BREAK_SYSTEM_PACKAGES": "1"})
          .apt_install("g++", "python3.12-dev", "ninja-build")
@@ -36,7 +39,8 @@ if modal.is_local() and os.environ.get("GGA_PAQUET"):                    # the b
     image = image.add_local_file(os.environ["GGA_PAQUET"], "/root/paquet.tar.gz", copy=True)
 
 
-@app.function(image=image, gpu=CARTE29, cpu=COEURS29, memory=MEMOIRE_MIO29, volumes={"/sorties": sorties},
+@app.function(image=image, gpu=CARTE29, cpu=COEURS29, memory=MEMOIRE_MIO29,
+              volumes={"/sorties": sorties, "/work/a20/model": poids},
               timeout=60*int(os.environ.get("GGA_MINUTES", "60")), retries=0, max_containers=1)
 def banc(run: str, tranche: str = ""):
     """Unpack the bundle and play it; what it leaves goes to /sorties/<run>, committed every two minutes."""
@@ -50,9 +54,13 @@ def banc(run: str, tranche: str = ""):
     proc = subprocess.Popen([sys.executable, "-u", "/work/a20/bundle/bench_hf_rtx6000.py", "--evidence-dir", f"/sorties/{run}",
                              "--run-id", run], env=env)
     try:
+        gardes = False
         while proc.poll() is None:
             time.sleep(120)
             sorties.commit()
+            if not gardes and os.path.isfile(f"/sorties/{run}/boot.json") and '"ready"' in open(f"/sorties/{run}/boot.json").read():
+                poids.commit()                               # the engine is up: the weights it read are whole
+                gardes = True
     finally:
         if proc.poll() is None:
             proc.terminate()
