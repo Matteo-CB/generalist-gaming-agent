@@ -76,6 +76,19 @@ every decision (50 to 40 ms in the middle for a decision of the player, 70 to 60
   scored. The screen at the player's previous reply comes back, at half the side of the picture of NOW (a
   quarter of its tokens), with the sentence of Phase 27 that says which is which.
 
+- one controller in seven that the coach wrote in the arms of this phase was lost (47 and 51 of some 325 over
+  three seeds; 10 of 335 in 27-final): the code came in its python block after REFLECT, with no CODE field
+  before it, and the field is what the reader looks for. A reply with no CODE field and a block that defines
+  control(s) is read as if the field stood before the block.
+
+The big jump. In the games this phase lost (autopsy of six of them, inputs replayed), the coach had understood
+what to do and the fast player undid it: Restart clicked every two seconds where the coach said to wait for the
+intro, a key held a second and a half where the coach asked for short presses, ten clicks a second in a game of
+one well-timed jump, holds of random length where the coach was measuring the right one. The coach could take the
+hand only with a click (turns mode needed a mouse input, the rule of the public notebooks this loop comes from).
+It now takes it with any input, in any game where each input must be thought, timed or measured; its
+instructions say so and ask for one change at a time. The fast player keeps every game that needs reactions.
+
 Stage 3, the controller under proof. On twenty web games, of 25 half-minutes a controller of the coach
 dominated, 14 showed no rise of the score (the player: 13 of 34), while the coach's replies went on rewriting
 its code; and a controller once took the hand from a player that was scoring.
@@ -110,8 +123,9 @@ from PIL import Image
 from agent.phase21 import (BALAYAGE21, CANDIDAT21, GRILLE21, LETTRE21, MEME_ECRAN21, MOTS_TOUCHES21, OUVERTURE21, PATIENCE21,
                            PETIT21, RUPTURE21, Ecran21,
                            compiler21, ecrire21, lire21, quadriller21)
-from agent.phase27 import (ACTEUR27, ACTEUR_JETONS27, CHAMP27, COACH27, MENU27, PENSEE27, TOUR_MAX27, VUE_AVANT27,
-                           AgentPhase27, lire27)
+from agent.codepolicy27 import _BLOC27, _CODE27
+from agent.phase27 import (ACTEUR27, ACTEUR_JETONS27, CHAMP27, COACH27, GAIN_RECENT27, MENU27, PENSEE27, TOUR_MAX27,
+                           VUE_AVANT27, AgentPhase27, lire27)
 from agent.protocole import Action
 
 COTE_AVANT29 = 384               # long side of the picture of the previous reply's screen, when the player gets it
@@ -151,6 +165,9 @@ ACT_PLAN29 = ("ACT: one line of commands to run now (turns: your next moves in o
               "by \"; \": each is played once, when the screen has settled from the one before; the rest is dropped "
               "if the screen changes completely)")
 assert ACT_TOUR27 in COACH27
+TOUR27 = 'turns: nothing on screen changes until an input is made, each move counts, and moves are made with the mouse (puzzles with few or limited moves, board and card games, turn-based strategy, aiming between shots): then ONLY your ACT runs, once, exactly as written, and nothing else touches the game until your next reply, which comes as soon as the screen settles. In turns mode think each move through, take positions from the NOW screenshot, and check in LEARNED what your last ACT did. When unsure, say live.'
+TOUR_LIBRE29 = 'turns: each input must be thought, timed or measured, and quick inputs of the fast player would spoil it: puzzles and board games, turn-based strategy, aiming between shots, setups and menus, games where one input decides (how long to hold, when to press, exactly where to click), slow games where a wrong click (restart, reset, a menu button) undoes the progress, and any game where the fast player keeps undoing your PLAN. Then ONLY your ACT runs, once, exactly as written - clicks, keys, holds with their duration, waits - and nothing else touches the game until your next reply, which comes as soon as the screen settles. In turns mode make each ACT an experiment: change one thing at a time (a hold 200 ms longer, a click 20 units lower), say in LEARNED what the last ACT did, and keep what worked. When the game needs fast reactions (dodging, shooting, steering, a runner), say live.'
+assert TOUR27 in COACH27
 # Stage 3
 PREUVE_S29 = 40.                 # seconds a controller may play without the score the coach reads rising
 PREUVE_LECTURES29 = 3            # score readings in that time, at least, to judge it
@@ -197,7 +214,8 @@ def reduit_vite29(jpeg):
 class AgentPhase29(AgentPhase27):
     def __init__(self, client=None, *, pilotes=True, grammaire=False, requete=False, effort_constant=False,
                  coach_apres=False, priorite=False, ouverture=False, alerte=False, reprise=False, leger=False, preuve=False,
-                 plans=False, essais=False, fond=False, rapide=False, effort=EFFORT29, avant=False):
+                 plans=False, essais=False, fond=False, rapide=False, effort=EFFORT29, avant=False,
+                 code_libre=False, tours_libres=False):
         # the reply decoded under the command language, and the requests' priority: for the session, until an
         # engine refuses them
         self.grammaire_active, self.priorite_active = bool(grammaire), bool(priorite)
@@ -214,6 +232,8 @@ class AgentPhase29(AgentPhase27):
             raise ValueError("Unknown effort")
         self.effort29 = effort                               # the coach's one effort (Phase 27: low to xhigh by the moment)
         self.avant29, self.vue_avant29 = bool(avant), None   # the previous reply's screen shown small; (view, game area)
+        self.code_libre29 = bool(code_libre)                 # a controller written without its CODE field is read
+        self.tours_libres29 = bool(tours_libres)             # turns mode taken with any input, not only the mouse
         self.au_joueur29 = False                             # the alerts being written are for the player
         super().__init__(client, pilotes=pilotes, bouclier=False, effort=self.effort29)
         self.statistiques.update({nom: 0 for nom in (
@@ -221,8 +241,8 @@ class AgentPhase29(AgentPhase27):
             "departs29", "departs_retenus29", "alertes_calmes29", "fins_apprises29", "sorties_apprises29",
             "sorties_jouees29", "sorties_oubliees29", "reprises_pilote29", "pilotes_sans_gain29",
             "pilotes_apres_joueur29", "pilotes_refuses_fermes29", "codes_fermes29", "plans29", "coups_plan29",
-            "plans_coupes29", "essais29")})
-        if self.effort_constant or self.priorite_active or self.plans29:
+            "plans_coupes29", "essais29", "codes_sans_champ29", "tours_clavier29")})
+        if self.effort_constant or self.priorite_active or self.plans29 or self.tours_libres29:
             self._tenir_coach29()
 
     def _mouvement(self, obs):
@@ -261,6 +281,12 @@ class AgentPhase29(AgentPhase27):
             self._tenir_pilotage29()
 
     def _noter27(self, boite, t):
+        if self.code_libre29:
+            texte = boite["reponse"]["texte"]
+            bloc = _BLOC27.search(texte or "")
+            if bloc and "def control" in bloc.group(1) and not _CODE27.search(texte):
+                boite = {**boite, "reponse": {**boite["reponse"], "texte": texte[:bloc.start()]+"CODE:\n"+texte[bloc.start():]}}
+                self.statistiques["codes_sans_champ29"] += 1
         avant = self.etat_coach_t
         super()._noter27(boite, t)
         if self.etat_coach_t != avant:                       # a state was read: on the frame the request carried
@@ -396,6 +422,29 @@ class AgentPhase29(AgentPhase27):
         colonne = len(BALAYAGE21)//3
         return [c for c in tous if not c.startswith("click")]+(
             clics[:colonne] if len(clics) > colonne else [CENTRE29] if clics else [])
+
+    # ---- turns mode, with any input ----
+    def _mode(self, champs, ops, t):
+        """Phase 27's rule without the mouse: turns mode is taken with any input the coach writes (keys, holds,
+        waits, clicks); still refused while a controller plays or while the score rises under the fast player."""
+        if not self.tours_libres29:
+            return super()._mode(champs, ops, t)
+        mots = re.sub(r"[^a-z]", " ", champs.get("MODE", "").lower()).split()
+        self.tour_vif_avant, self.tour_vif = self.tour_vif, 0.
+        veut = bool(mots) and mots[0].startswith("turn") and bool(ops)
+        if veut and not (self.pilotage is not None and self.pilotage.actif()) and not (
+                not self.tour and self.journal27.progresse(t, GAIN_RECENT27)):
+            if not self.tour:
+                self.statistiques["tours27"] += 1
+            if not any(o.nom in ("clic", "clics", "glisser") or (o.nom == "tenir" and o.boutons) for o in ops):
+                self.statistiques["tours_clavier29"] += 1
+            self.tour, self.tour_ops, self.tour_fin, self.tour_t = True, ops, None, t
+            self.conseil = None
+        else:
+            if veut:
+                self.statistiques["tours_refuses27"] += 1
+            if self.tour:
+                self._quitter_tours(t, "coach says live")
 
     # ---- a controller under proof ----
     def _tenir_pilotage29(self):
@@ -557,6 +606,8 @@ class AgentPhase29(AgentPhase27):
                 agent.statistiques["efforts_tenus29"] += 1
             if agent.plans29:
                 systeme = systeme.replace(ACT_TOUR27, ACT_PLAN29)
+            if agent.tours_libres29:
+                systeme = systeme.replace(TOUR27, TOUR_LIBRE29)
             return converser(conversation, systeme, images, texte, jetons, effort=effort, **autres)
 
         def avec_priorite(corps, delai, role):

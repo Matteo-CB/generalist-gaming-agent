@@ -25,7 +25,7 @@ CAMPAGNES29 = {"29-calibration": 40, "29-duel-a": 95, "29-duel-b": 95, "29-mcore
                "29-trio-a": 95, "29-trio-b": 95, "29-final-a": 100, "29-final-b": 100, "29-final-c": 100, "29-final-d": 100,
                "29-mcore-final": 100, "29-effort-a": 100, "29-effort-b": 100,
                "29-mcore-avant": 100, "29-avant-a": 115, "29-avant-b": 115,
-               "29-avant-c": 115, "29-avant-d": 115}
+               "29-avant-c": 115, "29-avant-d": 115, "29-rupture-a": 80, "29-rupture-b": 80}
 GPU_USD_S29 = .000942            # Modal's price of the card a second, as published; processors and memory come on top
 CARTES_MAX29 = 9                 # jobs at once, one card each: the workspace allows ten cards at a time
 

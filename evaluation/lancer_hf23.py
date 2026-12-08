@@ -24,7 +24,7 @@ CAMPAGNES = {"23-cycle1":180, "23-cycle2":210, "24-smoke":25, "24-cycle1":210,
              "27-micro":32, "27-jam":185, "27-mcore":95, "27-public":65,
              "28-jam":215, "28-mcore":95, "28-public":65, "28-confirm":112, "28-touches":27, "28-latence":42,
              "29-calibration":58, "29-duel-a":150, "29-duel-b":150, "29-mcore":110, "29-vif-a":150, "29-vif-b":150, "29-morceaux":45, "29-zero-a":150, "29-zero-b":150, "29-trio-a":210, "29-trio-b":210,
-             "29-final-a":210, "29-final-b":210, "29-final-c":210, "29-final-d":210, "29-mcore-final":150, "29-effort-a":150, "29-effort-b":150, "29-mcore-avant":150, "29-avant-a":210, "29-avant-b":210, "29-avant-c":210, "29-avant-d":210}
+             "29-final-a":210, "29-final-b":210, "29-final-c":210, "29-final-d":210, "29-mcore-final":150, "29-effort-a":150, "29-effort-b":150, "29-mcore-avant":150, "29-avant-a":210, "29-avant-b":210, "29-avant-c":210, "29-avant-d":210, "29-rupture-a":150, "29-rupture-b":150}
 
 
 def reservation25(api, chemin, tarif):

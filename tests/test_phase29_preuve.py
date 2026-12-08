@@ -113,3 +113,24 @@ def test_touches_jamais_envoyees_essayees_par_la_boucle_quand_le_score_stagne():
         compte[0] += 1
         return JOUE.replace("SCORE: ?", f"SCORE: {10*compte[0]}")
     assert jouer_titre(monte, essais=True)[0] == [] and jouer_titre(JOUE)[0] == []
+
+
+def test_controleur_ecrit_sans_son_champ_code_lu_quand_meme():
+    from tests.test_phase29_depart import partie
+
+    sans_champ = COACH_JOUE+"\n```python\n"+CONTROLE_FUITE+"```\n"
+    assert "CODE" not in sans_champ
+    lances = {}
+    for code_libre in (False, True):
+        compte = [0]
+
+        def coach(corps):
+            compte[0] += 1
+            return sans_champ if compte[0] == 2 else COACH_JOUE
+        env = Arene28(rouges=((150, 0), (60, -80)), chute=4.)
+        notes, agent, _ = partie(AgentPhase29, env, 160, acteur="hold ArrowRight 300", coach=coach, pilotes=True,
+                                 code_libre=code_libre)
+        lances[code_libre] = (agent.statistiques["pilotes_lances27"], agent.statistiques["codes_sans_champ29"],
+                              sum(n.startswith("pilote") for n, _ in notes))
+    assert lances[False] == (0, 0, 0)                                      # Phase 27: the code is lost
+    assert lances[True][0] == 1 and lances[True][1] == 1 and lances[True][2] >= 50       # here it plays

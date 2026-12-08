@@ -244,7 +244,8 @@ def test_bras_assembles_en_un_seul_fichier_et_le_bras_de_l_etape_joue():
     from notebooks.generer_phase29 import BRAS29, DEPART29, GRILLE29, code29, code_bras29
 
     assert list(BRAS29) == ["29-socle", "29-grammaire", "29-grille", "29-depart", "29-vif", "29-zero", "29-preuve", "29-essais",
-                            "29-candidat", "29-candidat-e", "29-candidat-x", "29-candidat-a"]
+                            "29-candidat", "29-candidat-e", "29-candidat-x", "29-candidat-a", "29-rupture"]
+    assert BRAS29["29-rupture"] == {**BRAS29["29-candidat-e"], "code_libre": True, "tours_libres": True}
     assert BRAS29["29-candidat-a"] == {**BRAS29["29-candidat-e"], "avant": True}
     assert BRAS29["29-candidat-x"] == {**BRAS29["29-candidat"], "effort": "xhigh"}
     assert "effort='xhigh', effort_constant=True" in code_bras29("29-candidat-x")
@@ -475,3 +476,24 @@ def test_image_du_joueur_reduite_en_deux_temps_meme_image_a_tres_peu_pres():
     assert vues[False].shape[:2] == reference.size[::-1]                               # (the size of Phase 29's picture)
     ecart = np.abs(vues[True]-vues[False])
     assert 0 < float(ecart.mean()) < 2. and float((ecart > 24).mean()) < .01           # the same picture, a hair apart
+
+
+def test_mode_tour_pris_au_clavier_quand_chaque_entree_se_dose():
+    from agent.phase27 import COACH27
+    from agent.phase29 import TOUR27, TOUR_LIBRE29
+
+    clavier = ("STATE: playing\nSCREEN: a bridge game\nSCORE: 0\nLEARNED: a hold grows the bridge\nPLAN: measure the hold\n"
+               "MODE: turns\nACT: hold Space 700\nREFLECT: none")
+
+    def jouer_tours(**options):
+        env = Titre29()
+        notes, agent, faux = partie(AgentPhase29, env, 120, acteur="hold ArrowRight 300", coach=clavier, ouverture=True, **options)
+        coachs = [c for c, r in zip(faux.corps, faux.roles) if r == "coach"]
+        return [n for n, _ in notes if n.startswith("tour: ") and n != "tour: wait"], agent, coachs
+    avant, a27, coachs27 = jouer_tours()
+    apres, agent, coachs = jouer_tours(tours_libres=True)
+    assert not avant and a27.statistiques["tours_refuses27"] >= 1                  # Phase 27: turns needs the mouse
+    assert apres and set(apres) == {"tour: hold Space 700"} and agent.statistiques["tours_clavier29"] >= 1
+    assert all(TOUR27 in str(c["messages"][0]["content"]) for c in coachs27)
+    assert all(TOUR_LIBRE29 in str(c["messages"][0]["content"]) and TOUR27 not in str(c["messages"][0]["content"]) for c in coachs)
+    assert TOUR27 in COACH27 and "change one thing at a time" in TOUR_LIBRE29
