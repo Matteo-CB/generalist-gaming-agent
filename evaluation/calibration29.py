@@ -27,6 +27,16 @@ coach-like request before the cell and never meet its reading. Hence a fourth lo
 all reading (ten thousand new tokens, a few tokens written), one after another; and shapes whose reply is held
 to two commands.
 
+A third run (on Modal's card of the same model; one job, so the cells compare) measured it: beside requests that
+are all reading, the call of the chosen shape lasted 359 ms in the middle and 1 558 at the ninth decile (208 and
+249 alone): a call that arrives while the engine reads a long request waits for that reading to end. The
+priority changes nothing to it (283 and 1 559): it does not interrupt a reading under way. Reading in pieces of
+256 tokens is worse on both sides: the player's own request is cut in four (430 ms alone, 473 at the ninth
+decile) and the long reading lasts five seconds (ninth decile of the player's call: 5.4 s). A reply held to two
+commands costs nothing and trims the tail a little (245 against 282 at the ninth decile beside a coach).
+Hence the campaign "29-morceaux": pieces of 4096, 2048 and 1024 tokens, which leave the player's request (some
+850 new tokens) in one piece, on the two shapes that matter, under every load.
+
 Nothing here knows a game: the pictures are drawn at random and the texts are written for this file.
 """
 import base64
@@ -50,6 +60,9 @@ VARIANTES29 = (
     ("priorite", ("--enable-priority-scheduling",), {"--schedule-policy": "fcfs"}),
     ("priorite-morceaux-256", ("--enable-priority-scheduling",), {"--schedule-policy": "fcfs", "--chunked-prefill-size": "256"}),
 )
+# 29-morceaux: the size of the pieces the engine reads a long request in (8192 tokens as it is launched)
+MORCEAUX29 = (("base", (), {}),)+tuple((f"morceaux-{n}", (), {"--chunked-prefill-size": str(n)}) for n in (4096, 2048, 1024))
+FORMES_MORCEAUX29 = ("a27", "systeme-768-grammaire")
 # shapes of the player's request: (pictures' long sides, stable text in the system message, grammar)
 FORMES29 = {
     "a27": ((512, 1024), False, False),                      # the request of Phase 27 as it is
@@ -278,11 +291,14 @@ def relancer29(args, out, env, ouvrir, delai=900.):
         raise
 
 
-def calibrer29(manifest, out, serve, publish, *, ouvrir=None, arreter=arreter29, variantes=VARIANTES29,
+def calibrer29(manifest, out, serve, publish, *, ouvrir=None, arreter=arreter29, variantes=None, formes=None,
                environnement=environnement29, relancer=relancer29):
     """Every launch setting in turn: start the engine, measure every shape alone, beside a coach-like request
     and beside a heavy one, stop the engine. What was measured is written and published after each setting."""
     ouvrir = ouvrir or build_opener(ProxyHandler({})).open
+    morceaux = manifest.get("campaign") == "29-morceaux"
+    variantes = variantes or (MORCEAUX29 if morceaux else VARIANTES29)
+    formes = formes or (FORMES_MORCEAUX29 if morceaux else tuple(FORMES29))
     env = None
     textes = manifest.get("textes") or json.loads((Path(__file__).resolve().parent/"calibration29.json").read_bytes())
     rapport = {"revision": manifest["revision"], "moteur": manifest["engine"], "appels_par_cellule": APPELS29, "variantes": []}
@@ -303,7 +319,7 @@ def calibrer29(manifest, out, serve, publish, *, ouvrir=None, arreter=arreter29,
             for k in range(3):                               # the engine's first calls are not measured
                 poster29(ouvrir, requete_acteur29(textes, "a27", 900+k, priorites[0]), 60)
             for charge in CHARGES29:
-                for forme in FORMES29:
+                for forme in formes:
                     cellule = cellule29(ouvrir, textes, forme, charge, priorites)
                     entree["cellules"].append(cellule)
                     print(json.dumps({"variante": nom, **resume29(cellule)}), flush=True)

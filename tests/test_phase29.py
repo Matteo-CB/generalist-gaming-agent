@@ -149,6 +149,27 @@ def test_calibration_un_moteur_par_reglage_installe_une_seule_fois(tmp_path):
     assert {c.get("priority") for c in faux.corps} == {None, PRIORITE_ACTEUR29, PRIORITE_COACH29}
 
 
+def test_campagne_des_morceaux_quatre_tailles_deux_formes(tmp_path):
+    from evaluation.calibration29 import FORMES_MORCEAUX29, MORCEAUX29
+
+    assert [v[0] for v in MORCEAUX29] == ["base", "morceaux-4096", "morceaux-2048", "morceaux-1024"]
+    assert all(not ajouts and set(r) <= {"--chunked-prefill-size"} for _, ajouts, r in MORCEAUX29)       # nothing else moves
+    assert set(FORMES_MORCEAUX29) <= set(FORMES29) and "systeme-768-grammaire" in FORMES_MORCEAUX29
+    faux, lances = FauxMoteur29(), []
+
+    def demarrer(args):
+        lances.append(args)
+        return SimpleNamespace(pid=1)
+    manifest = {"revision": "abcdef0", "engine": "moteur", "campaign": "29-morceaux", "textes": TEXTES,
+                "arguments": ["sglang", "--chunked-prefill-size", "8192", "--schedule-policy", "lpm"]}
+    rapport = calibrer29(manifest, tmp_path, lambda m, out: demarrer(m["arguments"]), lambda: None,
+                         ouvrir=lambda r, timeout: Reponse29(faux, r, timeout), arreter=lambda proc: None,
+                         environnement=lambda proc: {}, relancer=lambda args, out, env, ouvrir: demarrer(args))
+    assert [a[2] for a in lances] == ["8192", "4096", "2048", "1024"] and all(a[3:] == ["--schedule-policy", "lpm"] for a in lances)
+    assert all(len(v["cellules"]) == len(CHARGES29)*len(FORMES_MORCEAUX29) for v in rapport["variantes"])
+    assert {c.get("priority") for c in faux.corps} == {None}
+
+
 def test_moteur_relance_dans_l_environnement_du_premier_demarrage(tmp_path, monkeypatch):
     import evaluation.calibration29 as module
 
@@ -180,7 +201,9 @@ def test_paquet_de_la_calibration_ses_textes_et_aucun_agent(tmp_path):
     from agent.phase29 import GRAMMAIRE29
     from evaluation.bench_hf_rtx6000 import CAMPAIGNS29, pack
 
-    assert CAMPAIGNS29 == ("29-calibration", "29-duel-a", "29-duel-b", "29-mcore", "29-vif-a", "29-vif-b")
+    assert CAMPAIGNS29 == ("29-calibration", "29-duel-a", "29-duel-b", "29-mcore", "29-vif-a", "29-vif-b", "29-morceaux")
+    court = pack(tmp_path/"morceaux.tar.gz", "abcdef0", campaign="29-morceaux", engine_profile="a27")
+    assert court["campaign"] == "29-morceaux" and court["arms"] == {} and "calibration29.json" in court["files"]
     meta = pack(tmp_path/"paquet.tar.gz", "abcdef0", campaign="29-calibration", engine_profile="a27")
     assert meta["campaign"] == "29-calibration" and meta["arms"] == {} and "calibration29.py" in meta["files"]
     assert "--chunked-prefill-size" in meta["arguments"] and "--enable-priority-scheduling" not in meta["arguments"]
@@ -229,7 +252,8 @@ def test_lanceur_modal_meme_paquet_aucun_jeton(monkeypatch):
     import evaluation.modal_banc29 as banc
 
     assert banc.CARTE29 == "RTX-PRO-6000" and banc.IMAGE29.startswith("mcr.microsoft.com/playwright/python:")
-    assert set(lanceur.CAMPAGNES29) == {"29-calibration", "29-duel-a", "29-duel-b", "29-mcore", "29-vif-a", "29-vif-b"}
+    assert set(lanceur.CAMPAGNES29) == {"29-calibration", "29-duel-a", "29-duel-b", "29-mcore", "29-vif-a", "29-vif-b",
+                                        "29-morceaux"}
     from evaluation.bench_hf_rtx6000 import DUEL_GRAINES29, VIF29
 
     assert VIF29 == ("29-grille", "29-vif") and DUEL_GRAINES29["29-vif-a"] != DUEL_GRAINES29["29-vif-b"]

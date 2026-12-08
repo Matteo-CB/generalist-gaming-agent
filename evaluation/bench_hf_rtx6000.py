@@ -66,7 +66,7 @@ CAMPAIGNS28 = ("28-jam", "28-mcore", "28-public", "28-confirm", "28-touches", "2
 LATENCE28 = ("28-socle-g", "28-socle-gv")              # (first run: the two changes of the request, not kept)
 LATENCE_JEUX28, LATENCE_S28 = 3, 120
 # Phase 29. 29-calibration plays no game: it measures the player's call on the engine itself (evaluation.calibration29).
-CAMPAIGNS29 = ("29-calibration", "29-duel-a", "29-duel-b", "29-mcore", "29-vif-a", "29-vif-b")
+CAMPAIGNS29 = ("29-calibration", "29-duel-a", "29-duel-b", "29-mcore", "29-vif-a", "29-vif-b", "29-morceaux")
 # 29-duel-a / 29-duel-b: 27-final and the arm of the stage side by side on the twenty real web games, three minutes
 # a game, the arms' order turning from game to game; one seed a job (a job that stops loses one seed, not both).
 DUEL29 = ("27-final", "29-grille")
@@ -182,7 +182,7 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
     else:
         raise ValueError(f"Unknown campaign: {campaign}")
     fichiers = {}
-    if campaign == "29-calibration":
+    if campaign in ("29-calibration", "29-morceaux"):
         from agent.codepolicy27 import CHAMP_CODE27, CONSIGNE27
         from agent.phase27 import ACTEUR27, COACH27
         from agent.phase29 import _C29, GRAMMAIRE29
@@ -876,7 +876,7 @@ def main():
         publish = publisher(args.private_repo,args.run_id,out)
     proc = None
     try:
-        if manifest["campaign"] == "29-calibration":         # no game: the engine under several launch settings
+        if manifest["campaign"] in ("29-calibration", "29-morceaux"):    # no game: the engine under several launch settings
             from calibration29 import calibrer29
 
             calibrer29(manifest, out, serve, publish)
