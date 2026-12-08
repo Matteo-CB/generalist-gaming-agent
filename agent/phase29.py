@@ -61,6 +61,12 @@ click three times in four (76 %), as it did the alert of Phase 27 (72 %). None o
 stage (29-zero); their switches stay, off. The light motion measure took ten milliseconds off the loop's code at
 every decision (50 to 40 ms in the middle for a decision of the player, 70 to 60 at the 95th centile).
 
+- writing a coach request (its screenshots framed and gridded, the picture of what changed, the journal's
+  digest) took 110 to 160 ms of the decision's own thread, against 25 to 45 for a decision without one, once
+  every twenty to thirty decisions - and the decision's action waited for it, even with the coach started
+  after the player. It is written in a thread of its own once the action has gone back to the game; the
+  next decision waits for that thread before it touches anything.
+
 Stage 3, the controller under proof. On twenty web games, of 25 half-minutes a controller of the coach
 dominated, 14 showed no rise of the score (the player: 13 of 34), while the coach's replies went on rewriting
 its code; and a controller once took the hand from a player that was scoring.
@@ -85,6 +91,7 @@ from __future__ import annotations
 
 import io
 import re
+import threading
 from time import perf_counter
 from urllib.error import HTTPError
 
@@ -180,7 +187,7 @@ def reduit_vite29(jpeg):
 class AgentPhase29(AgentPhase27):
     def __init__(self, client=None, *, pilotes=True, grammaire=False, requete=False, effort_constant=False,
                  coach_apres=False, priorite=False, ouverture=False, alerte=False, reprise=False, leger=False, preuve=False,
-                 plans=False, essais=False):
+                 plans=False, essais=False, fond=False):
         # the reply decoded under the command language, and the requests' priority: for the session, until an
         # engine refuses them
         self.grammaire_active, self.priorite_active = bool(grammaire), bool(priorite)
@@ -191,6 +198,7 @@ class AgentPhase29(AgentPhase27):
         self.ouverture29, self.alerte29, self.reprise29 = bool(ouverture), bool(alerte), bool(reprise)
         self.leger29, self.preuve29, self.plans29 = bool(leger), bool(preuve), bool(plans)
         self.essais29 = bool(essais)
+        self.fond29, self.fil_coach29 = bool(fond), None     # the coach's request written in a thread of its own
         self.au_joueur29 = False                             # the alerts being written are for the player
         super().__init__(client, pilotes=pilotes, bouclier=False, effort=EFFORT29)
         self.statistiques.update({nom: 0 for nom in (
@@ -582,7 +590,25 @@ class AgentPhase29(AgentPhase27):
         return ("Keys the loop tried on its own while the score stalled (how much of the screen changed while each "
                 "ran): "+", ".join(f"{cmd} {100*change:.1f}%" for cmd, change in list(self.essais_faits29.items())[-8:]))
 
+    def _attendre_coach29(self):
+        """The coach request of the decision before is written (and started) before anything else is touched."""
+        fil, self.fil_coach29 = self.fil_coach29, None
+        if fil is not None:
+            fil.join()
+
+    def _ecrire_coach29(self, du):
+        try:
+            super()._demander_coach(*du)
+            self.statistiques["coachs_apres29"] += 1
+        except Exception as erreur:
+            self.erreurs_vlm = (self.erreurs_vlm+[f"coach request: {type(erreur).__name__}: {erreur}"[:160]])[-12:]
+
+    def fermer(self, delai=2.):
+        self._attendre_coach29()
+        super().fermer(delai)
+
     def step(self, obs, tools):
+        self._attendre_coach29()
         self.essai29 = None
         action = super().step(obs, tools)
         if self.essais29:
@@ -599,8 +625,12 @@ class AgentPhase29(AgentPhase27):
         if self.coach_du is not None:
             du, self.coach_du = self.coach_du, None
             if self.coach.libre(self.partie):
-                super()._demander_coach(*du)
-                self.statistiques["coachs_apres29"] += 1
+                if self.fond29:                              # after this action has gone back to the game
+                    self.fil_coach29 = threading.Thread(target=self._ecrire_coach29, args=(du,), daemon=True)
+                    self.fil_coach29.start()
+                else:
+                    super()._demander_coach(*du)
+                    self.statistiques["coachs_apres29"] += 1
         return action
 
     # ---- the player ----

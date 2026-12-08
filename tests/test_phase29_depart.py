@@ -156,6 +156,8 @@ def partie(classe, env, ticks, *, acteur, coach, evenements=None, pilotes=False,
         for k in range(ticks):
             if evenements and k in evenements:
                 evenements[k](env)
+            if getattr(agent, "fil_coach29", None) is not None:      # a coach request being written: let it start
+                agent.fil_coach29.join()
             attendre_coach(agent)
             action = agent.step(env.obs(round(.2*k, 2), retour), [])
             notes.append((str(action.meta.get("phase21", "")), action.tool))
@@ -417,3 +419,28 @@ def test_chaque_sejour_de_l_etape_de_depart_est_un_seul_passage():
     assert [n for n in departs(notes) if ":" in n] == ["depart: tap Space"]*sejours     # one candidate, once a stay
     assert agent.statistiques["depart21"] <= 3*sejours                                  # (ten seconds were fifty decisions)
     assert sum(not n.startswith("depart") for n, _ in notes) >= 300-3*sejours           # the rest is the game's
+
+
+def test_requete_du_coach_ecrite_dans_son_fil_apres_le_retour_de_l_action(monkeypatch):
+    import threading
+
+    ecrites = []
+    demander = AgentPhase27._demander_coach
+
+    def espion(self, *arguments):
+        ecrites.append(threading.current_thread() is threading.main_thread())
+        return demander(self, *arguments)
+    monkeypatch.setattr(AgentPhase27, "_demander_coach", espion)
+
+    def jouer(**options):
+        ecrites.clear()
+        notes, agent, faux = partie(AgentPhase29, Arene28(rouges=((150, 0), (60, -80)), chute=4.), 260,
+                                    acteur=tourner(["hold ArrowRight 300", "tap Space", "hold ArrowLeft 500"]),
+                                    coach=COACH_JOUE+"\nCODE: none", pilotes=True, grammaire=True, requete=True,
+                                    effort_constant=True, coach_apres=True, **options)
+        return notes, faux.corps, faux.roles, dict(agent.statistiques), list(ecrites), agent
+    avant, apres = jouer(), jouer(fond=True)
+    assert avant[0] == apres[0] and avant[2] == apres[2] and avant[1] == apres[1]      # the same game, the same requests
+    assert avant[3] == apres[3] and avant[3]["coachs_apres29"] >= 4
+    assert all(avant[4]) and not any(apres[4]) and len(avant[4]) == len(apres[4])       # written in the decision; in its own thread
+    assert apres[5].fil_coach29 is None and not apres[5].erreurs_vlm                    # (closed: nothing left running)
