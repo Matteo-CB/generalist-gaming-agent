@@ -186,3 +186,40 @@ def test_paquet_de_la_calibration_ses_textes_et_aucun_agent(tmp_path):
     assert set(textes) == {"acteur", "coach", "regex", "stable", "mobile", "tour_coach"}
     with pytest.raises(ValueError):
         pack(tmp_path/"autre.tar.gz", "abcdef0", campaign="29-calibration", engine_profile="a20")
+
+
+def test_tranche_d_un_plan_et_depot_local_des_preuves(tmp_path):
+    from evaluation.bench_hf_rtx6000 import depot_local, plan, trancher
+
+    jeux = {f"jeu{k}": {"http": True} for k in range(5)}
+    jobs = plan({"campaign": "29-duel-a", "arms": {"27-final": "", "29-grille": ""}, "games": jeux}, False)
+    assert len(jobs) == 10 and {graine for *_, graine, _ in jobs} == {40507} and trancher(jobs, "") is jobs
+    assert [j[0] for j in jobs[:4]] == ["27-final", "29-grille", "29-grille", "27-final"]      # the first arm turns
+    paires, impaires = trancher(jobs, "0/2"), trancher(jobs, "1/2")
+    assert {j[1] for j in paires} == {"jeu0", "jeu2", "jeu4"} and {j[1] for j in impaires} == {"jeu1", "jeu3"}
+    assert sorted(paires+impaires) == sorted(jobs) and all(len([j for j in paires if j[1] == jeu]) == 2 for jeu in ("jeu0", "jeu4"))
+    with pytest.raises(ValueError):
+        trancher(jobs, "2/2")
+    sortie = tmp_path/"sortie"
+    sortie.mkdir()
+    (sortie/"duel.json").write_text("{}", encoding="utf-8")
+    (sortie/"boot.tmp").write_text("x", encoding="utf-8")
+    publier = depot_local(tmp_path/"volume"/"run", sortie)
+    publier()
+    (sortie/"duel.json").write_text('{"episodes": []}', encoding="utf-8")
+    publier()
+    assert [p.name for p in (tmp_path/"volume"/"run").iterdir()] == ["duel.json"]
+    assert (tmp_path/"volume"/"run"/"duel.json").read_text(encoding="utf-8") == '{"episodes": []}'
+
+
+def test_lanceur_modal_meme_paquet_aucun_jeton(monkeypatch):
+    import inspect
+
+    import evaluation.lancer_modal29 as lanceur
+    import evaluation.modal_banc29 as banc
+
+    assert banc.CARTE29 == "RTX-PRO-6000" and banc.IMAGE29.startswith("mcr.microsoft.com/playwright/python:")
+    assert set(lanceur.CAMPAGNES29) == {"29-calibration", "29-duel-a", "29-duel-b"}
+    source = inspect.getsource(lanceur.main)
+    assert 'env.pop("HF_TOKEN", None)' in source and "pack(paquet, revision" in source      # the HF bundle, no credential
+    assert "--evidence-dir" in inspect.getsource(banc) and 'if k != "HF_TOKEN"' in inspect.getsource(banc)

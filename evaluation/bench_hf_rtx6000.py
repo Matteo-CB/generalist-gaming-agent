@@ -13,6 +13,7 @@ import io
 import json
 import math
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -704,6 +705,30 @@ def plan(manifest, smoke):
     return jobs
 
 
+def trancher(jobs, tranche):
+    """One game in n of a plan, every arm and seed of it ("k/n", games counted in the plan's order): a long
+    campaign sent as several short jobs loses one slice, not everything, when a job is taken back."""
+    if not tranche:
+        return jobs
+    k, n = map(int, tranche.split("/"))
+    if not 0 <= k < n:
+        raise ValueError("Invalid slice")
+    jeux = list(dict.fromkeys(jeu for _, jeu, *_ in jobs))
+    gardes = set(jeux[k::n])
+    return [job for job in jobs if job[1] in gardes]
+
+
+def depot_local(dossier, out):
+    """What the job leaves, copied to a folder (a mounted volume) instead of the private dataset."""
+    dossier.mkdir(parents=True, exist_ok=True)
+
+    def publish():
+        for path in out.iterdir():
+            if path.is_file() and path.suffix != ".tmp":
+                shutil.copyfile(path, dossier/path.name)
+    return publish
+
+
 def proxy_diagnostic24(vie=900., delai=32., limite_octets=10_000_000):
     """Localhost-only model through the private, token-protected HF Jobs port."""
     finir = threading.Event()
@@ -763,7 +788,7 @@ async def run(root, out, manifest, smoke, publish):
 
     observation, check = imports_local_protocol()
     appels, ticks = Log(out/"calls.jsonl"), Log(out/"ticks.jsonl")
-    jobs = plan(manifest, smoke)
+    jobs = trancher(plan(manifest, smoke), os.environ.get("GGA_TRANCHE", ""))
     jeux_http = None
     if any(spec.get("http") for spec in manifest["games"].values()):
         from openjam27 import servir
@@ -813,6 +838,7 @@ def main():
     parser.add_argument("--pack",type=Path)
     parser.add_argument("--revision")
     parser.add_argument("--private-repo")
+    parser.add_argument("--evidence-dir", type=Path, help="leave the evidence in this folder, not in the private dataset")
     parser.add_argument("--run-id")
     parser.add_argument("--smoke",action="store_true")
     parser.add_argument("--campaign", choices=("22", "23-cycle1", "23-cycle2", *CAMPAIGNS24, *CAMPAIGNS25,
@@ -828,7 +854,7 @@ def main():
                     engine_profile=args.engine_profile,multi=args.multi,openjam=args.openjam)
         print(json.dumps(meta,ensure_ascii=False))
         return
-    from hf_rtx6000_runtime import serve, publisher
+    from hf_rtx6000_runtime import serve
 
     root = Path(__file__).resolve().parent
     out = Path("/work/a20/output")
@@ -837,7 +863,12 @@ def main():
     for path, expected in manifest["files"].items():
         if digest((root/path).read_bytes()) != expected:
             raise ValueError("Bundle fingerprint mismatch: "+path)
-    publish = publisher(args.private_repo,args.run_id,out)
+    if args.evidence_dir is not None:
+        publish = depot_local(args.evidence_dir, out)
+    else:
+        from hf_rtx6000_runtime import publisher
+
+        publish = publisher(args.private_repo,args.run_id,out)
     proc = None
     try:
         if manifest["campaign"] == "29-calibration":         # no game: the engine under several launch settings
