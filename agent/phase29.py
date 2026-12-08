@@ -69,6 +69,13 @@ its code; and a controller once took the hand from a player that was scoring.
   would refuse every one of them);
 - after two controllers stopped that way in a game, the coach is no longer offered to write one there.
 
+Stage 3, the keys tried. In five of those twenty games the coach kept a wrong idea of the controls for a minute
+or more (a key held where the game wanted a tap, a key of the brief never pressed), and no plan could be right
+on top of it. While the score stalls, the loop itself sends, one every few seconds, the keys the controls name
+that nobody has sent in this game yet - a tap, later a hold - in place of one call of the player, and the
+player and the coach read what each did to the screen. Keys the controls tie to resetting, quitting, pausing or
+help are never tried; the mouse is not (a click needs a place).
+
 Nothing here knows a game.
 """
 from __future__ import annotations
@@ -81,7 +88,8 @@ from urllib.error import HTTPError
 import numpy as np
 from PIL import Image
 
-from agent.phase21 import (BALAYAGE21, CANDIDAT21, GRILLE21, MEME_ECRAN21, OUVERTURE21, PATIENCE21, PETIT21, RUPTURE21, Ecran21,
+from agent.phase21 import (BALAYAGE21, CANDIDAT21, GRILLE21, LETTRE21, MEME_ECRAN21, MOTS_TOUCHES21, OUVERTURE21, PATIENCE21,
+                           PETIT21, RUPTURE21, Ecran21,
                            compiler21, ecrire21, lire21, quadriller21)
 from agent.phase27 import (ACTEUR27, ACTEUR_JETONS27, CHAMP27, COACH27, MENU27, TOUR_MAX27, VUE_AVANT27, AgentPhase27,
                            lire27)
@@ -128,6 +136,34 @@ PREUVE_S29 = 40.                 # seconds a controller may play without the sco
 PREUVE_LECTURES29 = 3            # score readings in that time, at least, to judge it
 SANS_GAIN_MAX29 = 2              # controllers stopped for no gain in a game before no other is asked for
 JOUEUR_GAGNE_S29 = 20.           # ... or this long (two readings) when it took over from a player that was scoring
+ESSAI_CALME29 = 30.              # seconds without a higher score before the loop tries a key nobody sent
+ESSAI_ECART29 = 5.               # seconds between two keys tried
+ESSAI_DEBUT29 = 8.               # none before this game time: the game starts, the coach reads it once
+ESSAI_TENUE29 = 500              # milliseconds of the hold tried after the tap
+INTERDITS29 = re.compile(r"\b(reset|restart|quit|exit|pause|help|menu|mute|sound|music|full\s?screen|skip|game over)", re.I)
+FLECHES29 = ("ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown")
+SENS29 = {"left": "ArrowLeft", "right": "ArrowRight", "up": "ArrowUp", "down": "ArrowDown"}
+
+
+def touches29(controles):
+    """The keys a controls text gives to the game, in the order it names them: arrows (all four where it says
+    "arrow keys" and names no direction), W A S D, the named keys, single capital letters. A sentence that
+    speaks of resetting, quitting, pausing, help or a menu gives none."""
+    touches = []
+    for phrase in re.split(r"(?<=[.;:!?])\s+", str(controles or "")):
+        if INTERDITS29.search(phrase):
+            continue
+        bas = phrase.lower()
+        sens = [SENS29[m] for m in re.findall(r"\b(left|right|up|down)\b", bas)]
+        if re.search(r"\barrows?\b|\bcursor keys\b", bas) or (sens and re.search(r"\bkeys?\b|\bpress", bas)):
+            touches += sens or FLECHES29
+        if re.search(r"\bwasd\b|\bw\W{0,3}a\W{0,3}s\W{0,3}d\b", bas):
+            touches += ["w", "a", "s", "d"]
+        touches += [touche for mot, touche in MOTS_TOUCHES21.items() if re.search(rf"\b{mot}\b", bas)]
+        lettres = LETTRE21.findall(phrase)
+        seules = [x for x in lettres if x not in "AI" or len(set(lettres)) > 1 or re.search(rf"\b(press|key)\s+{x}\b", phrase)]
+        touches += [x.lower() for x in seules]
+    return list(dict.fromkeys(touches))
 
 
 def reduit_vite29(jpeg):
@@ -141,7 +177,7 @@ def reduit_vite29(jpeg):
 class AgentPhase29(AgentPhase27):
     def __init__(self, client=None, *, pilotes=True, grammaire=False, requete=False, effort_constant=False,
                  coach_apres=False, priorite=False, ouverture=False, alerte=False, reprise=False, leger=False, preuve=False,
-                 plans=False):
+                 plans=False, essais=False):
         # the reply decoded under the command language, and the requests' priority: for the session, until an
         # engine refuses them
         self.grammaire_active, self.priorite_active = bool(grammaire), bool(priorite)
@@ -151,6 +187,7 @@ class AgentPhase29(AgentPhase27):
         self.coach_du = None                                 # the coach request of this decision, not started yet
         self.ouverture29, self.alerte29, self.reprise29 = bool(ouverture), bool(alerte), bool(reprise)
         self.leger29, self.preuve29, self.plans29 = bool(leger), bool(preuve), bool(plans)
+        self.essais29 = bool(essais)
         self.au_joueur29 = False                             # the alerts being written are for the player
         super().__init__(client, pilotes=pilotes, bouclier=False, effort=EFFORT29)
         self.statistiques.update({nom: 0 for nom in (
@@ -158,7 +195,7 @@ class AgentPhase29(AgentPhase27):
             "departs29", "departs_retenus29", "alertes_calmes29", "fins_apprises29", "sorties_apprises29",
             "sorties_jouees29", "sorties_oubliees29", "reprises_pilote29", "pilotes_sans_gain29",
             "pilotes_apres_joueur29", "pilotes_refuses_fermes29", "codes_fermes29", "plans29", "coups_plan29",
-            "plans_coupes29")})
+            "plans_coupes29", "essais29")})
         if self.effort_constant or self.priorite_active or self.plans29:
             self._tenir_coach29()
 
@@ -191,6 +228,8 @@ class AgentPhase29(AgentPhase27):
         self.pilote_jouait29, self.pilote_depuis29, self.pilote_fin29 = False, 0., -1e9
         self.joueur_gagnait29 = False                        # the score was rising under the player when it took over
         self.plan29 = []                                     # turns mode: the coach's moves still to play
+        self.envoyes29, self.essais_faits29 = set(), {}      # (tap or hold, key) sent in this game; command tried -> change
+        self.essai_t29, self.essai29 = -1e9, None            # last key tried: when, and its command at this decision
         if self.preuve29 and self.pilotage is not None:
             self._tenir_pilotage29()
 
@@ -460,6 +499,11 @@ class AgentPhase29(AgentPhase27):
 
     # ---- what the player is told of a still screen ----
     def _alertes(self, refus, cle):
+        alertes = self._alertes29(refus, cle)
+        dits = self._essais_dits29() if self.essais29 else ""
+        return "\n".join(x for x in (alertes, dits) if x)
+
+    def _alertes29(self, refus, cle):
         alertes = super()._alertes(refus, cle)
         if not (self.alerte29 and self.au_joueur29 and self.fige >= 3 and self.etat_coach.startswith("playing")
                 and self.dernier_t-self.etat_coach_t <= LU29):
@@ -502,8 +546,51 @@ class AgentPhase29(AgentPhase27):
             return poster(corps, delai, role)
         client.converser, client._poster = tenu, avec_priorite
 
+    # ---- keys nobody has sent yet ----
+    def _noter_envoi29(self, commande):
+        for morceau in str(commande).split(";"):
+            mots = morceau.split()
+            if len(mots) >= 2 and mots[0] in ("tap", "hold"):
+                self.envoyes29.update((mots[0], k) for k in mots[1].split("+") if k not in ("Mouse", "RMB"))
+
+    def _essai29(self, info, t):
+        """The command of a key of the controls never sent in this game (taps first, then holds), when the game
+        is live, its score has stalled and the last try is some seconds old; else None."""
+        if (t < ESSAI_DEBUT29 or t-self.essai_t29 < ESSAI_ECART29 or self.tour
+                or (self.etat_coach in MENU27 and t-self.etat_coach_t <= LU29)
+                or not self.journal27.stagne(t, ESSAI_CALME29)):
+            return None
+        touches = touches29(info.get("controls", ""))
+        for forme in ("tap", "hold"):
+            for touche in touches:
+                if (forme, touche) not in self.envoyes29:
+                    return f"tap {touche}" if forme == "tap" else f"hold {touche} {ESSAI_TENUE29}"
+        return None
+
+    def _clore(self, entree):
+        super()._clore(entree)
+        if entree is not None and entree.get("essai29") and entree["change"] is not None:
+            self.essais_faits29[entree["cmd"]] = entree["actif"]
+
+    def _essais_dits29(self):
+        """What the keys tried by the loop did, for the player and the coach; '' when none was."""
+        if not self.essais_faits29:
+            return ""
+        return ("Keys the loop tried on its own while the score stalled (how much of the screen changed while each "
+                "ran): "+", ".join(f"{cmd} {100*change:.1f}%" for cmd, change in list(self.essais_faits29.items())[-8:]))
+
     def step(self, obs, tools):
+        self.essai29 = None
         action = super().step(obs, tools)
+        if self.essais29:
+            note = str(action.meta.get("phase21", ""))
+            if self.essai29 is not None and note == f"acteur: {self.essai29}" and self.suivant is not None:
+                action.meta["phase21"] = "essai: "+self.essai29          # the loop's own input, not a reply of the player
+                self.suivant["essai29"] = True
+                self.statistiques["essais29"] += 1
+                self.statistiques["macros_strictes"] -= 1
+            if action.tool != "skip":
+                self._noter_envoi29(note.partition(": ")[2])
         if self.reprise29:
             self._suivre_envoi29(action)
         if self.coach_du is not None:
@@ -563,6 +650,11 @@ class AgentPhase29(AgentPhase27):
         return self._poster_acteur29(corps)
 
     def _acteur(self, image, info, t, refus, cle):
+        if self.essais29:
+            self.essai29 = self._essai29(info, t)
+            if self.essai29 is not None:                     # in place of this call of the player
+                self.essai_t29 = t
+                return self.essai29
         self.au_joueur29 = True
         try:
             return self._acteur29(image, info, t, refus, cle)

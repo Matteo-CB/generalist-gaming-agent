@@ -66,3 +66,50 @@ def test_controleur_qui_prend_la_main_a_un_joueur_qui_marquait_a_moins_de_temps(
     assert JOUEUR_GAGNE_S29-.5 <= .2*(max(apres)-apres[0]) <= JOUEUR_GAGNE_S29+7. < PREUVE_S29
     assert agent.statistiques["pilotes_apres_joueur29"] == agent.statistiques["pilotes_sans_gain29"] == 1
     assert "while it was rising under the player before" in agent.pilotage.note
+
+
+def test_touches_lues_dans_les_controles_sans_celles_qui_remettent_a_zero():
+    from agent.phase29 import touches29
+
+    assert touches29("Press Space to play. The arrow keys or WASD move the cat.") == [
+        "Space", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "w", "a", "s", "d"]
+    assert touches29("Click a tile to slide it, or use the arrow keys (one tile) or W, A, S, D (a whole row). "
+                     "Escape toggles help and Space resets the board.") == [
+        "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "w", "a", "s", "d"]          # no Escape, no Space
+    assert touches29("Press the Left and Right arrow keys to push; X fires; after game over press Backspace.") == [
+        "ArrowLeft", "ArrowRight", "x"]
+    assert touches29("Press A or the left arrow to steer left, D or the right arrow to steer right.") == ["ArrowLeft", "ArrowRight", "a", "d"]
+    assert touches29("A coin is worth ten points. Press Enter to pause.") == []           # an article is no key
+    assert touches29("Mouse: click the upgrade buttons; the unicorn gallops by itself.") == [] and touches29(None) == []
+    assert touches29("Hold the mouse button to grow a bridge and release to lay it down.") == []
+
+
+def test_touches_jamais_envoyees_essayees_par_la_boucle_quand_le_score_stagne():
+    from agent.phase29 import ESSAI_CALME29, ESSAI_ECART29, ESSAI_TENUE29
+    from tests.test_phase28 import textes
+    from tests.test_phase29_depart import JOUE, Titre29
+
+    def jouer_titre(coach, **options):
+        env = Titre29()                                      # "Press Space to start. Arrow keys move."
+        notes, agent, faux = partie(AgentPhase29, env, 400, acteur="hold ArrowRight 300", coach=coach, **options)
+        return [(round(.2*k, 1), n) for k, (n, _) in enumerate(notes) if n.startswith("essai")], agent, faux, notes
+    essais, agent, faux, notes = jouer_titre(JOUE, essais=True)
+    # the score never rises: after ESSAI_CALME29 seconds the keys of the controls nobody sent, taps then holds
+    # (Space was tapped by the start step, ArrowRight is held by the player)
+    assert [n for _, n in essais] == ["essai: tap ArrowLeft", "essai: tap ArrowRight", "essai: tap ArrowUp", "essai: tap ArrowDown",
+                                      f"essai: hold Space {ESSAI_TENUE29}", f"essai: hold ArrowLeft {ESSAI_TENUE29}",
+                                      f"essai: hold ArrowUp {ESSAI_TENUE29}", f"essai: hold ArrowDown {ESSAI_TENUE29}"]
+    assert essais[0][0] >= ESSAI_CALME29 and all(b-a >= ESSAI_ECART29 for (a, _), (b, _) in zip(essais, essais[1:]))
+    assert agent.statistiques["essais29"] == 8 == len(agent.essais_faits29)
+    assert agent.statistiques["macros_strictes"] <= agent.statistiques["reponses"]        # (a try is no reply of the player)
+    dits = "Keys the loop tried on its own while the score stalled"
+    assert any(dits in t and "tap ArrowLeft " in t for t in textes(faux, "actor")[-3:])
+    assert any(dits in t and f"hold ArrowDown {ESSAI_TENUE29} " in t for t in textes(faux, "coach")[-2:])
+    assert sum(n.startswith("acteur: ") for n, _ in notes) >= 150                        # eight decisions of four hundred
+    # a score that rises: nothing is tried; and without the brick, nothing either
+    compte = [0]
+
+    def monte(corps):
+        compte[0] += 1
+        return JOUE.replace("SCORE: ?", f"SCORE: {10*compte[0]}")
+    assert jouer_titre(monte, essais=True)[0] == [] and jouer_titre(JOUE)[0] == []
