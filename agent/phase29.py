@@ -43,6 +43,12 @@ told that the screen was frozen, was told to click a visible button.
   measure, on 96x54 cells, how much moved between them: they are decoded at an eighth of their size (the JPEG
   format allows it), which measures the same motion (0.00109 against 0.00108 on a test pair) in a third of the time.
 
+- in turns mode a move waited for the coach's next reply: one move every 7.1 s in Phase 27, 9.3 s under one
+  effort (the coach of Phase 27 thought less in turns; an effort that changes makes the engine read the
+  conversation again), for 6 to 10 % of the game time spent waiting. The coach may now give its next moves,
+  up to four commands: each is played once the screen has settled from the one before, and what is left is
+  dropped if the scene breaks or the game refuses one.
+
 Stage 3, the controller under proof. On twenty web games, of 25 half-minutes a controller of the coach
 dominated, 14 showed no rise of the score (the player: 13 of 34), while the coach's replies went on rewriting
 its code; and a controller once took the hand from a player that was scoring.
@@ -66,9 +72,10 @@ from urllib.error import HTTPError
 import numpy as np
 from PIL import Image
 
-from agent.phase21 import (BALAYAGE21, CANDIDAT21, GRILLE21, MEME_ECRAN21, OUVERTURE21, PATIENCE21, PETIT21, Ecran21,
+from agent.phase21 import (BALAYAGE21, CANDIDAT21, GRILLE21, MEME_ECRAN21, OUVERTURE21, PATIENCE21, PETIT21, RUPTURE21, Ecran21,
                            compiler21, ecrire21, lire21, quadriller21)
-from agent.phase27 import ACTEUR27, ACTEUR_JETONS27, CHAMP27, MENU27, VUE_AVANT27, AgentPhase27, lire27
+from agent.phase27 import (ACTEUR27, ACTEUR_JETONS27, CHAMP27, COACH27, MENU27, TOUR_MAX27, VUE_AVANT27, AgentPhase27,
+                           lire27)
 from agent.protocole import Action
 
 COTE_ACTEUR29 = 768              # long side of the one picture the player gets (1024 and a second one in Phase 27):
@@ -101,6 +108,12 @@ SORTIE_ESSAIS29 = 3              # times a remembered way out is played on one s
 SORTIE_RATES29 = 2               # stays it did not end before it is forgotten
 REPRISE29 = 1.5                  # seconds of play after the scene broke again before a paused controller plays
 PAUSES29 = ("handed back: scene break", "handed back: menu")
+PLAN_MAX29 = 4                   # commands of one reply played in turns mode, one by one
+ACT_TOUR27 = "ACT: one line of commands to run now (turns: your move, played once as written)"
+ACT_PLAN29 = ("ACT: one line of commands to run now (turns: your next moves in order, up to four commands separated "
+              "by \"; \": each is played once, when the screen has settled from the one before; the rest is dropped "
+              "if the screen changes completely)")
+assert ACT_TOUR27 in COACH27
 # Stage 3
 PREUVE_S29 = 40.                 # seconds a controller may play without the score the coach reads rising
 PREUVE_LECTURES29 = 3            # score readings in that time, at least, to judge it
@@ -118,7 +131,8 @@ def reduit_vite29(jpeg):
 
 class AgentPhase29(AgentPhase27):
     def __init__(self, client=None, *, pilotes=True, grammaire=False, requete=False, effort_constant=False,
-                 coach_apres=False, priorite=False, ouverture=False, alerte=False, reprise=False, leger=False, preuve=False):
+                 coach_apres=False, priorite=False, ouverture=False, alerte=False, reprise=False, leger=False, preuve=False,
+                 plans=False):
         # the reply decoded under the command language, and the requests' priority: for the session, until an
         # engine refuses them
         self.grammaire_active, self.priorite_active = bool(grammaire), bool(priorite)
@@ -127,15 +141,16 @@ class AgentPhase29(AgentPhase27):
         self.effort_constant, self.coach_apres = bool(effort_constant), bool(coach_apres)
         self.coach_du = None                                 # the coach request of this decision, not started yet
         self.ouverture29, self.alerte29, self.reprise29 = bool(ouverture), bool(alerte), bool(reprise)
-        self.leger29, self.preuve29 = bool(leger), bool(preuve)
+        self.leger29, self.preuve29, self.plans29 = bool(leger), bool(preuve), bool(plans)
         self.au_joueur29 = False                             # the alerts being written are for the player
         super().__init__(client, pilotes=pilotes, bouclier=False, effort=EFFORT29)
         self.statistiques.update({nom: 0 for nom in (
             "reponses_grammaire29", "contraintes_lachees29", "requetes29", "coachs_apres29", "efforts_tenus29",
             "departs29", "departs_retenus29", "alertes_calmes29", "fins_apprises29", "sorties_apprises29",
             "sorties_jouees29", "sorties_oubliees29", "reprises_pilote29", "pilotes_sans_gain29",
-            "pilotes_apres_joueur29", "pilotes_refuses_fermes29", "codes_fermes29")})
-        if self.effort_constant or self.priorite_active:
+            "pilotes_apres_joueur29", "pilotes_refuses_fermes29", "codes_fermes29", "plans29", "coups_plan29",
+            "plans_coupes29")})
+        if self.effort_constant or self.priorite_active or self.plans29:
             self._tenir_coach29()
 
     def _mouvement(self, obs):
@@ -166,6 +181,7 @@ class AgentPhase29(AgentPhase27):
         self.sans_gain29, self.code_ferme29 = 0, False       # controllers stopped for no gain; no other is asked for
         self.pilote_jouait29, self.pilote_depuis29, self.pilote_fin29 = False, 0., -1e9
         self.joueur_gagnait29 = False                        # the score was rising under the player when it took over
+        self.plan29 = []                                     # turns mode: the coach's moves still to play
         if self.preuve29 and self.pilotage is not None:
             self._tenir_pilotage29()
 
@@ -176,6 +192,22 @@ class AgentPhase29(AgentPhase27):
             self.etat_vu29 = boite["t"]
         if self.reprise29:
             self._apprendre_fin29(boite)
+        if self.plans29:                                     # turns: the first command now, the next ones after it
+            self.plan29 = []
+            if self.tour and self.tour_ops and len(self.tour_ops) > 1:
+                self.plan29, self.tour_ops = list(self.tour_ops[1:PLAN_MAX29]), self.tour_ops[:1]
+                self.statistiques["plans29"] += 1
+
+    def _conseiller(self, info, t, delta, refus, cle):
+        if self.plan29:
+            if not self.tour or delta > RUPTURE21 or refus:  # the scene broke: the coach looks before anything else
+                self.plan29 = []
+                self.statistiques["plans_coupes29"] += 1
+            elif (self.tour_ops is None and self.tour_fin is not None and t >= self.tour_fin
+                    and (self.tour_calme >= 3 or t >= self.tour_fin+TOUR_MAX27)):
+                self.tour_ops, self.tour_t = [self.plan29.pop(0)], t        # (where Phase 27 asked the coach again)
+                self.statistiques["coups_plan29"] += 1
+        return super()._conseiller(info, t, delta, refus, cle)
 
     def _demander_coach(self, info, t, refus, cle, audit):
         self.ecran_coach29 = (t, None)                       # the layout of the frame this request shows as NOW: read
@@ -443,6 +475,8 @@ class AgentPhase29(AgentPhase27):
             if agent.effort_constant and effort != EFFORT29:
                 effort = EFFORT29
                 agent.statistiques["efforts_tenus29"] += 1
+            if agent.plans29:
+                systeme = systeme.replace(ACT_TOUR27, ACT_PLAN29)
             return converser(conversation, systeme, images, texte, jetons, effort=effort, **autres)
 
         def avec_priorite(corps, delai, role):

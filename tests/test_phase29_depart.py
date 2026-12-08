@@ -241,8 +241,9 @@ def test_bras_assembles_en_un_seul_fichier_et_le_bras_de_l_etape_joue():
 
     from notebooks.generer_phase29 import BRAS29, DEPART29, GRILLE29, code29, code_bras29
 
-    assert list(BRAS29) == ["29-socle", "29-grammaire", "29-grille", "29-depart", "29-vif", "29-preuve"]
-    assert BRAS29["29-preuve"] == {**BRAS29["29-vif"], "preuve": True}
+    assert list(BRAS29) == ["29-socle", "29-grammaire", "29-grille", "29-depart", "29-vif", "29-plans", "29-preuve"]
+    assert BRAS29["29-plans"] == {**BRAS29["29-vif"], "plans": True}
+    assert BRAS29["29-preuve"] == {**BRAS29["29-plans"], "preuve": True}
     assert DEPART29 == {**GRILLE29, "ouverture": True, "alerte": True} and BRAS29["29-vif"] == {**DEPART29, "reprise": True, "leger": True}
     sources = {bras: code_bras29(bras) for bras in BRAS29}
     assert len(set(sources.values())) == len(BRAS29)
@@ -373,3 +374,33 @@ def test_mouvement_d_une_decision_mesure_sur_des_images_decodees_petites():
             assert agent._mouvement(obs2) == (vite(a, b) if leger else plein(a, b))
         finally:
             agent.fermer()
+
+
+def test_mode_tour_les_coups_du_coach_joues_un_a_un_sans_l_attendre():
+    from agent.phase27 import COACH27
+    from agent.phase29 import ACT_PLAN29, ACT_TOUR27, PLAN_MAX29
+
+    tours = ("STATE: playing\nSCREEN: a panel of buttons\nSCORE: ?\nLEARNED: a click lights a lamp\nPLAN: light them\n"
+             "MODE: turns\nACT: click 240 125; click 240 500; click 760 875; click 500 500; click 100 100\nREFLECT: none")
+
+    def coups(**options):
+        env = Panneau28()
+        notes, agent, faux = partie(AgentPhase29, env, 90, acteur="move 400 900", coach=tours, **options)
+        joues = [(k, n) for k, (n, _) in enumerate(notes) if n.startswith("tour: ") and n != "tour: wait"]
+        coachs = [c for c, r in zip(faux.corps, faux.roles) if r == "coach"]
+        return joues, agent, coachs, env
+    avant, a27, coachs27, env27 = coups()
+    apres, agent, coachs, env = coups(plans=True)
+    # Phase 27: the five commands of a reply go as one program, then the coach is waited for
+    assert all(n.count(";") == 4 for _, n in avant) and a27.statistiques["coups_tour27"] == len(avant) <= len(coachs27)
+    assert all(ACT_TOUR27 in str(c["messages"][0]["content"]) for c in coachs27)
+    # here: one command at a time, four of a reply at most, each once the screen has settled; fewer replies asked
+    assert all(";" not in n for _, n in apres) and len(apres) >= 2*PLAN_MAX29
+    suite = [n for _, n in apres[:PLAN_MAX29+1]]
+    assert suite == ["tour: click 240 125", "tour: click 240 500", "tour: click 760 875", "tour: click 500 500", "tour: click 240 125"]
+    assert min(b-a for (a, _), (b, _) in zip(apres, apres[1:])) >= 6                       # (1.2 s and a still screen)
+    assert agent.statistiques["plans29"] >= 2 and agent.statistiques["coups_plan29"] >= 6
+    assert len(coachs) <= len(apres)//PLAN_MAX29+2 and all(ACT_PLAN29 in str(c["messages"][0]["content"]) for c in coachs)
+    assert len({str(c["messages"][0]["content"]) for c in coachs}) == 1                   # one head for the whole game
+    assert ACT_TOUR27 in COACH27 and ACT_PLAN29 not in COACH27
+    assert len(env.clics) == len(apres) and len(env27.clics) == 5*len(avant)             # (every command reached the game)

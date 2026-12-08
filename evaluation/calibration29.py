@@ -36,6 +36,12 @@ decile) and the long reading lasts five seconds (ninth decile of the player's ca
 commands costs nothing and trims the tail a little (245 against 282 at the ninth decile beside a coach).
 Hence the campaign "29-morceaux": pieces of 4096, 2048 and 1024 tokens, which leave the player's request (some
 850 new tokens) in one piece, on the two shapes that matter, under every load.
+It gave, for the chosen shape beside requests that are all reading (middle and ninth decile of the call, one job):
+266 and 1 560 ms as the engine is launched (8192), 283 and 1 627 with pieces of 4096, 333 and 1 730 with 2048, 295
+and 2 105 with 1024; alone and beside a coach, nothing moved. No size of the pieces lets the player's call in
+during a reading: the engine keeps the launch settings of Phase 27, and what is left of the tail in a game (one
+call in seven starts within two seconds of a coach request; a quarter of those last more than 800 ms) is the
+price of one card for two readers.
 
 Nothing here knows a game: the pictures are drawn at random and the texts are written for this file.
 """
