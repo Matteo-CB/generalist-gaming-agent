@@ -20,6 +20,13 @@ picture of 768, the stable text in the system message and the grammar, 254, 274 
 ninth decile; 640 instead of 768, no faster. The two settings with the priority did not start: the engine
 refuses it under its scheduling policy "lpm" (they are written here with "fcfs" since).
 
+In the duel on real games that followed, the call lasted 308 ms in the middle and 433 at the ninth decile, not
+293: one call in eight started within two seconds of a coach request and waited for the engine to read it (ninth
+decile 1.1 s), and one in eight wrote more than twenty tokens (432 ms in the middle). The loads above start their
+coach-like request before the cell and never meet its reading. Hence a fourth load, "relit": requests that are
+all reading (ten thousand new tokens, a few tokens written), one after another; and shapes whose reply is held
+to two commands.
+
 Nothing here knows a game: the pictures are drawn at random and the texts are written for this file.
 """
 import base64
@@ -52,10 +59,11 @@ FORMES29 = {
     "systeme-768": ((768,), True, False),
     "systeme-640": ((640,), True, False),
     "systeme-768-grammaire": ((768,), True, True),
+    "systeme-768-deux": ((768,), True, "regex_court"),      # the reply held to two commands
     "systeme-640-grammaire": ((640,), True, True),
     "systeme-512-grammaire": ((512,), True, True),
 }
-CHARGES29 = ("seul", "coach", "lourd")
+CHARGES29 = ("seul", "coach", "lourd", "relit")
 PRIORITE_ACTEUR29, PRIORITE_COACH29 = 20, 0
 # The texts of the requests, written for this file: the length of a real turn, no game behind them.
 STABLE29 = (
@@ -84,10 +92,11 @@ TOUR_COACH29 = (
     + "Screenshots: 12 s ago, 6 s ago, and NOW (last).")
 
 
-def textes29(acteur, coach, regex):
-    """What the job sends, as one file of the bundle: the two sets of instructions and the grammar of the agent,
-    and the texts above."""
-    return {"acteur": acteur, "coach": coach, "regex": regex, "stable": STABLE29, "mobile": MOBILE29, "tour_coach": TOUR_COACH29}
+def textes29(acteur, coach, regex, regex_court):
+    """What the job sends, as one file of the bundle: the two sets of instructions and the grammar of the agent
+    (whole, and held to two commands), and the texts above."""
+    return {"acteur": acteur, "coach": coach, "regex": regex, "regex_court": regex_court, "stable": STABLE29,
+            "mobile": MOBILE29, "tour_coach": TOUR_COACH29}
 
 
 def arguments29(base, ajouts, remplacements):
@@ -128,23 +137,26 @@ def requete_acteur29(textes, forme, k, priorite=None):
              "messages": [{"role": "system", "content": systeme},
                           {"role": "user", "content": [*(image29(c, 1000*k+c) for c in cotes), {"type": "text", "text": texte}]}]}
     if grammaire:
-        corps["regex"] = textes["regex"]
+        corps["regex"] = textes[grammaire if isinstance(grammaire, str) else "regex"]
     if priorite is not None:
         corps["priority"] = priorite
     return corps
 
 
-def requete_coach29(textes, k, priorite=None, lourd=False):
+def requete_coach29(textes, k, priorite=None, lourd=False, relit=False):
     """A coach-like request: its instructions, three large pictures, a long turn, thinking on. `lourd`: the turn
-    opens on some ten thousand tokens that no earlier request held, as a conversation read again from its start."""
+    opens on some ten thousand tokens that no earlier request held, as a conversation read again from its start.
+    `relit`: that, and a few tokens written with no thinking: a request that is all reading."""
     corps = {"model": MODELE29, "max_tokens": 2600, "temperature": .6, "top_p": .95, "top_k": 20, "skip_special_tokens": True,
              "chat_template_kwargs": {"enable_thinking": True, "preserve_thinking": True, "reasoning_effort": "medium"},
              "messages": [{"role": "system", "content": textes["coach"]},
                           {"role": "user", "content": [*(image29(1024, 7000+10*k+i) for i in range(3)),
                                                        {"type": "text", "text": textes["tour_coach"].replace("{k}", str(k))}]}]}
-    if lourd:
+    if lourd or relit:
         passe = "\n".join(f"Earlier turn {k}.{i}: "+textes["tour_coach"].replace("{k}", str((k+i) % 10)) for i in range(34))
         corps["messages"][1]["content"].insert(0, {"type": "text", "text": passe})
+    if relit:
+        corps.update(max_tokens=24, chat_template_kwargs={"enable_thinking": False, "preserve_thinking": True})
     if priorite is not None:
         corps["priority"] = priorite
     return corps
@@ -174,8 +186,8 @@ def poster29(ouvrir, corps, delai):
 class Charge29:
     """Coach-like requests one after another in a thread, while a cell of the player's calls is measured."""
 
-    def __init__(self, ouvrir, textes, priorite, lourd=False):
-        self.ouvrir, self.textes, self.priorite, self.lourd = ouvrir, textes, priorite, lourd
+    def __init__(self, ouvrir, textes, priorite, charge="coach"):
+        self.ouvrir, self.textes, self.priorite, self.charge = ouvrir, textes, priorite, charge
         self.lignes, self.fin = [], threading.Event()
         self.fil = threading.Thread(target=self._tourner, daemon=True)
 
@@ -183,7 +195,8 @@ class Charge29:
         k = 0
         while not self.fin.is_set():
             k += 1
-            self.lignes.append(poster29(self.ouvrir, requete_coach29(self.textes, k, self.priorite, self.lourd), 180))
+            self.lignes.append(poster29(self.ouvrir, requete_coach29(
+                self.textes, k, self.priorite, self.charge == "lourd", self.charge == "relit"), 180))
 
     def __enter__(self):
         self.fil.start()
@@ -204,7 +217,7 @@ def cellule29(ouvrir, textes, forme, charge, priorites):
         for k in range(APPELS29):
             lignes.append(poster29(ouvrir, requete_acteur29(textes, forme, k+1, acteur), 30))
     if charge != "seul":
-        with Charge29(ouvrir, textes, coach, charge == "lourd") as fond:
+        with Charge29(ouvrir, textes, coach, charge) as fond:
             serie()
         coachs = fond.lignes
     else:

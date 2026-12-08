@@ -10,7 +10,7 @@ from evaluation.calibration29 import (APPELS29, CHARGES29, FORMES29, PRIORITE_AC
                                       arguments29, calibrer29, cellule29, requete_acteur29, requete_coach29, resume29,
                                       textes29)
 
-TEXTES = textes29("INSTRUCTIONS OF THE PLAYER", "INSTRUCTIONS OF THE COACH", "(tap a|tap b)")
+TEXTES = textes29("INSTRUCTIONS OF THE PLAYER", "INSTRUCTIONS OF THE COACH", "(tap a|tap b)", "(tap a)")
 
 
 def test_arguments_du_moteur_sous_chaque_reglage():
@@ -53,8 +53,12 @@ def test_formes_de_la_requete_du_joueur():
     lourd = requete_coach29(TEXTES, 2, lourd=True)["messages"][-1]["content"]
     assert [p["type"] for p in lourd] == ["text"]+["image_url"]*3+["text"] and len(lourd[0]["text"].split()) > 5000
     assert requete_coach29(TEXTES, 3, lourd=True)["messages"][-1]["content"][0]["text"][:40] != lourd[0]["text"][:40]
-    assert CHARGES29 == ("seul", "coach", "lourd") and APPELS29 >= 20
+    assert CHARGES29 == ("seul", "coach", "lourd", "relit") and APPELS29 >= 20
     assert all(len(forme) == 3 for forme in FORMES29.values())
+    assert requete_acteur29(TEXTES, "systeme-768-deux", 3)["regex"] == TEXTES["regex_court"]      # two commands at most
+    relit = requete_coach29(TEXTES, 2, relit=True)
+    assert relit["max_tokens"] <= 32 and relit["chat_template_kwargs"]["enable_thinking"] is False
+    assert relit["messages"][-1]["content"][0]["text"] == lourd[0]["text"]                       # all reading, as long
 
 
 class FauxMoteur29:
@@ -173,7 +177,7 @@ def test_moteur_relance_dans_l_environnement_du_premier_demarrage(tmp_path, monk
 
 def test_paquet_de_la_calibration_ses_textes_et_aucun_agent(tmp_path):
     from agent.phase27 import ACTEUR27
-    from agent.phase28 import GRAMMAIRE28
+    from agent.phase29 import GRAMMAIRE29
     from evaluation.bench_hf_rtx6000 import CAMPAIGNS29, pack
 
     assert CAMPAIGNS29 == ("29-calibration", "29-duel-a", "29-duel-b")
@@ -182,8 +186,11 @@ def test_paquet_de_la_calibration_ses_textes_et_aucun_agent(tmp_path):
     assert "--chunked-prefill-size" in meta["arguments"] and "--enable-priority-scheduling" not in meta["arguments"]
     with tarfile.open(tmp_path/"paquet.tar.gz") as tar:
         textes = json.loads(tar.extractfile("calibration29.json").read())
-    assert textes["acteur"] == ACTEUR27 and textes["regex"] == GRAMMAIRE28 and "def control(s)" in textes["coach"]
-    assert set(textes) == {"acteur", "coach", "regex", "stable", "mobile", "tour_coach"}
+    assert textes["acteur"] == ACTEUR27 and textes["regex"] == GRAMMAIRE29 and "def control(s)" in textes["coach"]
+    assert set(textes) == {"acteur", "coach", "regex", "regex_court", "stable", "mobile", "tour_coach"}
+    import re
+    court = re.compile(textes["regex_court"])
+    assert court.fullmatch("hold ArrowRight 300; tap Space") and not court.fullmatch("tap a; tap b; tap c")
     with pytest.raises(ValueError):
         pack(tmp_path/"autre.tar.gz", "abcdef0", campaign="29-calibration", engine_profile="a20")
 

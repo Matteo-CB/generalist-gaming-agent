@@ -181,12 +181,13 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
     if campaign == "29-calibration":
         from agent.codepolicy27 import CHAMP_CODE27, CONSIGNE27
         from agent.phase27 import ACTEUR27, COACH27
-        from agent.phase28 import GRAMMAIRE28
+        from agent.phase29 import _C29, GRAMMAIRE29
         from evaluation.calibration29 import textes29
 
         coach = COACH27.replace("\nReply in exactly this format", CONSIGNE27+"\nReply in exactly this format")+CHAMP_CODE27
         fichiers["calibration29.py"] = (racine/"evaluation"/"calibration29.py").read_bytes()
-        fichiers["calibration29.json"] = json.dumps(textes29(ACTEUR27, coach, GRAMMAIRE28), ensure_ascii=False).encode()
+        fichiers["calibration29.json"] = json.dumps(textes29(ACTEUR27, coach, GRAMMAIRE29, _C29+"(; "+_C29+")?"),
+                                                    ensure_ascii=False).encode()
     for nom in ("bench_hf_rtx6000.py", "hf_rtx6000.sh", "hf_rtx6000_runtime.py"):
         data = (racine/"evaluation"/nom).read_bytes()
         fichiers[nom] = data.replace(b"\r\n", b"\n") if nom.endswith(".sh") else data
