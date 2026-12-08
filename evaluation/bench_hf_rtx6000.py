@@ -68,7 +68,7 @@ LATENCE_JEUX28, LATENCE_S28 = 3, 120
 # Phase 29. 29-calibration plays no game: it measures the player's call on the engine itself (evaluation.calibration29).
 CAMPAIGNS29 = ("29-calibration", "29-duel-a", "29-duel-b", "29-mcore", "29-vif-a", "29-vif-b", "29-morceaux",
                "29-zero-a", "29-zero-b", "29-trio-a", "29-trio-b", "29-final-a", "29-final-b", "29-final-c", "29-final-d",
-               "29-mcore-final", "29-effort-a", "29-effort-b")
+               "29-mcore-final", "29-effort-a", "29-effort-b", "29-mcore-avant", "29-avant-a", "29-avant-b")
 # 29-duel-a / 29-duel-b: 27-final and the arm of the stage side by side on the twenty real web games, three minutes
 # a game, the arms' order turning from game to game; one seed a job (a job that stops loses one seed, not both).
 DUEL29 = ("27-final", "29-grille")
@@ -82,11 +82,14 @@ TRIO29 = ("29-grille", "29-zero", "29-essais")
 # 29-mcore-final: the same three arms on the nine bench games, two seeds.
 # 29-effort-a / -b: the candidate at the coach's medium effort against the same at its largest.
 EFFORT29 = ("29-candidat", "29-candidat-x")
+# 29-mcore-avant (the nine bench games) and 29-avant-a / -b (the web games): 27-final, the candidate with the bricks
+# of stage 3, and the same with the screen of the player's previous reply shown again.
+AVANT29 = ("27-final", "29-candidat-e", "29-candidat-a")
 FINALE29 = ("27-final", "29-candidat", "29-candidat-e")
 DUEL_GRAINES29 = {"29-duel-a": 40507, "29-duel-b": 40508, "29-vif-a": 40507, "29-vif-b": 40508,
                   "29-zero-a": 40507, "29-zero-b": 40508, "29-trio-a": 40507, "29-trio-b": 40508,
                   "29-final-a": 40507, "29-final-b": 40508, "29-final-c": 40509, "29-final-d": 40510,
-                  "29-effort-a": 40507, "29-effort-b": 40508}
+                  "29-effort-a": 40507, "29-effort-b": 40508, "29-avant-a": 40507, "29-avant-b": 40508}
 # 29-mcore: the same two arms side by side on the nine bench games, two seeds (what the stage must not lose).
 
 
@@ -185,7 +188,7 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
         bras = ("28-core", "28-full") if campaign == "28-jam" else LATENCE28 if campaign == "28-latence" else ("28-final",)
         codes = {**({"27-final": code_bras27("27-final")} if campaign == "28-jam" else {}),
                  **{nom: code_bras28(nom) for nom in bras}}
-    elif campaign in (*DUEL_GRAINES29, "29-mcore", "29-mcore-final"):
+    elif campaign in (*DUEL_GRAINES29, "29-mcore", "29-mcore-final", "29-mcore-avant"):
         from notebooks.generer_phase27 import code_bras27
         from notebooks.generer_phase29 import code_bras29
 
@@ -193,7 +196,8 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
                  for nom in (VIF29 if campaign.startswith("29-vif") else ZERO29 if campaign.startswith("29-zero")
                              else TRIO29 if campaign.startswith("29-trio")
                              else FINALE29 if campaign.startswith("29-final") or campaign == "29-mcore-final"
-                             else EFFORT29 if campaign.startswith("29-effort") else DUEL29)}
+                             else EFFORT29 if campaign.startswith("29-effort")
+                             else AVANT29 if campaign in ("29-mcore-avant", "29-avant-a", "29-avant-b") else DUEL29)}
     elif campaign in CAMPAIGNS29:
         codes = {}
     else:

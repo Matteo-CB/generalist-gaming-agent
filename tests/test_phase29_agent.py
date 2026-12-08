@@ -211,3 +211,25 @@ def test_coach_lance_au_retour_du_joueur():
     apres, stats = ordre(coach_apres=True)
     assert "coach" in avant and "actor" in avant and avant.index("coach") < avant.index("actor")       # Phase 27: the coach first
     assert apres.index("actor") < apres.index("coach") and stats["coachs_apres29"] >= 1                # here: the player first
+
+
+def test_ecran_de_la_reponse_precedente_rendu_au_joueur_en_petit():
+    from agent.phase29 import COTE_AVANT29
+
+    def corps_acteur(**options):
+        agent, faux = agent29(acteur="hold ArrowRight 300", pilotes=False, requete=True, grammaire=True, **options)
+        try:
+            jouer28(agent, Arene28(), 14)
+            return [c for c, r in zip(faux.corps, faux.roles) if r == "actor"]
+        finally:
+            agent.fermer()
+    sans, avec = corps_acteur(), corps_acteur(avant=True)
+    assert len(sans) == len(avec) >= 3
+    premier, suivants = avec[0]["messages"][-1]["content"], [c["messages"][-1]["content"] for c in avec[1:]]
+    assert [p["type"] for p in premier] == ["image_url", "text"]                # nothing to show before the first reply
+    for avant, apres, reference in zip(suivants, avec[1:], sans[1:]):
+        assert [p["type"] for p in avant] == ["image_url", "image_url", "text"]
+        petite, grande = images(apres)
+        assert max(petite) <= COTE_AVANT29 < max(grande) <= COTE_ACTEUR29 and images(reference) == [grande]
+        assert avant[-1]["text"].endswith("the screen at your previous reply; the last is NOW. Your commands:")
+        assert apres["messages"][0] == reference["messages"][0]                 # the same head as without it

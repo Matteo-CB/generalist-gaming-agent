@@ -71,6 +71,11 @@ every decision (50 to 40 ms in the middle for a decision of the player, 70 to 60
   largest single cost of its decision, 10.9 ms: halved first by whole pixels, then fitted, it takes 6.1 ms
   and the picture differs by 0.24 in 255 a value in the mean (two values in a thousand by more than 16).
 
+- the one picture of stage 1 took from the player what its inputs do: in the bench game whose keys do not do
+  what their names say, every arm of this phase scored nothing in every run (four seeds), where 27-final
+  scored. The screen at the player's previous reply comes back, at half the side of the picture of NOW (a
+  quarter of its tokens), with the sentence of Phase 27 that says which is which.
+
 Stage 3, the controller under proof. On twenty web games, of 25 half-minutes a controller of the coach
 dominated, 14 showed no rise of the score (the player: 13 of 34), while the coach's replies went on rewriting
 its code; and a controller once took the hand from a player that was scoring.
@@ -109,6 +114,7 @@ from agent.phase27 import (ACTEUR27, ACTEUR_JETONS27, CHAMP27, COACH27, MENU27, 
                            AgentPhase27, lire27)
 from agent.protocole import Action
 
+COTE_AVANT29 = 384               # long side of the picture of the previous reply's screen, when the player gets it
 COTE_ACTEUR29 = 768              # long side of the one picture the player gets (1024 and a second one in Phase 27):
                                  # as fast as 640 in the calibration, and nearly twice the pixels of 640
 EFFORT29 = "medium"              # the coach's effort, the same from the first request of a game to the last
@@ -191,7 +197,7 @@ def reduit_vite29(jpeg):
 class AgentPhase29(AgentPhase27):
     def __init__(self, client=None, *, pilotes=True, grammaire=False, requete=False, effort_constant=False,
                  coach_apres=False, priorite=False, ouverture=False, alerte=False, reprise=False, leger=False, preuve=False,
-                 plans=False, essais=False, fond=False, rapide=False, effort=EFFORT29):
+                 plans=False, essais=False, fond=False, rapide=False, effort=EFFORT29, avant=False):
         # the reply decoded under the command language, and the requests' priority: for the session, until an
         # engine refuses them
         self.grammaire_active, self.priorite_active = bool(grammaire), bool(priorite)
@@ -207,6 +213,7 @@ class AgentPhase29(AgentPhase27):
         if effort not in PENSEE27:
             raise ValueError("Unknown effort")
         self.effort29 = effort                               # the coach's one effort (Phase 27: low to xhigh by the moment)
+        self.avant29, self.vue_avant29 = bool(avant), None   # the previous reply's screen shown small; (view, game area)
         self.au_joueur29 = False                             # the alerts being written are for the player
         super().__init__(client, pilotes=pilotes, bouclier=False, effort=self.effort29)
         self.statistiques.update({nom: 0 for nom in (
@@ -249,6 +256,7 @@ class AgentPhase29(AgentPhase27):
         self.plan29 = []                                     # turns mode: the coach's moves still to play
         self.envoyes29, self.essais_faits29 = set(), {}      # (tap or hold, key) sent in this game; command tried -> change
         self.essai_t29, self.essai29 = -1e9, None            # last key tried: when, and its command at this decision
+        self.vue_avant29 = None
         if self.preuve29 and self.pilotage is not None:
             self._tenir_pilotage29()
 
@@ -717,8 +725,16 @@ class AgentPhase29(AgentPhase27):
             mobile.append("WARNING: "+alertes)
         if self.requete29:
             # one picture, at the player's size; what is stable goes after the instructions, in the system message
-            vues = [self._vue29(image)]
-            mobile.append("The screenshot is NOW. Your commands:")
+            vue = self._vue29(image)
+            vues = [vue]
+            if self.avant29 and self.vue_avant29 is not None and self.vue_avant29[1] == self.cadre.image:
+                petite = self.vue_avant29[0].copy()
+                petite.thumbnail((COTE_AVANT29, COTE_AVANT29))
+                vues = [petite, vue]
+                mobile.append("The first, smaller screenshot is the screen at your previous reply; the last is NOW. Your commands:")
+            else:
+                mobile.append("The screenshot is NOW. Your commands:")
+            self.vue_avant29 = (vue, self.cadre.image)
             systeme, texte = ACTEUR27+"\n\nTHIS GAME:\n"+"\n".join(stable), "\n".join(mobile)
             self.statistiques["requetes29"] += 1
         else:
