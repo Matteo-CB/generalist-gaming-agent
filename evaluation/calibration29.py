@@ -14,6 +14,12 @@ against 298 and 408, then 324 and 435, for two pictures; 768 tokens read from th
 of the request sent first on its own included (that shape is gone from this file); replies of 9 tokens against 15
 to 18 when the stable text is in the system message.
 
+A second run (the real sizes) gave, alone, beside a coach-like request and beside a heavy one: the request of
+Phase 27 (pictures of 1024 and 512), 445, 451 and 505 ms in the middle, 611 to 694 at the ninth decile; one
+picture of 768, the stable text in the system message and the grammar, 254, 274 and 289 ms, 270 to 293 at the
+ninth decile; 640 instead of 768, no faster. The two settings with the priority did not start: the engine
+refuses it under its scheduling policy "lpm" (they are written here with "fcfs" since).
+
 Nothing here knows a game: the pictures are drawn at random and the texts are written for this file.
 """
 import base64
@@ -31,10 +37,11 @@ URL29 = "http://127.0.0.1:19010/v1/chat/completions"
 MODELE29 = "phase11-qwen"
 APPELS29 = 24                    # calls of the player in each cell
 # launch settings: what is added to the engine's arguments, and what replaces the value of one of them
+# (The engine orders its requests by priority under the policies "fcfs" and "lof" only; it runs under "lpm".)
 VARIANTES29 = (
     ("base", (), {}),
-    ("priorite", ("--enable-priority-scheduling",), {}),
-    ("priorite-morceaux-256", ("--enable-priority-scheduling",), {"--chunked-prefill-size": "256"}),
+    ("priorite", ("--enable-priority-scheduling",), {"--schedule-policy": "fcfs"}),
+    ("priorite-morceaux-256", ("--enable-priority-scheduling",), {"--schedule-policy": "fcfs", "--chunked-prefill-size": "256"}),
 )
 # shapes of the player's request: (pictures' long sides, stable text in the system message, grammar)
 FORMES29 = {

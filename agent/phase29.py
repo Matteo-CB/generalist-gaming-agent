@@ -9,7 +9,10 @@ on the engine of this phase (evaluation.calibration29) and on real games:
 - the player's request of Phase 27 carries two pictures (1024 and 512 on their long side, 800 tokens of 2 000)
   and its replies took effect 600 ms after the frame they answer more than nine times in ten;
 - one picture and the text that does not change from one reply to the next (the brief, the coach's notes, the
-  lessons) written after the instructions, in the system message, bring the call under that grid step;
+  lessons) written after the instructions, in the system message, bring the call under that grid step: on the
+  engine alone, beside a coach-like request and beside one that reads 17 000 new tokens, the call of Phase 27
+  lasted 445, 451 and 505 ms in the middle (611 to 694 at the ninth decile); with one picture of 768, the
+  stable text in the system message and the grammar, 254, 274 and 289 ms (270 to 293 at the ninth decile);
 - one reply of the player in six was no command at all (a sentence, the game's own text, the opening of a tool
   call): decoded under the grammar of the command language, none is, and the replies are shorter;
 - the coach was started just before the player in the same decision, its request ahead of the player's in the
@@ -30,7 +33,8 @@ from PIL import Image
 from agent.phase21 import GRILLE21, PETIT21, quadriller21
 from agent.phase27 import ACTEUR27, ACTEUR_JETONS27, VUE_AVANT27, AgentPhase27
 
-COTE_ACTEUR29 = 640              # long side of the one picture the player gets (1024 and a second one in Phase 27)
+COTE_ACTEUR29 = 768              # long side of the one picture the player gets (1024 and a second one in Phase 27):
+                                 # as fast as 640 in the calibration, and nearly twice the pixels of 640
 EFFORT29 = "medium"              # the coach's effort, the same from the first request of a game to the last
 PRIORITE_ACTEUR29, PRIORITE_COACH29 = 20, 0      # for an engine that sorts its requests by priority
 GRAMMAIRE_ECHECS29 = 2           # calls in a row that fail under a constraint (a timeout, a broken reply) before it
