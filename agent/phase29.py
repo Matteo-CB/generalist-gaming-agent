@@ -105,8 +105,8 @@ from PIL import Image
 from agent.phase21 import (BALAYAGE21, CANDIDAT21, GRILLE21, LETTRE21, MEME_ECRAN21, MOTS_TOUCHES21, OUVERTURE21, PATIENCE21,
                            PETIT21, RUPTURE21, Ecran21,
                            compiler21, ecrire21, lire21, quadriller21)
-from agent.phase27 import (ACTEUR27, ACTEUR_JETONS27, CHAMP27, COACH27, MENU27, TOUR_MAX27, VUE_AVANT27, AgentPhase27,
-                           lire27)
+from agent.phase27 import (ACTEUR27, ACTEUR_JETONS27, CHAMP27, COACH27, MENU27, PENSEE27, TOUR_MAX27, VUE_AVANT27,
+                           AgentPhase27, lire27)
 from agent.protocole import Action
 
 COTE_ACTEUR29 = 768              # long side of the one picture the player gets (1024 and a second one in Phase 27):
@@ -191,7 +191,7 @@ def reduit_vite29(jpeg):
 class AgentPhase29(AgentPhase27):
     def __init__(self, client=None, *, pilotes=True, grammaire=False, requete=False, effort_constant=False,
                  coach_apres=False, priorite=False, ouverture=False, alerte=False, reprise=False, leger=False, preuve=False,
-                 plans=False, essais=False, fond=False, rapide=False):
+                 plans=False, essais=False, fond=False, rapide=False, effort=EFFORT29):
         # the reply decoded under the command language, and the requests' priority: for the session, until an
         # engine refuses them
         self.grammaire_active, self.priorite_active = bool(grammaire), bool(priorite)
@@ -204,8 +204,11 @@ class AgentPhase29(AgentPhase27):
         self.essais29 = bool(essais)
         self.fond29, self.fil_coach29 = bool(fond), None     # the coach's request written in a thread of its own
         self.rapide29 = bool(rapide)                         # the player's picture reduced in two steps
+        if effort not in PENSEE27:
+            raise ValueError("Unknown effort")
+        self.effort29 = effort                               # the coach's one effort (Phase 27: low to xhigh by the moment)
         self.au_joueur29 = False                             # the alerts being written are for the player
-        super().__init__(client, pilotes=pilotes, bouclier=False, effort=EFFORT29)
+        super().__init__(client, pilotes=pilotes, bouclier=False, effort=self.effort29)
         self.statistiques.update({nom: 0 for nom in (
             "reponses_grammaire29", "contraintes_lachees29", "requetes29", "coachs_apres29", "efforts_tenus29",
             "departs29", "departs_retenus29", "alertes_calmes29", "fins_apprises29", "sorties_apprises29",
@@ -541,8 +544,8 @@ class AgentPhase29(AgentPhase27):
         converser, poster = client.converser, client._poster
 
         def tenu(conversation, systeme, images, texte, jetons, *, effort="medium", **autres):
-            if agent.effort_constant and effort != EFFORT29:
-                effort = EFFORT29
+            if agent.effort_constant and effort != agent.effort29:
+                effort = agent.effort29
                 agent.statistiques["efforts_tenus29"] += 1
             if agent.plans29:
                 systeme = systeme.replace(ACT_TOUR27, ACT_PLAN29)

@@ -244,7 +244,9 @@ def test_bras_assembles_en_un_seul_fichier_et_le_bras_de_l_etape_joue():
     from notebooks.generer_phase29 import BRAS29, DEPART29, GRILLE29, code29, code_bras29
 
     assert list(BRAS29) == ["29-socle", "29-grammaire", "29-grille", "29-depart", "29-vif", "29-zero", "29-preuve", "29-essais",
-                            "29-candidat", "29-candidat-e"]
+                            "29-candidat", "29-candidat-e", "29-candidat-x"]
+    assert BRAS29["29-candidat-x"] == {**BRAS29["29-candidat"], "effort": "xhigh"}
+    assert "effort='xhigh', effort_constant=True" in code_bras29("29-candidat-x")
     assert BRAS29["29-candidat"] == {**BRAS29["29-zero"], "fond": True, "rapide": True}
     assert BRAS29["29-candidat-e"] == {**BRAS29["29-candidat"], "preuve": True, "essais": True}
     assert BRAS29["29-essais"] == {**BRAS29["29-preuve"], "essais": True}

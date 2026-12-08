@@ -203,7 +203,7 @@ def test_paquet_de_la_calibration_ses_textes_et_aucun_agent(tmp_path):
 
     assert CAMPAIGNS29 == ("29-calibration", "29-duel-a", "29-duel-b", "29-mcore", "29-vif-a", "29-vif-b", "29-morceaux",
                            "29-zero-a", "29-zero-b", "29-trio-a", "29-trio-b", "29-final-a", "29-final-b", "29-final-c",
-                           "29-final-d", "29-mcore-final")
+                           "29-final-d", "29-mcore-final", "29-effort-a", "29-effort-b")
     court = pack(tmp_path/"morceaux.tar.gz", "abcdef0", campaign="29-morceaux", engine_profile="a27")
     assert court["campaign"] == "29-morceaux" and court["arms"] == {} and "calibration29.json" in court["files"]
     meta = pack(tmp_path/"paquet.tar.gz", "abcdef0", campaign="29-calibration", engine_profile="a27")
@@ -256,7 +256,8 @@ def test_lanceur_modal_meme_paquet_aucun_jeton(monkeypatch):
     assert banc.CARTE29 == "RTX-PRO-6000" and banc.IMAGE29.startswith("mcr.microsoft.com/playwright/python:")
     assert set(lanceur.CAMPAGNES29) == {"29-calibration", "29-duel-a", "29-duel-b", "29-mcore", "29-vif-a", "29-vif-b",
                                         "29-morceaux", "29-zero-a", "29-zero-b", "29-trio-a", "29-trio-b", "29-final-a",
-                                        "29-final-b", "29-final-c", "29-final-d", "29-mcore-final"}
+                                        "29-final-b", "29-final-c", "29-final-d", "29-mcore-final", "29-effort-a",
+                                        "29-effort-b"}
     from evaluation.bench_hf_rtx6000 import DUEL_GRAINES29, FINALE29, TRIO29, VIF29, ZERO29, plan, trancher
 
     jeux = {f"jeu{k}": {"http": True} for k in range(5)}

@@ -1,6 +1,8 @@
 """Phase 29, stage 1: the agent - 27-final without its bricks, then the grid bricks one by one."""
 import io
 import re
+
+import pytest
 from collections import Counter
 from urllib.error import HTTPError
 
@@ -176,6 +178,23 @@ def test_priorite_du_joueur_au_dessus_de_celle_du_coach_et_effort_constant():
         assert PRIORITE_ACTEUR29-PRIORITE_COACH29 >= 10                       # (the engine's threshold to preempt)
     finally:
         agent.fermer()
+    # the one effort is a setting: asked at the largest, every request of the game is
+    agent, faux = agent29(acteur="hold ArrowRight 300", pilotes=True, effort_constant=True, effort="xhigh",
+                          coach=COACH_JOUE+"\nCODE: none")
+    try:
+        env = Arene28()
+        _, retour = jouer28(agent, env, 3)
+        attendre_coach(agent)
+        agent.tour = True                                                     # (Phase 27 asked low here)
+        AgentPhase27._demander_coach(agent, env.obs(40.).info, 40., "", "cle", False)
+        attendre_coach(agent)
+        coachs = [c for c, r in zip(faux.corps, faux.roles) if r == "coach"]
+        assert len(coachs) >= 2 and {c["chat_template_kwargs"]["reasoning_effort"] for c in coachs} == {"xhigh"}
+        assert len({c["max_tokens"] for c in coachs}) == 1 and coachs[0]["max_tokens"] > 6000
+    finally:
+        agent.fermer()
+    with pytest.raises(ValueError):
+        AgentPhase29(Client27(ouvrir=serveur27()), effort="tres haut")
 
 
 def test_coach_lance_au_retour_du_joueur():

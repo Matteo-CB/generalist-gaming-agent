@@ -11,7 +11,8 @@ screens, no resume: that duel showed no effect of theirs); then stage 3 - 29-pre
 the keys of the controls nobody sent, tried by the loop while the score stalls); and the two candidates of the
 phase, measured against 27-final - 29-candidat (29-zero with the loop's own code made lighter: the coach's request
 written in its own thread, the player's picture reduced in two steps) and 29-candidat-e (the same with the two
-bricks of stage 3). Nothing is pushed anywhere.
+bricks of stage 3), 29-candidat-x (29-candidat with the coach asked at its largest effort from one end of a game
+to the other, where the others ask a medium one). Nothing is pushed anywhere.
 """
 import argparse
 import json
@@ -32,16 +33,17 @@ PREUVE29 = {**ZERO29, "preuve": True}
 ESSAIS29 = {**PREUVE29, "essais": True}
 CANDIDAT29 = {**ZERO29, "fond": True, "rapide": True}
 CANDIDAT_E29 = {**CANDIDAT29, "preuve": True, "essais": True}
+CANDIDAT_X29 = {**CANDIDAT29, "effort": "xhigh"}
 BRAS29 = {"29-socle": {}, "29-grammaire": {"grammaire": True}, "29-grille": GRILLE29, "29-depart": DEPART29,
           "29-vif": VIF29, "29-zero": ZERO29, "29-preuve": PREUVE29, "29-essais": ESSAIS29,
-          "29-candidat": CANDIDAT29, "29-candidat-e": CANDIDAT_E29}
+          "29-candidat": CANDIDAT29, "29-candidat-e": CANDIDAT_E29, "29-candidat-x": CANDIDAT_X29}
 # The engine stays the one of Phases 27 and 28, launch settings included. Its ordering of requests by priority asks
 # for another scheduling policy than the one it runs under ("fcfs" or "lof", not "lpm"): not measured, not used;
 # the calibration met the player's budget without it.
 
 
 def code29(**briques):
-    inconnues = set(briques)-{"grammaire", "requete", "effort_constant", "coach_apres", "priorite", "ouverture", "alerte", "reprise", "leger", "preuve", "plans", "essais", "fond", "rapide"}
+    inconnues = set(briques)-{"grammaire", "requete", "effort_constant", "coach_apres", "priorite", "ouverture", "alerte", "reprise", "leger", "preuve", "plans", "essais", "fond", "rapide", "effort"}
     if inconnues:
         raise ValueError("Unknown brick: "+", ".join(sorted(inconnues)))
     source = code27(pilotes=True).rsplit("\nclass Agent(AgentPhase27):", 1)[0]
@@ -50,7 +52,7 @@ def code29(**briques):
         "\nclass Agent(AgentPhase29):\n"
         "    def __init__(self, client=None):\n"
         "        super().__init__(client, pilotes=True"
-        + "".join(f", {nom}={bool(valeur)!r}" for nom, valeur in sorted(briques.items()))+")\n"
+        + "".join(f", {nom}={(str(valeur) if nom == 'effort' else bool(valeur))!r}" for nom, valeur in sorted(briques.items()))+")\n"
     )
     compile(source, "phase29-agent.py", "exec")
     return source
