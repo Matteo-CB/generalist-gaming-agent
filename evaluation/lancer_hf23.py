@@ -22,7 +22,8 @@ CAMPAGNES = {"23-cycle1":180, "23-cycle2":210, "24-smoke":25, "24-cycle1":210,
              "26-smoke":25, "26-cycle1":210, "26-cycle2":215, "26-public":25,
              "26b-smoke":25, "26b-cycle1":210, "26b-cycle2":220, "26b-public":25,
              "27-micro":32, "27-jam":185, "27-mcore":95, "27-public":65,
-             "28-jam":215, "28-mcore":95, "28-public":65, "28-confirm":112, "28-touches":27, "28-latence":42}
+             "28-jam":215, "28-mcore":95, "28-public":65, "28-confirm":112, "28-touches":27, "28-latence":42,
+             "29-calibration":48}
 
 
 def reservation25(api, chemin, tarif):
@@ -70,7 +71,7 @@ def main():
         raise ValueError("Commit or move local changes before packaging")
     revision = lire_git("rev-parse","HEAD")
     phase = args.campagne.split("-",1)[0]
-    profil = f"-{args.engine_profile}" if phase in {"24","25","26","26b","27","28"} else ""
+    profil = f"-{args.engine_profile}" if phase in {"24","25","26","26b","27","28","29"} else ""
     run = f"{args.campagne}{profil}-{revision[:7]}"
     work = args.dossier.resolve()
     if work.is_relative_to(root):
@@ -116,6 +117,9 @@ def main():
     elif phase=="28":
         plafond=24.                                          # 16, then 8 more by the team's decision of 6 December
         reservees=sum(reservation25(api,p,tarif) for p in work.glob("launch-28-*.json"))
+    elif phase=="29":
+        plafond=20.                                          # what the HF account is believed to hold; Modal after it
+        reservees=sum(reservation25(api,p,tarif) for p in work.glob("launch-29-*.json"))
     else:
         plafond=25.
         if args.cout_deja_reserve is None:

@@ -64,6 +64,8 @@ CAMPAIGNS28 = ("28-jam", "28-mcore", "28-public", "28-confirm", "28-touches", "2
 # for the grammar alone and with each of the two changes of the request, on real web games two minutes each.
 LATENCE28 = ("28-socle-g", "28-socle-gv")              # (first run: the two changes of the request, not kept)
 LATENCE_JEUX28, LATENCE_S28 = 3, 120
+# Phase 29. 29-calibration plays no game: it measures the player's call on the engine itself (evaluation.calibration29).
+CAMPAIGNS29 = ("29-calibration",)
 
 
 def digest(data):
@@ -88,11 +90,11 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
     racine = Path(__file__).resolve().parents[1]
     if len(JEUX_CORE22) != 9 or not revision:
         raise ValueError("Unexpected corpus or source revision")
-    if campaign in (*CAMPAIGNS27, *CAMPAIGNS28):
+    if campaign in (*CAMPAIGNS27, *CAMPAIGNS28, *CAMPAIGNS29):
         from notebooks.generer_phase27 import MOTEUR_A27
 
         if engine_profile != "a27":
-            raise ValueError("Phases 27 and 28 run on the 64k engine profile")
+            raise ValueError("Phases 27 to 29 run on the 64k engine profile")
         engine = MOTEUR_A27
     elif engine_profile not in PROFILS24 or (campaign not in CAMPAIGNS24 and engine_profile!="a20"):
         raise ValueError("Invalid engine profile for this campaign")
@@ -161,9 +163,20 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
         bras = ("28-core", "28-full") if campaign == "28-jam" else LATENCE28 if campaign == "28-latence" else ("28-final",)
         codes = {**({"27-final": code_bras27("27-final")} if campaign == "28-jam" else {}),
                  **{nom: code_bras28(nom) for nom in bras}}
+    elif campaign in CAMPAIGNS29:
+        codes = {}
     else:
         raise ValueError(f"Unknown campaign: {campaign}")
     fichiers = {}
+    if campaign == "29-calibration":
+        from agent.codepolicy27 import CHAMP_CODE27, CONSIGNE27
+        from agent.phase27 import ACTEUR27, COACH27
+        from agent.phase28 import GRAMMAIRE28
+        from evaluation.calibration29 import textes29
+
+        coach = COACH27.replace("\nReply in exactly this format", CONSIGNE27+"\nReply in exactly this format")+CHAMP_CODE27
+        fichiers["calibration29.py"] = (racine/"evaluation"/"calibration29.py").read_bytes()
+        fichiers["calibration29.json"] = json.dumps(textes29(ACTEUR27, coach, GRAMMAIRE28), ensure_ascii=False).encode()
     for nom in ("bench_hf_rtx6000.py", "hf_rtx6000.sh", "hf_rtx6000_runtime.py"):
         data = (racine/"evaluation"/nom).read_bytes()
         fichiers[nom] = data.replace(b"\r\n", b"\n") if nom.endswith(".sh") else data
@@ -790,7 +803,7 @@ def main():
     parser.add_argument("--run-id")
     parser.add_argument("--smoke",action="store_true")
     parser.add_argument("--campaign", choices=("22", "23-cycle1", "23-cycle2", *CAMPAIGNS24, *CAMPAIGNS25,
-                                               *CAMPAIGNS26, *CAMPAIGNS26B, *CAMPAIGNS27, *CAMPAIGNS28),
+                                               *CAMPAIGNS26, *CAMPAIGNS26B, *CAMPAIGNS27, *CAMPAIGNS28, *CAMPAIGNS29),
                         default="22")
     parser.add_argument("--micro", action="store_true")
     parser.add_argument("--multi", action="store_true")
@@ -814,6 +827,11 @@ def main():
     publish = publisher(args.private_repo,args.run_id,out)
     proc = None
     try:
+        if manifest["campaign"] == "29-calibration":         # no game: the engine under several launch settings
+            from calibration29 import calibrer29
+
+            calibrer29(manifest, out, serve, publish)
+            return
         proc = serve(manifest,out)
         publish()
         if manifest["campaign"] in ("27-public", "28-public"):   # the public games, a coach that thinks
