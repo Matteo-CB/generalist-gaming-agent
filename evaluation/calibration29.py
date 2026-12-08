@@ -2,11 +2,17 @@
 
 The game takes a reply at the first point of its 200 ms grid after the reply arrives, so the player's call is
 worth what it leaves of a grid step. This job plays no game. It starts the engine of the phase (same weights,
-same wheels) under a few launch settings and, under each, sends the player's request in several shapes, alone and
-while a coach-like request is in flight: the pictures it carries, where its stable text is written, whether the
-head of the request was sent once on its own first (so that the engine holds a point to resume from at its end),
-whether the reply is decoded under the command grammar. For every call it keeps the duration, the tokens read
-from the cache and the tokens written; for the coach-like requests, their duration and their tokens a second.
+same wheels) under a few launch settings and, under each, sends the player's request in several shapes, alone,
+while a coach-like request is in flight, and while a heavy one is (ten thousand tokens the engine has never read,
+as after a change of the coach's effort): the pictures it carries, where its stable text is written, whether the
+reply is decoded under the command grammar. For every call it keeps the duration, the tokens read from the cache
+and the tokens written; for the coach-like requests, their duration and their tokens a second.
+
+A first run (the engine as it is, pictures of 640 at most) gave: one picture of 640 and the stable text in the
+system message, 248 ms in the middle and 265 at the ninth decile alone, 273 and 293 beside a coach-like request,
+against 298 and 408, then 324 and 435, for two pictures; 768 tokens read from the cache in every shape, the head
+of the request sent first on its own included (that shape is gone from this file); replies of 9 tokens against 15
+to 18 when the stable text is in the system message.
 
 Nothing here knows a game: the pictures are drawn at random and the texts are written for this file.
 """
@@ -30,17 +36,19 @@ VARIANTES29 = (
     ("priorite", ("--enable-priority-scheduling",), {}),
     ("priorite-morceaux-256", ("--enable-priority-scheduling",), {"--chunked-prefill-size": "256"}),
 )
-# shapes of the player's request: (pictures' long sides, stable text in the system message, head sent first, grammar)
+# shapes of the player's request: (pictures' long sides, stable text in the system message, grammar)
 FORMES29 = {
-    "a27": ((160, 640), False, False, False),               # the request of Phase 27 as it is
-    "une": ((640,), False, False, False),
-    "une-512": ((512,), False, False, False),
-    "une-384": ((384,), False, False, False),
-    "une-grammaire": ((640,), False, False, True),
-    "systeme": ((640,), True, False, False),
-    "systeme-amorce": ((640,), True, True, False),
-    "systeme-amorce-grammaire": ((640,), True, True, True),
+    "a27": ((512, 1024), False, False),                      # the request of Phase 27 as it is
+    "une-1024": ((1024,), False, False),
+    "une-640": ((640,), False, False),
+    "systeme-1024": ((1024,), True, False),
+    "systeme-768": ((768,), True, False),
+    "systeme-640": ((640,), True, False),
+    "systeme-768-grammaire": ((768,), True, True),
+    "systeme-640-grammaire": ((640,), True, True),
+    "systeme-512-grammaire": ((512,), True, True),
 }
+CHARGES29 = ("seul", "coach", "lourd")
 PRIORITE_ACTEUR29, PRIORITE_COACH29 = 20, 0
 # The texts of the requests, written for this file: the length of a real turn, no game behind them.
 STABLE29 = (
@@ -104,7 +112,7 @@ def image29(cote, graine):
 
 def requete_acteur29(textes, forme, k, priorite=None):
     """The body of one call of the player in this shape; k makes its pictures and its moving text new."""
-    cotes, en_systeme, _, grammaire = FORMES29[forme]
+    cotes, en_systeme, grammaire = FORMES29[forme]
     mobile = textes["mobile"].replace("{k}", str(k))
     systeme = textes["acteur"]+("\n\nTHIS GAME:\n"+textes["stable"] if en_systeme else "")
     texte = mobile if en_systeme else textes["stable"]+"\n"+mobile
@@ -119,25 +127,17 @@ def requete_acteur29(textes, forme, k, priorite=None):
     return corps
 
 
-def amorce29(textes, priorite=None):
-    """The head of the player's request on its own (instructions and stable text, a one-word user turn, one token
-    asked): after it the engine has read that head once to its end."""
-    corps = {"model": MODELE29, "max_tokens": 1, "temperature": 0., "top_p": 1., "top_k": 1,
-             "chat_template_kwargs": {"enable_thinking": False}, "skip_special_tokens": True,
-             "messages": [{"role": "system", "content": textes["acteur"]+"\n\nTHIS GAME:\n"+textes["stable"]},
-                          {"role": "user", "content": [{"type": "text", "text": "Ready."}]}]}
-    if priorite is not None:
-        corps["priority"] = priorite
-    return corps
-
-
-def requete_coach29(textes, k, priorite=None):
-    """A coach-like request: its instructions, three large pictures, a long turn, thinking on."""
+def requete_coach29(textes, k, priorite=None, lourd=False):
+    """A coach-like request: its instructions, three large pictures, a long turn, thinking on. `lourd`: the turn
+    opens on some ten thousand tokens that no earlier request held, as a conversation read again from its start."""
     corps = {"model": MODELE29, "max_tokens": 2600, "temperature": .6, "top_p": .95, "top_k": 20, "skip_special_tokens": True,
              "chat_template_kwargs": {"enable_thinking": True, "preserve_thinking": True, "reasoning_effort": "medium"},
              "messages": [{"role": "system", "content": textes["coach"]},
                           {"role": "user", "content": [*(image29(1024, 7000+10*k+i) for i in range(3)),
                                                        {"type": "text", "text": textes["tour_coach"].replace("{k}", str(k))}]}]}
+    if lourd:
+        passe = "\n".join(f"Earlier turn {k}.{i}: "+textes["tour_coach"].replace("{k}", str((k+i) % 10)) for i in range(34))
+        corps["messages"][1]["content"].insert(0, {"type": "text", "text": passe})
     if priorite is not None:
         corps["priority"] = priorite
     return corps
@@ -167,8 +167,8 @@ def poster29(ouvrir, corps, delai):
 class Charge29:
     """Coach-like requests one after another in a thread, while a cell of the player's calls is measured."""
 
-    def __init__(self, ouvrir, textes, priorite):
-        self.ouvrir, self.textes, self.priorite = ouvrir, textes, priorite
+    def __init__(self, ouvrir, textes, priorite, lourd=False):
+        self.ouvrir, self.textes, self.priorite, self.lourd = ouvrir, textes, priorite, lourd
         self.lignes, self.fin = [], threading.Event()
         self.fil = threading.Thread(target=self._tourner, daemon=True)
 
@@ -176,7 +176,7 @@ class Charge29:
         k = 0
         while not self.fin.is_set():
             k += 1
-            self.lignes.append(poster29(self.ouvrir, requete_coach29(self.textes, k, self.priorite), 180))
+            self.lignes.append(poster29(self.ouvrir, requete_coach29(self.textes, k, self.priorite, self.lourd), 180))
 
     def __enter__(self):
         self.fil.start()
@@ -192,24 +192,22 @@ def cellule29(ouvrir, textes, forme, charge, priorites):
     """The calls of one shape under one load: every call, and the coach-like requests that ran beside them."""
     acteur, coach = priorites
     lignes, coachs = [], []
-    if FORMES29[forme][2]:
-        lignes.append({"amorce": True, **poster29(ouvrir, amorce29(textes, acteur), 30)})
 
     def serie():
         for k in range(APPELS29):
             lignes.append(poster29(ouvrir, requete_acteur29(textes, forme, k+1, acteur), 30))
-    if charge:
-        with Charge29(ouvrir, textes, coach) as fond:
+    if charge != "seul":
+        with Charge29(ouvrir, textes, coach, charge == "lourd") as fond:
             serie()
         coachs = fond.lignes
     else:
         serie()
-    return {"forme": forme, "charge": bool(charge), "appels": lignes, "coach": coachs}
+    return {"forme": forme, "charge": charge, "appels": lignes, "coach": coachs}
 
 
 def resume29(cellule):
     """The middle, the ninth decile and the tokens of a cell, for the log of the job."""
-    bons = [x for x in cellule["appels"] if "erreur" not in x and not x.get("amorce")]
+    bons = [x for x in cellule["appels"] if "erreur" not in x]
     ms = sorted(x["ms"] for x in bons)
     if not ms:
         return {"forme": cellule["forme"], "charge": cellule["charge"], "erreurs": len(cellule["appels"])}
@@ -217,7 +215,7 @@ def resume29(cellule):
     return {"forme": cellule["forme"], "charge": cellule["charge"], "n": len(ms), "p50": round(ms[len(ms)//2]),
             "p90": round(ms[min(len(ms)-1, int(.9*len(ms)))]), "entree": round(moyenne("entree")),
             "cache": round(moyenne("cache")), "images": round(moyenne("images")), "sortie": round(moyenne("sortie"), 1),
-            "erreurs": len(cellule["appels"])-len(bons)-sum(bool(x.get("amorce")) for x in cellule["appels"]),
+            "erreurs": len(cellule["appels"])-len(bons),
             "coach_n": len(cellule["coach"])}
 
 
@@ -232,10 +230,40 @@ def arreter29(proc):
         proc.wait(timeout=5)
 
 
-def calibrer29(manifest, out, serve, publish, *, ouvrir=None, arreter=arreter29, variantes=VARIANTES29):
-    """Every launch setting in turn: start the engine, measure every shape alone then beside a coach-like
-    request, stop the engine. What was measured is written and published after each setting."""
+def environnement29(proc):
+    """The environment the engine was started in (the first start prepares it: compilers, libraries, caches)."""
+    brut = Path(f"/proc/{proc.pid}/environ").read_bytes()
+    return dict(ligne.decode().split("=", 1) for ligne in brut.split(b"\0") if b"=" in ligne)
+
+
+def relancer29(args, out, env, ouvrir, delai=900.):
+    """The engine again under other arguments, in the environment of its first start: nothing is installed twice."""
+    with (out/"sglang.log").open("wb") as journal:
+        proc = subprocess.Popen(args, env=env, stdout=journal, stderr=subprocess.STDOUT, start_new_session=True)
+    debut = time.monotonic()
+    try:
+        while time.monotonic()-debut < delai:
+            if proc.poll() is not None:
+                raise RuntimeError(f"SGLang exited ({proc.returncode})")
+            try:
+                with ouvrir(Request(URL29.rsplit("/v1/", 1)[0]+"/health"), timeout=2) as reponse:
+                    if reponse.status == 200:
+                        return proc
+            except OSError:
+                pass
+            time.sleep(1.)
+        raise TimeoutError("The engine did not come back")
+    except BaseException:
+        arreter29(proc)
+        raise
+
+
+def calibrer29(manifest, out, serve, publish, *, ouvrir=None, arreter=arreter29, variantes=VARIANTES29,
+               environnement=environnement29, relancer=relancer29):
+    """Every launch setting in turn: start the engine, measure every shape alone, beside a coach-like request
+    and beside a heavy one, stop the engine. What was measured is written and published after each setting."""
     ouvrir = ouvrir or build_opener(ProxyHandler({})).open
+    env = None
     textes = manifest.get("textes") or json.loads((Path(__file__).resolve().parent/"calibration29.json").read_bytes())
     rapport = {"revision": manifest["revision"], "moteur": manifest["engine"], "appels_par_cellule": APPELS29, "variantes": []}
     for nom, ajouts, remplacements in variantes:
@@ -244,12 +272,17 @@ def calibrer29(manifest, out, serve, publish, *, ouvrir=None, arreter=arreter29,
         proc = None
         debut = time.monotonic()
         try:
-            proc = serve({**manifest, "arguments": arguments29(manifest["arguments"], ajouts, remplacements)}, out)
+            args = arguments29(manifest["arguments"], ajouts, remplacements)
+            if env is None:
+                proc = serve({**manifest, "arguments": args}, out)
+                env = environnement(proc)
+            else:
+                proc = relancer(args, out, env, ouvrir)
             entree["pret_s"] = round(time.monotonic()-debut, 1)
             priorites = (PRIORITE_ACTEUR29, PRIORITE_COACH29) if "--enable-priority-scheduling" in ajouts else (None, None)
             for k in range(3):                               # the engine's first calls are not measured
                 poster29(ouvrir, requete_acteur29(textes, "a27", 900+k, priorites[0]), 60)
-            for charge in (False, True):
+            for charge in CHARGES29:
                 for forme in FORMES29:
                     cellule = cellule29(ouvrir, textes, forme, charge, priorites)
                     entree["cellules"].append(cellule)

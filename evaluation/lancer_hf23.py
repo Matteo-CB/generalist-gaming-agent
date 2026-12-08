@@ -23,7 +23,7 @@ CAMPAGNES = {"23-cycle1":180, "23-cycle2":210, "24-smoke":25, "24-cycle1":210,
              "26b-smoke":25, "26b-cycle1":210, "26b-cycle2":220, "26b-public":25,
              "27-micro":32, "27-jam":185, "27-mcore":95, "27-public":65,
              "28-jam":215, "28-mcore":95, "28-public":65, "28-confirm":112, "28-touches":27, "28-latence":42,
-             "29-calibration":48}
+             "29-calibration":58}
 
 
 def reservation25(api, chemin, tarif):

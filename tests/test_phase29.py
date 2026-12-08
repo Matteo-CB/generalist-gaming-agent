@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from evaluation.calibration29 import (APPELS29, FORMES29, PRIORITE_ACTEUR29, PRIORITE_COACH29, VARIANTES29, amorce29,
+from evaluation.calibration29 import (APPELS29, CHARGES29, FORMES29, PRIORITE_ACTEUR29, PRIORITE_COACH29, VARIANTES29,
                                       arguments29, calibrer29, cellule29, requete_acteur29, requete_coach29, resume29,
                                       textes29)
 
@@ -25,30 +25,36 @@ def test_arguments_du_moteur_sous_chaque_reglage():
 
 
 def test_formes_de_la_requete_du_joueur():
+    from agent.phase21 import COTE21
+    from agent.phase27 import VUE_AVANT27
+
+    assert FORMES29["a27"] == ((VUE_AVANT27, COTE21), False, False)           # the request of Phase 27, at its own sizes
     reference = requete_acteur29(TEXTES, "a27", 3)
     contenu = reference["messages"][-1]["content"]
     assert [p["type"] for p in contenu] == ["image_url", "image_url", "text"] and reference["stop"] == ["\n"]
     assert reference["messages"][0]["content"] == TEXTES["acteur"] and "regex" not in reference and "priority" not in reference
     assert contenu[-1]["text"].startswith("Brief: ") and contenu[-1]["text"].endswith("Your commands:")
     assert reference["chat_template_kwargs"] == {"enable_thinking": False} and reference["max_tokens"] == 96
-    une = requete_acteur29(TEXTES, "une", 3)
+    une = requete_acteur29(TEXTES, "une-1024", 3)
     assert [p["type"] for p in une["messages"][-1]["content"]] == ["image_url", "text"]
     assert une["messages"][-1]["content"][-1] == contenu[-1]                  # the same text, one picture less
     assert une["messages"][-1]["content"][0] == contenu[1]                    # and the same picture of NOW
-    assert requete_acteur29(TEXTES, "une", 4)["messages"][-1]["content"][0] != une["messages"][-1]["content"][0]
-    petite = requete_acteur29(TEXTES, "une-384", 3)["messages"][-1]["content"][0]["image_url"]["url"]
+    assert requete_acteur29(TEXTES, "une-1024", 4)["messages"][-1]["content"][0] != une["messages"][-1]["content"][0]
+    petite = requete_acteur29(TEXTES, "une-640", 3)["messages"][-1]["content"][0]["image_url"]["url"]
     assert len(petite) < len(une["messages"][-1]["content"][0]["image_url"]["url"])
-    systeme = requete_acteur29(TEXTES, "systeme-amorce-grammaire", 3, PRIORITE_ACTEUR29)
+    systeme = requete_acteur29(TEXTES, "systeme-640-grammaire", 3, PRIORITE_ACTEUR29)
     tete = systeme["messages"][0]["content"]
     assert tete == TEXTES["acteur"]+"\n\nTHIS GAME:\n"+TEXTES["stable"] and systeme["regex"] == TEXTES["regex"]
     assert systeme["priority"] == PRIORITE_ACTEUR29 and systeme["messages"][-1]["content"][-1]["text"].startswith("Game time: ")
-    # the head sent first is the head of every call that follows, token for token
-    assert amorce29(TEXTES)["messages"][0]["content"] == tete and amorce29(TEXTES)["max_tokens"] == 1
-    assert requete_acteur29(TEXTES, "systeme", 9)["messages"][0]["content"] == tete
+    assert requete_acteur29(TEXTES, "systeme-1024", 9)["messages"][0]["content"] == tete      # the same head at every call
     coach = requete_coach29(TEXTES, 2, PRIORITE_COACH29)
     assert [p["type"] for p in coach["messages"][-1]["content"]] == ["image_url"]*3+["text"]
     assert coach["chat_template_kwargs"]["reasoning_effort"] == "medium" and coach["priority"] == PRIORITE_COACH29
-    assert set(FORMES29) >= {"a27", "une", "systeme-amorce", "une-grammaire"} and APPELS29 >= 20
+    lourd = requete_coach29(TEXTES, 2, lourd=True)["messages"][-1]["content"]
+    assert [p["type"] for p in lourd] == ["text"]+["image_url"]*3+["text"] and len(lourd[0]["text"].split()) > 5000
+    assert requete_coach29(TEXTES, 3, lourd=True)["messages"][-1]["content"][0]["text"][:40] != lourd[0]["text"][:40]
+    assert CHARGES29 == ("seul", "coach", "lourd") and APPELS29 >= 20
+    assert all(len(forme) == 3 for forme in FORMES29.values())
 
 
 class FauxMoteur29:
@@ -58,6 +64,8 @@ class FauxMoteur29:
         self.corps, self.verrou = [], threading.Lock()
 
     def __call__(self, requete, timeout):
+        if requete.data is None:                             # the health check of a restart
+            return SimpleNamespace(status=200)
         corps = json.loads(requete.data)
         with self.verrou:
             self.corps.append(corps)
@@ -66,7 +74,7 @@ class FauxMoteur29:
         sortie = {"choices": [{"message": {"content": "tap a"}, "finish_reason": "stop"}],
                   "usage": {"prompt_tokens": 1500, "completion_tokens": 3,
                             "prompt_tokens_details": {"cached_tokens": 768, "image_tokens": 500}}}
-        return SimpleNamespace(read=lambda: json.dumps(sortie).encode(), __enter__=lambda s: s, __exit__=lambda *a: False)
+        return SimpleNamespace(read=lambda: json.dumps(sortie).encode(), status=200)
 
 
 class Reponse29:
@@ -83,50 +91,84 @@ class Reponse29:
 def test_cellule_mesuree_seule_puis_a_cote_d_une_requete_de_coach():
     faux = FauxMoteur29()
     ouvrir = lambda requete, timeout: Reponse29(faux, requete, timeout)
-    seule = cellule29(ouvrir, TEXTES, "systeme-amorce", False, (None, None))
-    assert len(seule["appels"]) == 1+APPELS29 and seule["appels"][0]["amorce"] and seule["coach"] == []
-    assert faux.corps[0]["max_tokens"] == 1 and all(c["max_tokens"] == 96 for c in faux.corps[1:])
+    seule = cellule29(ouvrir, TEXTES, "systeme-640", "seul", (None, None))
+    assert len(seule["appels"]) == APPELS29 and seule["coach"] == [] and seule["charge"] == "seul"
+    assert all(c["max_tokens"] == 96 for c in faux.corps)
     bilan = resume29(seule)
     assert bilan["n"] == APPELS29 and bilan["cache"] == 768 and bilan["sortie"] == 3. and bilan["erreurs"] == 0
     assert bilan["p50"] <= bilan["p90"]
-    chargee = cellule29(ouvrir, TEXTES, "une", True, (PRIORITE_ACTEUR29, PRIORITE_COACH29))
-    assert len(chargee["appels"]) == APPELS29 and len(chargee["coach"]) >= 1 and chargee["charge"] is True
+    chargee = cellule29(ouvrir, TEXTES, "une-640", "lourd", (PRIORITE_ACTEUR29, PRIORITE_COACH29))
+    assert len(chargee["appels"]) == APPELS29 and len(chargee["coach"]) >= 1 and chargee["charge"] == "lourd"
     coachs = [c for c in faux.corps if c["max_tokens"] > 1000]
     assert coachs and all(c["priority"] == PRIORITE_COACH29 for c in coachs)
+    assert all(c["messages"][-1]["content"][0]["type"] == "text" for c in coachs)       # the heavy turn, every time
     assert all(c["priority"] == PRIORITE_ACTEUR29 for c in faux.corps if c["max_tokens"] == 96 and "priority" in c)
-    casse = cellule29(ouvrir, {**TEXTES, "acteur": "BROKEN"}, "une", False, (None, None))
+    casse = cellule29(ouvrir, {**TEXTES, "acteur": "BROKEN"}, "une-640", "seul", (None, None))
     assert resume29(casse)["erreurs"] == APPELS29 and "OSError" in casse["appels"][0]["erreur"]      # an error is a row
 
 
-def test_calibration_un_moteur_par_reglage_tout_ecrit_et_publie_apres_chacun(tmp_path):
+def test_calibration_un_moteur_par_reglage_installe_une_seule_fois(tmp_path):
     faux = FauxMoteur29()
-    lances, arretes, publies = [], [], []
+    installes, relances, arretes, publies = [], [], [], []
 
     def serve(manifest, out):
-        lances.append(manifest["arguments"])
-        (out/"sglang.log").write_text("log of "+str(len(lances)), encoding="utf-8")
-        if len(lances) == 2:
+        installes.append(manifest["arguments"])
+        (out/"sglang.log").write_text("first start", encoding="utf-8")
+        return SimpleNamespace(pid=4242)
+
+    def relancer(args, out, env, ouvrir):
+        relances.append((args, env))
+        (out/"sglang.log").write_text("restart", encoding="utf-8")
+        if len(relances) == 1:
             raise RuntimeError("SGLang exited (1)")
-        return SimpleNamespace(nom=len(lances))
+        return SimpleNamespace(pid=4243)
     manifest = {"revision": "abcdef0", "engine": "moteur", "arguments": ["sglang", "--chunked-prefill-size", "8192"],
                 "textes": TEXTES}
     variantes = (("base", (), {}), ("cassee", ("--x",), {}), ("morceaux", ("--enable-priority-scheduling",),
                                                            {"--chunked-prefill-size": "256"}))
-    rapport = calibrer29(manifest, tmp_path, serve, lambda: publies.append(len(lances)),
-                         ouvrir=lambda r, timeout: Reponse29(faux, r, timeout), arreter=arretes.append, variantes=variantes)
-    assert lances == [["sglang", "--chunked-prefill-size", "8192"], ["sglang", "--chunked-prefill-size", "8192", "--x"],
-                      ["sglang", "--chunked-prefill-size", "256", "--enable-priority-scheduling"]]
+    rapport = calibrer29(manifest, tmp_path, serve, lambda: publies.append(len(installes)+len(relances)),
+                         ouvrir=lambda r, timeout: Reponse29(faux, r, timeout), arreter=arretes.append, variantes=variantes,
+                         environnement=lambda proc: {"PATH": "/engine/bin", "PID": str(proc.pid)}, relancer=relancer)
+    assert installes == [["sglang", "--chunked-prefill-size", "8192"]]             # installed and prepared once
+    assert [a for a, _ in relances] == [["sglang", "--chunked-prefill-size", "8192", "--x"],
+                                        ["sglang", "--chunked-prefill-size", "256", "--enable-priority-scheduling"]]
+    assert all(env == {"PATH": "/engine/bin", "PID": "4242"} for _, env in relances)      # in the first start's environment
     assert publies == [1, 2, 3] and len(arretes) == 3 and arretes[1] is None       # stopped and published after each
     ecrit = json.loads((tmp_path/"calibration.json").read_bytes())
     assert ecrit == json.loads(json.dumps(rapport)) and [v["variante"] for v in ecrit["variantes"]] == ["base", "cassee", "morceaux"]
     base, cassee, morceaux = ecrit["variantes"]
-    assert len(base["cellules"]) == 2*len(FORMES29) and "erreur" not in base
-    assert [c["charge"] for c in base["cellules"]] == [False]*len(FORMES29)+[True]*len(FORMES29)
+    assert len(base["cellules"]) == len(CHARGES29)*len(FORMES29) and "erreur" not in base
+    assert [c["charge"] for c in base["cellules"]] == [x for x in CHARGES29 for _ in FORMES29]
     assert "SGLang exited" in cassee["erreur"] and cassee["cellules"] == []       # one setting that fails loses only itself
-    assert len(morceaux["cellules"]) == 2*len(FORMES29)
+    assert len(morceaux["cellules"]) == len(CHARGES29)*len(FORMES29)
     assert {p.name for p in tmp_path.glob("sglang-*.log")} == {"sglang-base.log", "sglang-cassee.log", "sglang-morceaux.log"}
-    priorites = {c.get("priority") for c in faux.corps}
-    assert priorites == {None, PRIORITE_ACTEUR29, PRIORITE_COACH29}                # asked only where the engine sorts by it
+    assert {c.get("priority") for c in faux.corps} == {None, PRIORITE_ACTEUR29, PRIORITE_COACH29}
+
+
+def test_moteur_relance_dans_l_environnement_du_premier_demarrage(tmp_path, monkeypatch):
+    import evaluation.calibration29 as module
+
+    lances = []
+
+    class Processus:
+        pid, returncode = 77, None
+
+        def poll(self):
+            return None
+    monkeypatch.setattr(module.subprocess, "Popen", lambda args, **options: lances.append((args, options)) or Processus())
+    faux = FauxMoteur29()
+    proc = module.relancer29(["sglang", "serve"], tmp_path, {"PATH": "/engine/bin"}, lambda r, timeout: Reponse29(faux, r, timeout))
+    assert proc.pid == 77 and lances[0][0] == ["sglang", "serve"] and lances[0][1]["env"] == {"PATH": "/engine/bin"}
+    assert lances[0][1]["start_new_session"] is True and (tmp_path/"sglang.log").is_file()
+
+    class Mort(Processus):
+        returncode = 3
+
+        def poll(self):
+            return 3
+    monkeypatch.setattr(module.subprocess, "Popen", lambda args, **options: Mort())
+    with pytest.raises(RuntimeError):
+        module.relancer29(["sglang"], tmp_path, {}, lambda r, timeout: Reponse29(faux, r, timeout))
 
 
 def test_paquet_de_la_calibration_ses_textes_et_aucun_agent(tmp_path):
