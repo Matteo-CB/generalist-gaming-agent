@@ -32,7 +32,12 @@ told that the screen was frozen, was told to click a visible button.
   after an end), or the coach reads a menu or an end, on a frame taken after the start step last played or on
   this layout while it has stayed on screen since;
 - on a screen the coach reads as playing, the player is no longer told to click a visible button when the
-  screen stands still.
+  screen stands still;
+- a screen the coach read as an end or a menu is remembered by its layout, with the input that was the last
+  one sent before it left: the next time that layout shows, that input is played at once, before any model
+  is asked (a few tries; a way out that fails twice is forgotten);
+- a controller that a scene break took the hand from plays again by itself once the scene has broken again
+  (the end screen has gone) and the game has moved for a moment; it waited for the coach's next reply.
 
 Nothing here knows a game.
 """
@@ -45,8 +50,9 @@ from urllib.error import HTTPError
 from PIL import Image
 
 from agent.phase21 import (BALAYAGE21, CANDIDAT21, GRILLE21, MEME_ECRAN21, OUVERTURE21, PATIENCE21, PETIT21, Ecran21,
-                           lire21, quadriller21)
-from agent.phase27 import ACTEUR27, ACTEUR_JETONS27, MENU27, VUE_AVANT27, AgentPhase27
+                           compiler21, ecrire21, lire21, quadriller21)
+from agent.phase27 import ACTEUR27, ACTEUR_JETONS27, CHAMP27, MENU27, VUE_AVANT27, AgentPhase27, lire27
+from agent.protocole import Action
 
 COTE_ACTEUR29 = 768              # long side of the one picture the player gets (1024 and a second one in Phase 27):
                                  # as fast as 640 in the calibration, and nearly twice the pixels of 640
@@ -73,11 +79,16 @@ LU29 = 30.                       # seconds a state read by the coach stands (a m
 RETOUR29 = .5                    # a scene break this recent, and the opening layout again: a return to the title
 CALME29 = ("The screen has not changed for {n} replies. The game may be slow or waiting for its own animation: "
            "keep to your coach's PLAN and try another input of the Controls; do not press restart, reset or menu buttons.")
+FINS29 = 4                       # end and menu screens remembered in a game: the last ones the coach read
+SORTIE_ESSAIS29 = 3              # times a remembered way out is played on one stay before the model is asked
+SORTIE_RATES29 = 2               # stays it did not end before it is forgotten
+REPRISE29 = 1.5                  # seconds of play after the scene broke again before a paused controller plays
+PAUSES29 = ("handed back: scene break", "handed back: menu")
 
 
 class AgentPhase29(AgentPhase27):
     def __init__(self, client=None, *, pilotes=True, grammaire=False, requete=False, effort_constant=False,
-                 coach_apres=False, priorite=False, ouverture=False, alerte=False):
+                 coach_apres=False, priorite=False, ouverture=False, alerte=False, reprise=False):
         # the reply decoded under the command language, and the requests' priority: for the session, until an
         # engine refuses them
         self.grammaire_active, self.priorite_active = bool(grammaire), bool(priorite)
@@ -85,12 +96,13 @@ class AgentPhase29(AgentPhase27):
         self.requete29 = bool(requete)                       # one picture, the stable text with the instructions
         self.effort_constant, self.coach_apres = bool(effort_constant), bool(coach_apres)
         self.coach_du = None                                 # the coach request of this decision, not started yet
-        self.ouverture29, self.alerte29 = bool(ouverture), bool(alerte)
+        self.ouverture29, self.alerte29, self.reprise29 = bool(ouverture), bool(alerte), bool(reprise)
         self.au_joueur29 = False                             # the alerts being written are for the player
         super().__init__(client, pilotes=pilotes, bouclier=False, effort=EFFORT29)
         self.statistiques.update({nom: 0 for nom in (
             "reponses_grammaire29", "contraintes_lachees29", "requetes29", "coachs_apres29", "efforts_tenus29",
-            "departs29", "departs_retenus29", "alertes_calmes29")})
+            "departs29", "departs_retenus29", "alertes_calmes29", "fins_apprises29", "sorties_apprises29",
+            "sorties_jouees29", "sorties_oubliees29", "reprises_pilote29")})
         if self.effort_constant or self.priorite_active:
             self._tenir_coach29()
 
@@ -102,12 +114,118 @@ class AgentPhase29(AgentPhase27):
         self.tenu_t29, self.etat_vu29 = -1e9, -1e9           # the start step's last decision; the frame of the
         self.arme_vu29 = -1e9                                # coach's last state, and of the one that last armed it
         self.vu_sur29, self.sur_depuis29 = False, 1e9        # the last frame showed the opening layout; since when
+        self.fins29 = []                                     # screens the coach read as an end or a menu: layout, way out
+        self.sur_fin29, self.fin_envoi29, self.fin_pas29 = None, None, 0     # the one on screen, the last input sent on
+        self.rejoue29 = None                                 # it, decisions spent on its way out. A way out to send
+        self.ecran29, self.ecran_coach29 = None, None        # this decision's layout; the one a coach request carried
+        self.pause29, self.pause_t29 = None, 1e9             # the controller's pause seen last, and when it began
 
     def _noter27(self, boite, t):
         avant = self.etat_coach_t
         super()._noter27(boite, t)
         if self.etat_coach_t != avant:                       # a state was read: on the frame the request carried
             self.etat_vu29 = boite["t"]
+        if self.reprise29:
+            self._apprendre_fin29(boite)
+
+    def _demander_coach(self, info, t, refus, cle, audit):
+        self.ecran_coach29 = (t, None)                       # the layout of the frame this request shows as NOW: read
+        if not self.coach_apres:                             # by the start step, later in this decision
+            return super()._demander_coach(info, t, refus, cle, audit)
+        self.coach_du = (info, t, refus, cle, audit)         # started in step(), once this decision's action is known
+
+    # ---- end screens: the way out that worked plays again ----
+    def _apprendre_fin29(self, boite):
+        """A reply that reads its frame as an end or a menu (whatever happened since): that frame's layout is
+        remembered, unless it is the opening's (the start step has that one) or one already known."""
+        etats = [valeur.strip().lower() for nom, valeur in CHAMP27.findall(boite["reponse"]["texte"]) if nom.upper() == "STATE"]
+        vue = self.ecran_coach29
+        if not etats or not etats[0].startswith(MENU27) or vue is None or vue[0] != boite["t"] or vue[1] is None:
+            return
+        ecran = vue[1]
+        if not ecran.lisible() or (self.ouverture is not None and ecran.montre(self.ouverture) >= MEME_ECRAN21):
+            return
+        if any(ecran.montre(f["ecran"]) >= MEME_ECRAN21 and f["ecran"].montre(ecran) >= MEME_ECRAN21 for f in self.fins29):
+            return
+        self.fins29 = (self.fins29+[{"ecran": ecran, "sortie": None, "rates": 0}])[-FINS29:]
+        self.statistiques["fins_apprises29"] += 1
+
+    def _sortir29(self, ecran, t, libre):
+        """This decision on a remembered end screen: what it learns when the screen has just left, and its way
+        out to play ([] to let it act) while `libre` (no start step), else None."""
+        fin = next((f for f in reversed(self.fins29) if ecran.montre(f["ecran"]) >= MEME_ECRAN21), None)
+        avant, self.sur_fin29 = self.sur_fin29, fin
+        if avant is not None and fin is not avant:
+            if self.fin_envoi29 is not None and avant["sortie"] != self.fin_envoi29:
+                avant["sortie"], avant["rates"] = self.fin_envoi29, 0      # the last input sent before it left
+                self.statistiques["sorties_apprises29"] += 1
+            elif self.fin_envoi29 is not None:
+                avant["rates"] = 0
+        if fin is not avant:
+            self.fin_envoi29, self.fin_pas29 = None, 0
+        if fin is None or fin["sortie"] is None or not libre:
+            return None
+        self.fin_pas29 += 1
+        if self.fin_pas29 > SORTIE_ESSAIS29*CANDIDAT21:
+            if self.fin_pas29 == SORTIE_ESSAIS29*CANDIDAT21+1:
+                fin["rates"] += 1
+                if fin["rates"] >= SORTIE_RATES29:           # it does not leave this screen (any more)
+                    fin["sortie"] = None
+                    self.statistiques["sorties_oubliees29"] += 1
+            return None
+        commande, cadre = fin["sortie"]
+        self.rejoue29 = (cadre,)
+        if (self.fin_pas29-1) % CANDIDAT21:
+            return []
+        self.statistiques["sorties_jouees29"] += 1
+        return lire27(commande)
+
+    def _hors_journal(self, ops, largeur, hauteur):
+        if self.rejoue29 is None:
+            return super()._hors_journal(ops, largeur, hauteur)
+        (cadre,), self.rejoue29 = self.rejoue29, None
+        if not ops:
+            return Action("skip", {}, {"phase21": "reprise"})
+        # an input the player or a controller sent is on the game area the loop framed; a start input, on the frame
+        action, _, self.pointeur = compiler21(ops, largeur, hauteur, self.pointeur, self.cadre.ecran if cadre else None,
+                                              self.sequence)
+        self.dernier_outil = action.tool
+        action.meta["phase21"] = f"reprise: {ecrire21(ops)}"[:200]
+        return action
+
+    def _suivre_envoi29(self, action):
+        """After a decision: the input it sent, if it was sent on a remembered end screen."""
+        if self.sur_fin29 is None or action.tool == "skip":
+            return
+        mode, _, commande = str(action.meta.get("phase21", "")).partition(": ")
+        if not commande or not lire27(commande):
+            return
+        ancienne = self.sur_fin29["sortie"]
+        self.fin_envoi29 = (commande, mode != "depart") if mode != "reprise" or ancienne is None else ancienne
+
+    # ---- a controller the scene took the hand from ----
+    def _reprendre29(self, t, libre):
+        """The controller that a scene break (or a menu) paused plays again, without the coach's word, when the
+        scene has broken again since and held for a moment, and nothing says menu: no opening or end layout on
+        screen, no menu read by the coach on a frame of this scene. (On a screen that stands still the
+        controller's own guard hands back within two seconds, and then it waits for the coach as before.)"""
+        p = self.pilotage
+        if p is None:
+            return
+        pause = (p.pause, p.compte["arrets"]) if p.source is not None and not p.joue else None
+        if pause != self.pause29:
+            self.pause29, self.pause_t29 = pause, t
+        if not libre or pause is None or p.essai is not None or not p.pause.startswith(PAUSES29):
+            return
+        if not (self.rupture_t > self.pause_t29 and t-self.rupture_t >= REPRISE29):
+            return
+        if self.vu_sur29 or self.sur_fin29 is not None or (
+                self.etat_coach in MENU27 and self.etat_vu29 >= self.rupture_t and t-self.etat_coach_t <= LU29):
+            return
+        p.joue, p.immobile, p.erreurs = True, 0, 0
+        p.compte["reprises_seules"] += 1
+        p._evenement(t, "controller resumed: the game plays again")
+        self.statistiques["reprises_pilote29"] += 1
 
     # ---- the start step: once a game, and again only on a return to its opening screen ----
     def _candidats29(self):
@@ -124,9 +242,19 @@ class AgentPhase29(AgentPhase27):
             clics[:colonne] if len(clics) > colonne else [CENTRE29] if clics else [])
 
     def _depart(self, image, t):
-        if not self.ouverture29:
-            return super()._depart(image, t)
-        ecran = Ecran21(image)
+        self.ecran29 = ecran = Ecran21(image) if self.ouverture29 or self.reprise29 else None
+        depart = self._depart29(ecran, t) if self.ouverture29 else super()._depart(image, t)
+        if not self.reprise29:
+            return depart
+        if self.ecran_coach29 == (t, None):
+            self.ecran_coach29 = (t, ecran)
+        if not self.ouverture29:                             # (the start step of Phase 21 keeps this to itself)
+            self.vu_sur29 = self.sur_ouverture
+        sortie = self._sortir29(ecran, t, depart is None)
+        self._reprendre29(t, depart is None and sortie is None)
+        return depart if depart is not None else sortie
+
+    def _depart29(self, ecran, t):
         if self.ouverture is None and t <= OUVERTURE21 and ecran.lisible():
             self.ouverture = ecran
         sur = self.ouverture is not None and ecran.montre(self.ouverture) >= MEME_ECRAN21
@@ -218,13 +346,10 @@ class AgentPhase29(AgentPhase27):
             return poster(corps, delai, role)
         client.converser, client._poster = tenu, avec_priorite
 
-    def _demander_coach(self, info, t, refus, cle, audit):
-        if not self.coach_apres:
-            return super()._demander_coach(info, t, refus, cle, audit)
-        self.coach_du = (info, t, refus, cle, audit)         # started in step(), once this decision's action is known
-
     def step(self, obs, tools):
         action = super().step(obs, tools)
+        if self.reprise29:
+            self._suivre_envoi29(action)
         if self.coach_du is not None:
             du, self.coach_du = self.coach_du, None
             if self.coach.libre(self.partie):

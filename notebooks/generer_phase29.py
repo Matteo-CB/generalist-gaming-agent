@@ -3,7 +3,8 @@
 Arms: 29-socle (27-final, request for request: no brick), then the bricks of stage 1 over it - 29-grammaire (the
 player's reply decoded under the command language), 29-grille (one picture and the stable text with the
 instructions, the grammar, the coach started after the player and asked at one effort); then stage 2 over the
-grid - 29-depart (the start step played once, the calm alert). Nothing is pushed anywhere.
+grid - 29-depart (the start step played once, the calm alert), 29-vif (and the way out of an end screen played
+again, a paused controller that plays again by itself). Nothing is pushed anywhere.
 """
 import argparse
 import json
@@ -18,14 +19,16 @@ from notebooks.generer_phase27 import MOTEUR_A27, code27
 MODULES29 = ("phase29.py",)
 GRILLE29 = {"grammaire": True, "requete": True, "effort_constant": True, "coach_apres": True}
 DEPART29 = {**GRILLE29, "ouverture": True, "alerte": True}
-BRAS29 = {"29-socle": {}, "29-grammaire": {"grammaire": True}, "29-grille": GRILLE29, "29-depart": DEPART29}
+VIF29 = {**DEPART29, "reprise": True}
+BRAS29 = {"29-socle": {}, "29-grammaire": {"grammaire": True}, "29-grille": GRILLE29, "29-depart": DEPART29,
+          "29-vif": VIF29}
 # The engine stays the one of Phases 27 and 28, launch settings included. Its ordering of requests by priority asks
 # for another scheduling policy than the one it runs under ("fcfs" or "lof", not "lpm"): not measured, not used;
 # the calibration met the player's budget without it.
 
 
 def code29(**briques):
-    inconnues = set(briques)-{"grammaire", "requete", "effort_constant", "coach_apres", "priorite", "ouverture", "alerte"}
+    inconnues = set(briques)-{"grammaire", "requete", "effort_constant", "coach_apres", "priorite", "ouverture", "alerte", "reprise"}
     if inconnues:
         raise ValueError("Unknown brick: "+", ".join(sorted(inconnues)))
     source = code27(pilotes=True).rsplit("\nclass Agent(AgentPhase27):", 1)[0]

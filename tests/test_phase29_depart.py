@@ -1,4 +1,5 @@
-"""Phase 29, stage 2: the start step played once, and what the player is told of a still screen.
+"""Phase 29, stage 2: the start step played once, what the player is told of a still screen, the way out of an
+end screen played again, the controller that plays again after a scene break.
 
 The small games below are drawn by this file; none borrows a colour, a size or a rule from the bench, from the
 public games or from any game of a test set.
@@ -11,12 +12,13 @@ from agent.phase21 import BALAYAGE21, candidats21
 from agent.phase27 import AgentPhase27, Client27
 from agent.phase29 import CALME29, CENTRE29, AgentPhase29
 from tests.test_phase26b import jpeg
-from tests.test_phase27 import attendre_coach, serveur27
-from tests.test_phase28 import Panneau28, textes, tourner
+from tests.test_phase27 import COACH_JOUE, CONTROLE_FUITE, attendre_coach, serveur27
+from tests.test_phase28 import Arene28, Panneau28, textes, tourner
 
 SANS_ETAT = "SCREEN: a panel\nSCORE: ?\nLEARNED: nothing yet\nPLAN: look\nMODE: live\nACT: move 400 900\nREFLECT: none"
 MENU = "STATE: menu\n"+SANS_ETAT
 JOUE = "STATE: playing\n"+SANS_ETAT
+FINI = "STATE: over\n"+SANS_ETAT
 
 
 def touches29(action):
@@ -112,11 +114,42 @@ class Titre29:
         return {"ok": True}
 
 
-def partie(classe, env, ticks, *, acteur, coach, evenements=None, **options):
+class Fin29(Titre29):
+    """The same game with no title screen: `finir()` shows an end panel that one key alone leaves (r, then
+    whatever `touche` is set to)."""
+
+    def __init__(self):
+        super().__init__("Arrow keys move.")
+        self.titre, self.fin, self.touche, self.sur_fin = False, False, "r", []
+
+    def finir(self):
+        self.fin = True
+        self.sur_fin.append(0)
+
+    def image(self):
+        if not self.fin:
+            return super().image()
+        img = np.empty((200, 320, 3), np.uint8)
+        img[:] = (206, 204, 214)
+        img[40:70, 80:240] = (120, 30, 40)
+        img[120:136, 100:220] = (40, 60, 150)
+        return img
+
+    def appliquer(self, action):
+        if not self.fin:
+            return super().appliquer(action)
+        self.n += 1
+        self.sur_fin[-1] += 1
+        if self.touche in touches29(action)[0]:
+            self.fin = False
+        return {"ok": True}
+
+
+def partie(classe, env, ticks, *, acteur, coach, evenements=None, pilotes=False, **options):
     """`ticks` decisions of an agent on a game, the coach's reply waited for before each; `evenements`: what
     happens to the game before a given decision. The notes of the loop, decision by decision."""
     ouvrir = serveur27(acteur=acteur, coach=coach)
-    agent = classe(Client27(ouvrir=ouvrir), pilotes=False, **options)
+    agent = classe(Client27(ouvrir=ouvrir), pilotes=pilotes, **options)
     agent.avec_grille = False
     notes, retour = [], None
     try:
@@ -208,8 +241,8 @@ def test_bras_assembles_en_un_seul_fichier_et_le_bras_de_l_etape_joue():
 
     from notebooks.generer_phase29 import BRAS29, DEPART29, GRILLE29, code29, code_bras29
 
-    assert list(BRAS29) == ["29-socle", "29-grammaire", "29-grille", "29-depart"]
-    assert DEPART29 == {**GRILLE29, "ouverture": True, "alerte": True}
+    assert list(BRAS29) == ["29-socle", "29-grammaire", "29-grille", "29-depart", "29-vif"]
+    assert DEPART29 == {**GRILLE29, "ouverture": True, "alerte": True} and BRAS29["29-vif"] == {**DEPART29, "reprise": True}
     sources = {bras: code_bras29(bras) for bras in BRAS29}
     assert len(set(sources.values())) == len(BRAS29)
     assert sources["29-socle"].rstrip().endswith("super().__init__(client, pilotes=True)")
@@ -226,7 +259,8 @@ def test_bras_assembles_en_un_seul_fichier_et_le_bras_de_l_etape_joue():
         code29(inconnue=True)
     # the file of the stage's arm, as a notebook would run it: its own classes, on a game with a title screen
     espace = {"__name__": "agent29"}
-    exec(compile(sources["29-depart"], "phase29-agent.py", "exec"), espace)
+    assert "ouverture=True, reprise=True, requete=True)" in sources["29-vif"]
+    exec(compile(sources["29-vif"], "phase29-agent.py", "exec"), espace)
     ouvrir = serveur27(acteur="hold ArrowRight 300", coach=SANS_ETAT)
     agent = espace["Agent"](espace["Client27"](ouvrir=ouvrir))
     env, retour = Titre29(), None
@@ -242,3 +276,57 @@ def test_bras_assembles_en_un_seul_fichier_et_le_bras_de_l_etape_joue():
         assert all("regex" in c for c, r in zip(ouvrir.faux.corps, ouvrir.faux.roles) if r == "actor")
     finally:
         agent.fermer()
+
+
+def test_sortie_d_un_ecran_de_fin_retenue_puis_rejouee_avant_tout_modele():
+    env = Fin29()
+    essais = iter(["tap Space", "tap Enter", "tap r"]*4)
+    changer = lambda e: (setattr(e, "touche", "Enter"), e.finir())
+    notes, agent, faux = partie(AgentPhase29, env, 150, acteur=lambda corps: next(essais) if env.fin else "hold ArrowRight 300",
+                                coach=lambda corps: FINI if env.fin else JOUE,
+                                evenements={40: Fin29.finir, 70: Fin29.finir, 100: changer, 130: Fin29.finir},
+                                ouverture=True, reprise=True)
+    stats = agent.statistiques
+    # the first end: the player finds the key at its third try, and the coach reads the panel as an end
+    assert env.sur_fin[0] == 3 and stats["fins_apprises29"] == 1 and len(agent.fins29) == 1
+    # the second: the key that left the panel plays at the first decision that shows it, before any model is asked
+    assert env.sur_fin[1] == 1 and notes[70] == ("reprise: tap r", "press_key")
+    # the third: that key leaves it no more; three tries, the player again, and the key that works is the one kept
+    assert [n for n, _ in notes[100:106]] == ["reprise: tap r", "reprise", "reprise: tap r", "reprise", "reprise: tap r", "reprise"]
+    assert notes[106][0].startswith("acteur: ") and not env.fin
+    assert agent.fins29[0]["sortie"] == ("tap Enter", True) and stats["sorties_apprises29"] == 2
+    # the fourth: the new one at once
+    assert env.sur_fin[3] == 1 and notes[130][0] == "reprise: tap Enter" and stats["sorties_jouees29"] == 5
+    assert stats["sorties_oubliees29"] == 0 and stats["depart21"] <= 7                 # (the start step: its one pass)
+    # without the brick the player is asked on every end panel
+    env = Fin29()
+    essais = iter(["tap Space", "tap Enter", "tap r"]*4)
+    notes, agent, _ = partie(AgentPhase29, env, 80, acteur=lambda corps: next(essais) if env.fin else "hold ArrowRight 300",
+                             coach=lambda corps: FINI if env.fin else JOUE, evenements={40: Fin29.finir, 70: Fin29.finir},
+                             ouverture=True)
+    assert env.sur_fin == [3, 3] and not agent.fins29 and not any(n.startswith("reprise") for n, _ in notes)
+
+
+def test_controleur_repris_sans_attendre_le_coach_quand_la_scene_a_change_de_nouveau():
+    def coach():
+        compte = [0]
+
+        def repondre(corps):                                  # one controller, and never a word about it again
+            compte[0] += 1
+            return COACH_JOUE+("\nCODE:\n```python\n"+CONTROLE_FUITE+"```\n" if compte[0] == 2 else "")
+        return repondre
+
+    def tomber(env):                                          # the end panel of the arena: a second, then a new run
+        env.panneau, env.fins = 20, env.fins+1
+    pilotes = {}
+    for reprise in (False, True):
+        env = Arene28(rouges=((150, 0), (60, -80)), chute=4.)
+        notes, agent, _ = partie(AgentPhase29, env, 230, acteur="hold ArrowRight 300", coach=coach(),
+                                 evenements={140: tomber}, pilotes=True, reprise=reprise)
+        pilotes[reprise] = [k for k, (n, _) in enumerate(notes) if n.startswith("pilote")]
+        assert any("handed back: scene break" in e for e in agent.pilotage.evenements)
+        assert agent.statistiques["reprises_pilote29"] == int(reprise)
+    assert pilotes[False] and max(pilotes[False]) <= 141                               # Phase 27: it waits for the coach
+    assert pilotes[True][:len(pilotes[False])] == pilotes[False]                       # the same game up to the break,
+    assert 150 <= min(k for k in pilotes[True] if k > 141) <= 158                      # then the controller again, once
+    assert len([k for k in pilotes[True] if k > 158]) >= 60                            # the scene has changed back
