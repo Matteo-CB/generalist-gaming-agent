@@ -56,7 +56,10 @@ of its 352 s, 319 were stays after the first, 23 of them held to their ten secon
 layout is the game itself never leaves it; one game lost half its score to them). Every stay is one pass
 since. The way out of end screens was played 170 times, 94 of them in a puzzle where every click is a move,
 and the time the coach read as a menu or an end barely moved (20.9 to 19.5 %); the controller's resume fired
-once in twenty games. Neither is in the arm of the stage (29-zero); their switches stay, off.
+once in twenty games. The calm alert changed nothing that could be measured: the player answered it with a
+click three times in four (76 %), as it did the alert of Phase 27 (72 %). None of the three is in the arm of the
+stage (29-zero); their switches stay, off. The light motion measure took ten milliseconds off the loop's code at
+every decision (50 to 40 ms in the middle for a decision of the player, 70 to 60 at the 95th centile).
 
 Stage 3, the controller under proof. On twenty web games, of 25 half-minutes a controller of the coach
 dominated, 14 showed no rise of the score (the player: 13 of 34), while the coach's replies went on rewriting

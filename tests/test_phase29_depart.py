@@ -243,7 +243,7 @@ def test_bras_assembles_en_un_seul_fichier_et_le_bras_de_l_etape_joue():
 
     assert list(BRAS29) == ["29-socle", "29-grammaire", "29-grille", "29-depart", "29-vif", "29-zero", "29-preuve", "29-essais"]
     assert BRAS29["29-essais"] == {**BRAS29["29-preuve"], "essais": True}
-    assert BRAS29["29-zero"] == {**DEPART29, "leger": True, "plans": True}             # (no way out, no resume)
+    assert BRAS29["29-zero"] == {**GRILLE29, "ouverture": True, "leger": True, "plans": True}   # (what its duel kept)
     assert BRAS29["29-preuve"] == {**BRAS29["29-zero"], "preuve": True}
     assert DEPART29 == {**GRILLE29, "ouverture": True, "alerte": True} and BRAS29["29-vif"] == {**DEPART29, "reprise": True, "leger": True}
     sources = {bras: code_bras29(bras) for bras in BRAS29}
