@@ -20,6 +20,20 @@ on the engine of this phase (evaluation.calibration29) and on real games:
 - the coach's effort changed with the situation, and the engine then read the whole conversation again (the
   effort is written at the head of the prompt): it is asked at one effort for the whole game.
 
+Stage 2, no dead time. Measured on the stage-1 duel (twenty web games, three minutes each, both arms alike): the
+start step held 12 to 13 % of the game time and sent some 900 inputs after another decider's first input of the
+game. It took a still game for its own opening screen (the layout it remembers never leaves), played ten
+seconds of blind keys and clicks there, and again every time a panel closed over that layout; and the player,
+told that the screen was frozen, was told to click a visible button.
+
+- the start step plays once: one pass over the keys the controls name (and the clicks down the middle only
+  when the controls tie a click to starting), then the model plays. It comes back in two cases only: the
+  screen breaks and shows the opening layout again in a game whose opening an input did leave (a title screen
+  after an end), or the coach reads a menu or an end, on a frame taken after the start step last played or on
+  this layout while it has stayed on screen since;
+- on a screen the coach reads as playing, the player is no longer told to click a visible button when the
+  screen stands still.
+
 Nothing here knows a game.
 """
 from __future__ import annotations
@@ -30,8 +44,9 @@ from urllib.error import HTTPError
 
 from PIL import Image
 
-from agent.phase21 import GRILLE21, PETIT21, quadriller21
-from agent.phase27 import ACTEUR27, ACTEUR_JETONS27, VUE_AVANT27, AgentPhase27
+from agent.phase21 import (BALAYAGE21, CANDIDAT21, GRILLE21, MEME_ECRAN21, OUVERTURE21, PATIENCE21, PETIT21, Ecran21,
+                           lire21, quadriller21)
+from agent.phase27 import ACTEUR27, ACTEUR_JETONS27, MENU27, VUE_AVANT27, AgentPhase27
 
 COTE_ACTEUR29 = 768              # long side of the one picture the player gets (1024 and a second one in Phase 27):
                                  # as fast as 640 in the calibration, and nearly twice the pixels of 640
@@ -52,11 +67,17 @@ _C29 = ("(click "+_N29+" "+_N29+"|rclick "+_N29+" "+_N29+"|clicks "+_N29+" "+_N2
         + "|tap "+_K29+"( [0-9][0-9]?)?|hold "+_KS29+"( "+_MS29+")?"
         "|hold ("+_KS29+"\\+)?(Mouse|RMB) "+_N29+" "+_N29+"( "+_MS29+")?|wait "+_MS29+")")
 GRAMMAIRE29 = _C29+("(; "+_C29+")?")*7
+# Stage 2
+CENTRE29 = "click 500 500"       # the one click of a first pass on an opening screen whose controls name no start
+LU29 = 30.                       # seconds a state read by the coach stands (a menu to leave, a game that plays)
+RETOUR29 = .5                    # a scene break this recent, and the opening layout again: a return to the title
+CALME29 = ("The screen has not changed for {n} replies. The game may be slow or waiting for its own animation: "
+           "keep to your coach's PLAN and try another input of the Controls; do not press restart, reset or menu buttons.")
 
 
 class AgentPhase29(AgentPhase27):
     def __init__(self, client=None, *, pilotes=True, grammaire=False, requete=False, effort_constant=False,
-                 coach_apres=False, priorite=False):
+                 coach_apres=False, priorite=False, ouverture=False, alerte=False):
         # the reply decoded under the command language, and the requests' priority: for the session, until an
         # engine refuses them
         self.grammaire_active, self.priorite_active = bool(grammaire), bool(priorite)
@@ -64,11 +85,109 @@ class AgentPhase29(AgentPhase27):
         self.requete29 = bool(requete)                       # one picture, the stable text with the instructions
         self.effort_constant, self.coach_apres = bool(effort_constant), bool(coach_apres)
         self.coach_du = None                                 # the coach request of this decision, not started yet
+        self.ouverture29, self.alerte29 = bool(ouverture), bool(alerte)
+        self.au_joueur29 = False                             # the alerts being written are for the player
         super().__init__(client, pilotes=pilotes, bouclier=False, effort=EFFORT29)
         self.statistiques.update({nom: 0 for nom in (
-            "reponses_grammaire29", "contraintes_lachees29", "requetes29", "coachs_apres29", "efforts_tenus29")})
+            "reponses_grammaire29", "contraintes_lachees29", "requetes29", "coachs_apres29", "efforts_tenus29",
+            "departs29", "departs_retenus29", "alertes_calmes29")})
         if self.effort_constant or self.priorite_active:
             self._tenir_coach29()
+
+    # ---- a game ----
+    def _nouvelle(self):
+        super()._nouvelle()
+        self.joue29 = False                                  # the first stay on the opening screen is over
+        self.menu29 = False                                  # this stay of the start step plays every start input
+        self.tenu_t29, self.etat_vu29 = -1e9, -1e9           # the start step's last decision; the frame of the
+        self.arme_vu29 = -1e9                                # coach's last state, and of the one that last armed it
+        self.vu_sur29, self.sur_depuis29 = False, 1e9        # the last frame showed the opening layout; since when
+
+    def _noter27(self, boite, t):
+        avant = self.etat_coach_t
+        super()._noter27(boite, t)
+        if self.etat_coach_t != avant:                       # a state was read: on the frame the request carried
+            self.etat_vu29 = boite["t"]
+
+    # ---- the start step: once a game, and again only on a return to its opening screen ----
+    def _candidats29(self):
+        """The start inputs of this stay. On a return (a title screen after an end, a menu the coach read):
+        all of them, what worked before first, as in Phase 21. On the first pass of a game: the keys the
+        controls name, then the clicks down the middle when the controls tie a click to starting, one click at
+        the centre when they name no start at all."""
+        tous = list(dict.fromkeys(c for c in (self.a_marche, *self.candidats) if c))
+        if self.menu29:
+            return tous
+        clics = [c for c in self.candidats if c.startswith("click")]
+        colonne = len(BALAYAGE21)//3
+        return [c for c in tous if not c.startswith("click")]+(
+            clics[:colonne] if len(clics) > colonne else [CENTRE29] if clics else [])
+
+    def _depart(self, image, t):
+        if not self.ouverture29:
+            return super()._depart(image, t)
+        ecran = Ecran21(image)
+        if self.ouverture is None and t <= OUVERTURE21 and ecran.lisible():
+            self.ouverture = ecran
+        sur = self.ouverture is not None and ecran.montre(self.ouverture) >= MEME_ECRAN21
+        revenu, self.vu_sur29 = sur and not self.vu_sur29, sur
+        if revenu:
+            self.sur_depuis29 = t
+        if self.sur_ouverture and self.modele_joue:          # (the coach read a game that plays: the stay is over)
+            self.joue29 = True
+        if not sur:
+            if self.sur_ouverture:
+                self.statistiques["sorties_depart21"] += 1
+                if not self.modele_joue:
+                    self.a_marche = self.dernier_candidat    # the opening is a screen that this input leaves
+                self.joue29 = True
+            self.sur_ouverture = False
+        elif not self.sur_ouverture or self.modele_joue:
+            # the layout of the opening alone does not bring the start step back: a still game shows it for minutes.
+            # A menu read by the coach does, once: on a frame taken after the start step last played, or on this
+            # very layout, on screen without a break since that frame
+            lu = (self.etat_coach in MENU27 and t-self.etat_coach_t <= LU29 and self.etat_vu29 != self.arme_vu29
+                  and (self.etat_vu29 > self.tenu_t29 or self.sur_depuis29 <= self.etat_vu29))
+            retour = revenu and self.a_marche is not None and t-self.rupture_t <= RETOUR29
+            if not self.joue29 or lu or retour:
+                self.menu29 = self.joue29
+                if lu:
+                    self.arme_vu29 = self.etat_vu29
+                self.sur_ouverture, self.modele_joue = True, False
+                self.ouverture_t, self.candidat_i = t, 0
+                self.statistiques["departs29"] += 1
+        tient = self.sur_ouverture and not self.modele_joue
+        ordre = self._candidats29() if tient else []
+        if tient and (not ordre or t-self.ouverture_t >= PATIENCE21 or (
+                not self.menu29 and self.candidat_i >= len(ordre) and not self.pas % CANDIDAT21)):
+            self.modele_joue, tient = True, False            # the pass is over, or the stay was long enough
+        if not tient:
+            if self.sur_ouverture or t > OUVERTURE21:
+                self.joue29 = True
+            self.statistiques["departs_retenus29"] += int(sur and not self.sur_ouverture)
+            self.etat_semantique = "PLAYING"
+            return None
+        self.tenu_t29 = t
+        self.etat_semantique = "MENU"
+        self.statistiques["depart21"] += 1
+        if self.pas % CANDIDAT21:
+            return []
+        self.dernier_candidat = ordre[self.candidat_i % len(ordre)]
+        self.candidat_i += 1
+        return lire21(self.dernier_candidat)
+
+    # ---- what the player is told of a still screen ----
+    def _alertes(self, refus, cle):
+        alertes = super()._alertes(refus, cle)
+        if not (self.alerte29 and self.au_joueur29 and self.fige >= 3 and self.etat_coach.startswith("playing")
+                and self.dernier_t-self.etat_coach_t <= LU29):
+            return alertes
+        lignes = alertes.split("\n")
+        for i, ligne in enumerate(lignes):
+            if ligne.startswith("The screen has not changed for "):
+                lignes[i] = CALME29.replace("{n}", str(self.fige))
+                self.statistiques["alertes_calmes29"] += 1
+        return "\n".join(lignes)
 
     # ---- the coach: one effort, its request after the player's ----
     def _tenir_coach29(self):
@@ -163,6 +282,13 @@ class AgentPhase29(AgentPhase27):
         return self._poster_acteur29(corps)
 
     def _acteur(self, image, info, t, refus, cle):
+        self.au_joueur29 = True
+        try:
+            return self._acteur29(image, info, t, refus, cle)
+        finally:
+            self.au_joueur29 = False
+
+    def _acteur29(self, image, info, t, refus, cle):
         if not (self.requete29 or self.grammaire_active):
             return super()._acteur(image, info, t, refus, cle)
         stable = [self._brief(info)]

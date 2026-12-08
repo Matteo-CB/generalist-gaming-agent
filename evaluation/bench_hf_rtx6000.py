@@ -66,11 +66,12 @@ CAMPAIGNS28 = ("28-jam", "28-mcore", "28-public", "28-confirm", "28-touches", "2
 LATENCE28 = ("28-socle-g", "28-socle-gv")              # (first run: the two changes of the request, not kept)
 LATENCE_JEUX28, LATENCE_S28 = 3, 120
 # Phase 29. 29-calibration plays no game: it measures the player's call on the engine itself (evaluation.calibration29).
-CAMPAIGNS29 = ("29-calibration", "29-duel-a", "29-duel-b")
+CAMPAIGNS29 = ("29-calibration", "29-duel-a", "29-duel-b", "29-mcore")
 # 29-duel-a / 29-duel-b: 27-final and the arm of the stage side by side on the twenty real web games, three minutes
 # a game, the arms' order turning from game to game; one seed a job (a job that stops loses one seed, not both).
 DUEL29 = ("27-final", "29-grille")
 DUEL_GRAINES29 = {"29-duel-a": 40507, "29-duel-b": 40508}
+# 29-mcore: the same two arms side by side on the nine bench games, two seeds (what the stage must not lose).
 
 
 def digest(data):
@@ -168,7 +169,7 @@ def pack(output, revision, *, campaign="22", micro=False, engine_profile="a20", 
         bras = ("28-core", "28-full") if campaign == "28-jam" else LATENCE28 if campaign == "28-latence" else ("28-final",)
         codes = {**({"27-final": code_bras27("27-final")} if campaign == "28-jam" else {}),
                  **{nom: code_bras28(nom) for nom in bras}}
-    elif campaign in DUEL_GRAINES29:
+    elif campaign in (*DUEL_GRAINES29, "29-mcore"):
         from notebooks.generer_phase27 import code_bras27
         from notebooks.generer_phase29 import code_bras29
 

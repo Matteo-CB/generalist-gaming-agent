@@ -180,7 +180,7 @@ def test_paquet_de_la_calibration_ses_textes_et_aucun_agent(tmp_path):
     from agent.phase29 import GRAMMAIRE29
     from evaluation.bench_hf_rtx6000 import CAMPAIGNS29, pack
 
-    assert CAMPAIGNS29 == ("29-calibration", "29-duel-a", "29-duel-b")
+    assert CAMPAIGNS29 == ("29-calibration", "29-duel-a", "29-duel-b", "29-mcore")
     meta = pack(tmp_path/"paquet.tar.gz", "abcdef0", campaign="29-calibration", engine_profile="a27")
     assert meta["campaign"] == "29-calibration" and meta["arms"] == {} and "calibration29.py" in meta["files"]
     assert "--chunked-prefill-size" in meta["arguments"] and "--enable-priority-scheduling" not in meta["arguments"]
@@ -207,6 +207,9 @@ def test_tranche_d_un_plan_et_depot_local_des_preuves(tmp_path):
     assert sorted(paires+impaires) == sorted(jobs) and all(len([j for j in paires if j[1] == jeu]) == 2 for jeu in ("jeu0", "jeu4"))
     with pytest.raises(ValueError):
         trancher(jobs, "2/2")
+    banc = plan({"campaign": "29-mcore", "arms": {"27-final": "", "29-grille": ""}, "games": jeux}, False)
+    assert len(banc) == 20 and {graine for *_, graine, _ in banc} == {40507, 40508}       # both arms, two seeds
+    assert all({j[0] for j in banc if j[1:3] == paire} == {"27-final", "29-grille"} for paire in {j[1:3] for j in banc})
     sortie = tmp_path/"sortie"
     sortie.mkdir()
     (sortie/"duel.json").write_text("{}", encoding="utf-8")
@@ -226,7 +229,7 @@ def test_lanceur_modal_meme_paquet_aucun_jeton(monkeypatch):
     import evaluation.modal_banc29 as banc
 
     assert banc.CARTE29 == "RTX-PRO-6000" and banc.IMAGE29.startswith("mcr.microsoft.com/playwright/python:")
-    assert set(lanceur.CAMPAGNES29) == {"29-calibration", "29-duel-a", "29-duel-b"}
+    assert set(lanceur.CAMPAGNES29) == {"29-calibration", "29-duel-a", "29-duel-b", "29-mcore"}
     source = inspect.getsource(lanceur.main)
     assert 'env.pop("HF_TOKEN", None)' in source and "pack(paquet, revision" in source      # the HF bundle, no credential
     assert "--evidence-dir" in inspect.getsource(banc) and 'if k != "HF_TOKEN"' in inspect.getsource(banc)
