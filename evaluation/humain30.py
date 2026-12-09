@@ -410,6 +410,8 @@ def reference30(valeurs):
 
 def bilan30(sortie):
     """Per game, each player's value, the games set aside and the reference; in the bench's order."""
+    if not Path(sortie).is_dir():
+        return {}
     joueurs = {d.name: parties30(d)[0] for d in sorted(Path(sortie).iterdir()) if d.is_dir()}
     bilan = {}
     for jeu in (*BANC30, *RESERVE30):
@@ -477,6 +479,9 @@ def main(argv=None):
             serveur.shutdown()
     else:
         bilan = bilan30(args.sortie)
+        if not bilan:
+            print("Aucune partie complete pour l'instant.")
+            return
         ecrire30(args.sortie/"references30.json", bilan)
         for jeu, ligne in bilan.items():
             reference = "-" if ligne["reference"] is None else f"{ligne['reference']:g}"

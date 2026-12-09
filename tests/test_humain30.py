@@ -112,6 +112,7 @@ def test_la_reference_est_la_moyenne_des_parties_completes_non_ecartees(tmp_path
     assert bilan[b]["notes"] == {"matteo": "score lu faux"}
     assert bilan[c]["reference"] is None and bilan[c]["sans_lecture"] == ["matteo"] and bilan[c]["joueurs"] == {"matteo": None}
     assert reference30([]) is None and reference30([None, 4]) == 4.
+    assert bilan30(tmp_path/"pas_encore") == {}                       # nobody has played yet
     assert not list(tmp_path.rglob("*.tmp"))
 
 
